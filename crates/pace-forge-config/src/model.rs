@@ -165,10 +165,11 @@ impl Config {
     ///
     /// 这份映射是注册表与结构体字段之间的**唯一桥梁**：新增开关时两边
     /// 各改一处，`registry_matches_config_keys` 测试保证不改就测试失败。
+    #[must_use]
     pub fn key_values(&self) -> Vec<(&'static str, String)> {
         let f = |v: f64| fmt_float(v);
         let b = |v: bool| if v { "1" } else { "0" };
-        let opt = |v: Option<f64>| v.map(f).unwrap_or_else(|| "未设置".into());
+        let opt = |v: Option<f64>| v.map_or_else(|| "未设置".into(), f);
         vec![
             (
                 "server.token",

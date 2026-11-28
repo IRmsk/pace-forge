@@ -116,6 +116,7 @@ fn is_reversed(a: &[(f64, f64)], b: &[(f64, f64)]) -> bool {
 }
 
 /// 两两重合：返回 `(i, j, 重合度, 是否反向)`，按重合度降序。
+#[must_use]
 pub fn overlap_pairs(records: &[RunRecord], radius_m: f64) -> Vec<(usize, usize, f64, bool)> {
     let idx: Vec<usize> = (0..records.len())
         .filter(|i| records[*i].track.len() >= 2)
@@ -134,6 +135,7 @@ pub fn overlap_pairs(records: &[RunRecord], radius_m: f64) -> Vec<(usize, usize,
 }
 
 /// 算指标。纯函数，不读环境、不联网。
+#[must_use]
 pub fn metrics(records: &[RunRecord]) -> Metrics {
     let tz = cc::tz_offset_sec();
     let mut m = Metrics {
@@ -182,6 +184,7 @@ pub fn metrics(records: &[RunRecord]) -> Metrics {
 }
 
 /// 阈值判断。命中只出 `Warn`，不拦任何东西。
+#[must_use]
 pub fn findings(m: &Metrics) -> Vec<Finding> {
     let mut out = Vec::new();
     if m.count == 0 {
@@ -330,6 +333,7 @@ pub fn parse_tracks_args(args: &[String]) -> Result<(Option<String>, Option<usiz
 }
 
 /// 把发现翻成动作。每条都指向「下一条记录怎么跑」，不是抽象建议。
+#[must_use]
 pub fn suggestions(m: &Metrics, found: &[Finding]) -> Vec<String> {
     let mut out = Vec::new();
     let has = |code: &str| found.iter().any(|f| f.code == code);

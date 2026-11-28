@@ -5,7 +5,7 @@
 //! 三段：
 //! 1. Overpass（竞速）
 //! 2. 高德瓦片（tileroad 的整条链路）
-//! 3. 单张瓦片的裸请求（复刻 fetch_tile 的 URL/UA/Referer，看清是「网络不通」
+//! 3. 单张瓦片的裸请求（复刻 `fetch_tile` 的 URL/UA/Referer，看清是「网络不通」
 //!    还是「内容过短/空白瓦片」）
 
 use std::time::Instant;
@@ -13,7 +13,7 @@ use std::time::Instant;
 fn probe_tile_raw(lat: f64, lng: f64) {
     // 与 track/tileroad.rs 里的 ZOOM 保持一致
     let zoom: u32 = 17;
-    let n = (1u32 << zoom) as f64;
+    let n = f64::from(1u32 << zoom);
     let x = ((lng + 180.0) / 360.0 * n).floor() as i32;
     let r = lat.to_radians();
     let y =

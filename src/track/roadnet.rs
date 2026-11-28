@@ -44,8 +44,7 @@ static DOWN_AT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 fn now_ms_u64() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// 冷却判断抽成纯函数，方便用固定时刻测窗口边界。
@@ -134,7 +133,7 @@ fn overpass_post(body: &str, what: &str) -> Result<String, Error> {
 }
 
 /// 打算走的路类型。excluding motorway/trunk：校园里没有，且人不能跑。
-/// 包括 footway/path/pedestrian/steps/track/service/residential/unclassified/living_street/cycleway。
+/// 包括 `footway/path/pedestrian/steps/track/service/residential/unclassified/living_street/cycleway`。
 const WALKABLE: &str = "footway|path|pedestrian|steps|track|service|residential|unclassified|living_street|cycleway|tertiary|secondary";
 
 /// 一段路（OSM way 的几何）。
@@ -161,6 +160,7 @@ pub struct RoadNet {
 
 impl RoadNet {
     /// 一段路都没拉到。
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.segments.is_empty()
     }
@@ -170,6 +170,7 @@ impl RoadNet {
     /// OSM 里的市政道路（residential/tertiary）常常横穿围栏边界，直接走会
     /// 跑出学校。裁剪后只留围栏内部的，剩下的长度不够时调用方自己决定
     /// 退回几何规划。
+    #[must_use]
     pub fn clip_to_fence(&self, fence: &[(f64, f64)]) -> RoadNet {
         use super::fence_route::contains;
         let mut segments = Vec::new();
@@ -203,6 +204,7 @@ impl RoadNet {
     }
 
     /// 总长度（米）。
+    #[must_use]
     pub fn total_length_m(&self) -> f64 {
         self.segments
             .iter()
@@ -351,7 +353,7 @@ fn cache_get_in(base: &std::path::Path, bbox: (f64, f64, f64, f64)) -> Option<Ro
 }
 
 fn cache_put(bbox: (f64, f64, f64, f64), net: &RoadNet) {
-    cache_put_in(&home_dir(), bbox, net)
+    cache_put_in(&home_dir(), bbox, net);
 }
 
 fn cache_put_in(base: &std::path::Path, bbox: (f64, f64, f64, f64), net: &RoadNet) {
@@ -410,6 +412,7 @@ pub fn fetch_water(bbox: (f64, f64, f64, f64)) -> Result<Vec<Vec<(f64, f64)>>, E
 ///
 /// OSM 在国内校园几乎空白，Overpass 拉不到建筑轮廓，只能人工标一次。
 /// 存一个文件，所有账号、所有之后的规划都用它。
+#[must_use]
 pub fn load_local_blockers() -> Vec<Vec<(f64, f64)>> {
     load_local_blockers_in(&home_dir())
 }
@@ -470,7 +473,7 @@ fn blockers_path_in(base: &std::path::Path) -> std::path::PathBuf {
 ///
 /// 路网数据不足时的兜底是「把打卡点按顺序用弧线串起来」——纯几何，不看楼。
 /// 实测校区里 5 个打卡点分属不同楼群，串出来的弧直接从教学楼、宿舍楼中间
-/// 穿过去，地图上一眼就假。拿到轮廓后由 fence_route::avoid_blockers 做避让。
+/// 穿过去，地图上一眼就假。拿到轮廓后由 `fence_route::avoid_blockers` 做避让。
 pub fn fetch_buildings(bbox: (f64, f64, f64, f64)) -> Result<Vec<Vec<(f64, f64)>>, Error> {
     if let Some(b) = poly_cache_get(bbox, "buildings") {
         return Ok(b);
@@ -555,7 +558,7 @@ fn poly_cache_get_in(
 }
 
 fn poly_cache_put(bbox: (f64, f64, f64, f64), kind: &str, polys: &[Vec<(f64, f64)>]) {
-    poly_cache_put_in(&home_dir(), bbox, kind, polys)
+    poly_cache_put_in(&home_dir(), bbox, kind, polys);
 }
 
 fn poly_cache_put_in(
@@ -618,7 +621,7 @@ fn water_cache_get_in(
 }
 
 fn water_cache_put(bbox: (f64, f64, f64, f64), polys: &[Vec<(f64, f64)>]) {
-    water_cache_put_in(&home_dir(), bbox, polys)
+    water_cache_put_in(&home_dir(), bbox, polys);
 }
 
 fn water_cache_put_in(
@@ -643,7 +646,7 @@ fn urlencode(s: &str) -> String {
     for b in s.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
+                out.push(b as char);
             }
             b' ' => out.push('+'),
             _ => out.push_str(&format!("%{b:02X}")),
@@ -765,7 +768,7 @@ pub fn route_on_roads_with(
             let penalty = if used[idx] { 30.0 } else { 0.0 };
             let score = distance(cur, near) + penalty - if helps { 400.0 } else { 0.0 };
 
-            if best.as_ref().map(|b| score < b.1).unwrap_or(true) {
+            if best.as_ref().is_none_or(|b| score < b.1) {
                 best = Some((idx, score, rev));
             }
         }
@@ -847,6 +850,7 @@ pub fn route_on_roads_with(
 }
 
 /// 把路线重采样成等间距点。
+#[must_use]
 pub fn resample(path: &[(f64, f64)], step_m: f64) -> Vec<(f64, f64)> {
     if path.len() < 2 || step_m <= 0.0 {
         return path.to_vec();
@@ -966,7 +970,7 @@ mod tests {
         let lon0 = 101.4737;
         let mut segs = vec![RoadSegment {
             points: (0..=20)
-                .map(|i| (lat0, lon0 + i as f64 * 10.0 / m_per_deg_lng(lat0)))
+                .map(|i| (lat0, lon0 + f64::from(i) * 10.0 / m_per_deg_lng(lat0)))
                 .collect(),
             kind: "footway".into(),
         }];
@@ -974,7 +978,7 @@ mod tests {
             points: (0..=20)
                 .map(|i| {
                     (
-                        lat0 + i as f64 * 10.0 / m_per_deg_lat(lat0),
+                        lat0 + f64::from(i) * 10.0 / m_per_deg_lat(lat0),
                         lon0 + 200.0 / m_per_deg_lng(lat0),
                     )
                 })
@@ -1000,11 +1004,11 @@ mod tests {
         let mlat = m_per_deg_lat(lat0);
         // 第一段：东西向 100m，起点区域
         let a: Vec<(f64, f64)> = (0..=10)
-            .map(|i| (lat0, lon0 + i as f64 * 10.0 / mlng))
+            .map(|i| (lat0, lon0 + f64::from(i) * 10.0 / mlng))
             .collect();
         // 第二段：正北 500m 之外，同样 100m 长，与第一段完全不连通
         let b: Vec<(f64, f64)> = (0..=10)
-            .map(|i| (lat0 + 500.0 / mlat, lon0 + i as f64 * 10.0 / mlng))
+            .map(|i| (lat0 + 500.0 / mlat, lon0 + f64::from(i) * 10.0 / mlng))
             .collect();
         let net = RoadNet {
             segments: vec![

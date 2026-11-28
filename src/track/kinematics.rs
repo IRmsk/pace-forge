@@ -86,6 +86,7 @@ impl Default for KinParams {
 }
 
 /// 弯道限速：由向心加速度上限反解 `v = sqrt(a_c / κ)`。
+#[must_use]
 pub fn turn_speed_limit(a_c_max: f64, curvature: f64) -> f64 {
     if curvature <= 1e-9 {
         f64::INFINITY
@@ -119,10 +120,11 @@ fn curvature_at(a: (f64, f64), b: (f64, f64), c: (f64, f64), mid_lat: f64) -> f6
     let dot = x1 * x2 + y1 * y2;
     let angle = cross.atan2(dot);
     // 曲率 ≈ 转角 / 平均边长
-    angle / ((len1 + len2) / 2.0)
+    angle / f64::midpoint(len1, len2)
 }
 
 /// 轨迹的逐点累计弧长与曲率。
+#[must_use]
 pub fn arc_and_curvature(points: &[(f64, f64)]) -> (Vec<f64>, Vec<f64>) {
     let n = points.len();
     let mut s = Vec::with_capacity(n);
@@ -150,6 +152,7 @@ pub fn arc_and_curvature(points: &[(f64, f64)]) -> (Vec<f64>, Vec<f64>) {
 ///
 /// 对每个前方曲率限速 `v_c`（距离 d），当前速度最多允许
 /// `sqrt(v_c² + 2·b·d)`，取所有候选最小值。
+#[must_use]
 pub fn speed_limit_ahead(s_list: &[f64], k_list: &[f64], s0: f64, p: &KinParams) -> f64 {
     let mut v_max = f64::INFINITY;
     for (i, &si) in s_list.iter().enumerate() {
@@ -176,6 +179,7 @@ pub fn speed_limit_ahead(s_list: &[f64], k_list: &[f64], s0: f64, p: &KinParams)
     reason = "the pace profile is a function of several independent physical
     parameters; grouping them would hide which ones a caller sets"
 )]
+#[must_use]
 pub fn pace_profile(
     points: &[(f64, f64)],
     v0: f64,
@@ -353,6 +357,7 @@ fn fit_capped(w: &mut [f64], dts: &[f64], target: f64, floor: f64, caps: &[f64])
 ///
 /// 之前这里只有「相邻差 < 波动幅度 × 系数」这种断言，白噪声也能过，
 /// 等于没测。要看序列有没有时间相关性，必须用自相关本身。
+#[must_use]
 pub fn lag1_autocorr(xs: &[f64]) -> f64 {
     if xs.len() < 3 {
         return 0.0;
@@ -375,6 +380,7 @@ pub fn lag1_autocorr(xs: &[f64]) -> f64 {
 }
 
 /// 白噪声的 lag-1 自相关置信上界（95%），约 2/√n。
+#[must_use]
 pub fn noise_upper_bound(n: usize) -> f64 {
     if n < 4 {
         return 1.0;
@@ -448,7 +454,9 @@ mod tests {
 
     #[test]
     fn curvature_zero_on_straight() {
-        let pts: Vec<(f64, f64)> = (0..20).map(|i| (30.5, 104.0 + i as f64 * 1e-5)).collect();
+        let pts: Vec<(f64, f64)> = (0..20)
+            .map(|i| (30.5, 104.0 + f64::from(i) * 1e-5))
+            .collect();
         let (_, k) = arc_and_curvature(&pts);
         for (i, v) in k.iter().enumerate() {
             assert!(v.abs() < 1e-4, "直线第 {i} 点曲率 {v} 应接近 0");
@@ -489,7 +497,7 @@ mod tests {
     #[test]
     fn profile_hits_target_distance() {
         let pts: Vec<(f64, f64)> = (0..200)
-            .map(|i| (30.5, 104.0 + i as f64 * 5.0 / m_per_deg_lng(30.5)))
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / m_per_deg_lng(30.5)))
             .collect();
         let dts = vec![2.0; 199];
         let target = 1000.0;
@@ -514,7 +522,7 @@ mod tests {
     #[test]
     fn profile_respects_envelope() {
         let pts: Vec<(f64, f64)> = (0..100)
-            .map(|i| (30.5, 104.0 + i as f64 * 5.0 / m_per_deg_lng(30.5)))
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / m_per_deg_lng(30.5)))
             .collect();
         let dts = vec![2.0; 99];
         let w = pace_profile(
@@ -545,7 +553,7 @@ mod tests {
     #[test]
     fn profile_is_autocorrelated() {
         let pts: Vec<(f64, f64)> = (0..300)
-            .map(|i| (30.5, 104.0 + i as f64 * 5.0 / m_per_deg_lng(30.5)))
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / m_per_deg_lng(30.5)))
             .collect();
         let dts = vec![1.5; 299];
         let w = pace_profile(
@@ -593,7 +601,7 @@ mod tests {
     #[test]
     fn finishes_with_a_kick() {
         let pts: Vec<(f64, f64)> = (0..400)
-            .map(|i| (30.5, 104.0 + i as f64 * 5.0 / m_per_deg_lng(30.5)))
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / m_per_deg_lng(30.5)))
             .collect();
         let dts = vec![1.8; 399];
         // σ=0：这条测的是冲刺项本身。σ 拉到真机量级（1.10）之后，噪声
@@ -616,7 +624,7 @@ mod tests {
     #[test]
     fn kick_can_be_disabled() {
         let pts: Vec<(f64, f64)> = (0..200)
-            .map(|i| (30.5, 104.0 + i as f64 * 5.0 / m_per_deg_lng(30.5)))
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / m_per_deg_lng(30.5)))
             .collect();
         let dts = vec![1.8; 199];
         let p = KinParams {
@@ -637,7 +645,7 @@ mod tests {
     #[test]
     fn deterministic_for_same_seed() {
         let pts: Vec<(f64, f64)> = (0..80)
-            .map(|i| (30.5, 104.0 + i as f64 * 5.0 / m_per_deg_lng(30.5)))
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / m_per_deg_lng(30.5)))
             .collect();
         let dts = vec![2.0; 79];
         let a = pace_profile(

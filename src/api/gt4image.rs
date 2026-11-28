@@ -18,9 +18,9 @@ pub fn decode_gray(png: &[u8]) -> Result<(Vec<u8>, usize, usize), Error> {
         let [r, g, b, a] = px.0;
         // alpha 合成到黑底
         let (r, g, b) = (
-            r as u32 * a as u32 / 255,
-            g as u32 * a as u32 / 255,
-            b as u32 * a as u32 / 255,
+            u32::from(r) * u32::from(a) / 255,
+            u32::from(g) * u32::from(a) / 255,
+            u32::from(b) * u32::from(a) / 255,
         );
         gray[i] = ((r * 299 + g * 587 + b * 114) / 1000) as u8;
     }
@@ -28,6 +28,7 @@ pub fn decode_gray(png: &[u8]) -> Result<(Vec<u8>, usize, usize), Error> {
 }
 
 /// 可分离高斯模糊（5x5，σ≈1.1）。
+#[must_use]
 pub fn gaussian_blur(src: &[u8], w: usize, h: usize) -> Vec<f32> {
     // σ = 0.3*((k-1)*0.5-1)+0.8, k=5
     let sigma = 1.1f32;
@@ -37,7 +38,7 @@ pub fn gaussian_blur(src: &[u8], w: usize, h: usize) -> Vec<f32> {
         *k = (-x * x / (2.0 * sigma * sigma)).exp();
     }
     let sum: f32 = kernel.iter().sum();
-    for k in kernel.iter_mut() {
+    for k in &mut kernel {
         *k /= sum;
     }
     let mut tmp = vec![0f32; w * h];
@@ -48,7 +49,7 @@ pub fn gaussian_blur(src: &[u8], w: usize, h: usize) -> Vec<f32> {
             let mut acc = 0f32;
             for (ki, k) in kernel.iter().enumerate() {
                 let xx = (x as i32 + ki as i32 - 2).clamp(0, w as i32 - 1) as usize;
-                acc += src[y * w + xx] as f32 * k;
+                acc += f32::from(src[y * w + xx]) * k;
             }
             tmp[y * w + x] = acc;
         }
@@ -68,6 +69,7 @@ pub fn gaussian_blur(src: &[u8], w: usize, h: usize) -> Vec<f32> {
 }
 
 /// Canny 边缘检测（低/高阈值 + 滞后连接，输出 0/255）。
+#[must_use]
 pub fn canny(src: &[f32], w: usize, h: usize, low: f32, high: f32) -> Vec<u8> {
     // Sobel 梯度
     let mut mag = vec![0f32; w * h];
@@ -146,14 +148,15 @@ pub fn canny(src: &[f32], w: usize, h: usize, low: f32, high: f32) -> Vec<u8> {
     out
 }
 
-/// 零均值归一化互相关模板匹配（TM_CCOEFF_NORMED 等价），返回最佳 x。
+/// `零均值归一化互相关模板匹配（TM_CCOEFF_NORMED` 等价），返回最佳 x。
+#[must_use]
 pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize) -> usize {
     if tw == 0 || th == 0 || tw > bw || th > bh {
         return 0;
     }
     // 模板零均值
-    let t_mean = tpl.iter().map(|&v| v as f64).sum::<f64>() / (tw * th) as f64;
-    let t: Vec<f64> = tpl.iter().map(|&v| v as f64 - t_mean).collect();
+    let t_mean = tpl.iter().map(|&v| f64::from(v)).sum::<f64>() / (tw * th) as f64;
+    let t: Vec<f64> = tpl.iter().map(|&v| f64::from(v) - t_mean).collect();
     let t_norm: f64 = t.iter().map(|v| v * v).sum::<f64>().sqrt();
     if t_norm == 0.0 {
         return 0;
@@ -168,7 +171,7 @@ pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize
                 let row = (oy + ty) * bw + ox;
                 let trow = ty * tw;
                 for tx in 0..tw {
-                    let v = bg[row + tx] as f64;
+                    let v = f64::from(bg[row + tx]);
                     s_sum += v;
                 }
                 let _ = trow;
@@ -179,7 +182,7 @@ pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize
                 let row = (oy + ty) * bw + ox;
                 let trow = ty * tw;
                 for tx in 0..tw {
-                    let sv = bg[row + tx] as f64 - s_mean;
+                    let sv = f64::from(bg[row + tx]) - s_mean;
                     num += sv * t[trow + tx];
                 }
             }
@@ -187,7 +190,7 @@ pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize
             for ty in 0..th {
                 let row = (oy + ty) * bw + ox;
                 for tx in 0..tw {
-                    let sv = bg[row + tx] as f64 - s_mean;
+                    let sv = f64::from(bg[row + tx]) - s_mean;
                     st_sum += sv * sv;
                 }
             }
@@ -202,7 +205,7 @@ pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize
     best_x
 }
 
-/// getDistance_original：bg/slice 两张 PNG → 缺口 x。
+/// `getDistance_original：bg/slice` 两张 PNG → 缺口 x。
 pub fn get_distance_original(bg_png: &[u8], slice_png: &[u8]) -> Result<usize, Error> {
     let (bg_gray, bw, bh) = decode_gray(bg_png)?;
     let (slice_gray, sw, sh) = decode_gray(slice_png)?;

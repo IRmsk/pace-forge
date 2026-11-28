@@ -367,10 +367,9 @@ pub(crate) fn handle_batch(
         // 静默窗口
         let since = {
             let st = lock_state(&state);
-            st.book
-                .get(id)
-                .map(|a| a.since_submit_sec(crate::crypto::envelope::now_ms()))
-                .unwrap_or(i64::MAX)
+            st.book.get(id).map_or(i64::MAX, |a| {
+                a.since_submit_sec(crate::crypto::envelope::now_ms())
+            })
         };
         if !dry && since < crate::api::flow::SILENCE_SEC {
             results.push(json!({

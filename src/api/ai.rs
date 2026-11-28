@@ -84,6 +84,7 @@ pub fn fetch_list(client: &Client) -> Result<Vec<AiSport>, Error> {
 }
 
 /// 查项目详情；失败按计次类处理（与 neko 一致）。
+#[must_use]
 pub fn fetch_info(client: &Client, sport_id: i64) -> SportInfo {
     let path = format!(
         "{}{}?sportId={sport_id}",
@@ -95,7 +96,7 @@ pub fn fetch_info(client: &Client, sport_id: i64) -> SportInfo {
         .ok()
         .and_then(|raw| expect_ok(&raw).ok())
         .map(|v| data_field(&v))
-        .and_then(|d| d.get("type").and_then(|x| x.as_i64()))
+        .and_then(|d| d.get("type").and_then(serde_json::Value::as_i64))
         .unwrap_or(1);
     SportInfo { sport_type }
 }
@@ -104,6 +105,7 @@ pub fn fetch_info(client: &Client, sport_id: i64) -> SportInfo {
 ///
 /// `jitter` 取 [0.9, 1.1] 的随机系数（±10%）；`at` 为指定补签时刻，
 /// `None` 时 scoreDate = now - timeConsume（刚练完）。
+#[must_use]
 pub fn record_fields(
     info_type: i64,
     mode: AiMode,

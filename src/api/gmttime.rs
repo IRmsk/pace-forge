@@ -75,6 +75,7 @@ pub fn fetch(client: &Client) -> Result<(i64, i64), Error> {
 }
 
 /// 校准后的「现在」（毫秒）。失败时退回本机时钟，由调用方决定是否提示。
+#[must_use]
 pub fn server_now_ms(client: &Client) -> (i64, Option<i64>) {
     match fetch(client) {
         Ok((_, off)) => (crate::crypto::envelope::now_ms() + off, Some(off)),

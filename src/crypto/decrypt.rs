@@ -49,7 +49,7 @@ pub fn open(
         .map_err(|e| ErrorKind::protocol(format!("响应不是合法 JSON: {e}")))?;
 
     // 1. 版本校验
-    let ver = v.get("v").and_then(|x| x.as_i64());
+    let ver = v.get("v").and_then(serde_json::Value::as_i64);
     if ver != Some(101) {
         return Err(ErrorKind::protocol(format!(
             "响应版本不是 101，实为 {ver:?}"
@@ -107,7 +107,7 @@ pub fn open(
 
 /// 校验 RSA 签名（PKCS#1 v1.5，摘要为 MD5）。
 ///
-/// 手工做模幂与填充检查，而不是走 `rsa` crate 的 VerifyingKey——
+/// 手工做模幂与填充检查，而不是走 `rsa` crate 的 `VerifyingKey`——
 /// 因为后者要求摘要类型实现 `AssociatedOid`，而我们要精确复刻服务端的
 /// 「MD5 + PKCS#1 v1.5 原始签名」语义。
 fn verify_signature(plaintext: &[u8], sig_b64: &str) -> Result<bool, Error> {
@@ -163,7 +163,7 @@ fn verify_signature(plaintext: &[u8], sig_b64: &str) -> Result<bool, Error> {
     Ok(digest_matches(recovered_digest, &expected))
 }
 
-/// 比摘要的**末尾 N 字节**（`N = expected.len()`），同时容纳 DigestInfo 前缀与裸摘要。
+/// 比摘要的**末尾 N 字节**（`N = expected.len()`），同时容纳 `DigestInfo` 前缀与裸摘要。
 ///
 /// 早先这里是 `recovered_digest == format!("{:x}", md5)`：左边是原始字节（16 或
 /// 34 字节），右边是 32 字符 hex **字符串**的字节，长度必然不等，恒为 false。

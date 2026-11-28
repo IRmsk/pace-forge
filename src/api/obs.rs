@@ -94,6 +94,7 @@ pub fn put_object(signed_url: &str, payload: &[u8]) -> Result<(), Error> {
 /// - `runData/{uid}/{sportType}/{startTime}_{uuid}.txt`（兜底）
 ///
 /// 两个都传一遍最稳。
+#[must_use]
 pub fn upload_keys(client: &Client, keys: &[String], payload: &[u8]) -> (usize, Vec<String>) {
     let mut ok = 0;
     let mut errs = Vec::new();
@@ -169,6 +170,7 @@ pub(crate) fn tz_offset_sec() -> i64 {
 }
 
 /// 生成 objectKey（详情页格式，本地时区）。
+#[must_use]
 pub fn detail_key(now_ms: i64, uuid: &str) -> String {
     key_at_offset(now_ms, uuid, tz_offset_sec())
 }
@@ -182,6 +184,7 @@ pub fn detail_key(now_ms: i64, uuid: &str) -> String {
 ///
 /// 既然一个对象才几 KB，两个时区各传一份，不管服务端按哪个算都能命中。
 /// 这比继续猜便宜得多。
+#[must_use]
 pub fn detail_key_utc(now_ms: i64, uuid: &str) -> String {
     key_at_offset(now_ms, uuid, 0)
 }
@@ -194,6 +197,7 @@ fn key_at_offset(now_ms: i64, uuid: &str, offset_sec: i64) -> String {
 }
 
 /// 生成 objectKey（兜底格式）。
+#[must_use]
 pub fn fallback_key(uid: &str, sport_type: i32, start_sec: i64, uuid: &str) -> String {
     format!("runData/{uid}/{sport_type}/{start_sec}_{uuid}.txt")
 }

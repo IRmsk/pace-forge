@@ -64,28 +64,27 @@ pub(crate) fn handle_plan(
     //
     // 顺带修掉上一版的问题：原来持着 state 锁调 fetch_fences 做网络请求，
     // 会把 /api/accounts 之类的请求全部堵住，页面看起来像卡死。
-    let (lat, lng) = match f.center() {
-        Some((a, b)) => match input_to_bd09(a, b, f.coord_sys()) {
+    let (lat, lng) = if let Some((a, b)) = f.center() {
+        match input_to_bd09(a, b, f.coord_sys()) {
             Ok(c) => c,
             Err(e) => return json_err_kind(request, &e),
-        },
-        _ => {
-            let client = {
-                let st = lock_state(&state);
-                st.client().cloned()
-            };
-            let Some(client) = client else {
-                return json_err(
-                    request,
-                    "未登录时必须在表单里填写校区经纬度，否则不知道往哪儿规划",
-                );
-            };
-            match crate::api::fence::fetch_fences(&client)
-                .and_then(|fs| crate::api::fence::center_from_fences(&fs))
-            {
-                Ok(c) => c,
-                Err(e) => return json_err_kind(request, &e),
-            }
+        }
+    } else {
+        let client = {
+            let st = lock_state(&state);
+            st.client().cloned()
+        };
+        let Some(client) = client else {
+            return json_err(
+                request,
+                "未登录时必须在表单里填写校区经纬度，否则不知道往哪儿规划",
+            );
+        };
+        match crate::api::fence::fetch_fences(&client)
+            .and_then(|fs| crate::api::fence::center_from_fences(&fs))
+        {
+            Ok(c) => c,
+            Err(e) => return json_err_kind(request, &e),
         }
     };
 
@@ -100,10 +99,10 @@ pub(crate) fn handle_plan(
     {
         let maybe_client = {
             let st = lock_state(&state);
-            if !st.logged_in() {
-                None
-            } else {
+            if st.logged_in() {
                 st.client().cloned()
+            } else {
+                None
             }
         };
         if let Some(client) = maybe_client {
@@ -236,7 +235,7 @@ fn respond_online(
             .sim
             .step_buckets
             .iter()
-            .map(|b| b.steps_num as f64)
+            .map(|b| f64::from(b.steps_num))
             .collect();
         if c.len() >= 4 {
             let m = c.iter().sum::<f64>() / c.len() as f64;
@@ -301,8 +300,7 @@ fn respond_local(
     let total_sec = crate::number::round_to_i64(duration_min * 60.0).unwrap_or(0);
     let start_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| crate::number::u128_to_i64_saturating(d.as_millis()))
-        .unwrap_or(0);
+        .map_or(0, |d| crate::number::u128_to_i64_saturating(d.as_millis()));
 
     // ── 模式：自由路线 or 操场绕圈 ──
     let mode = f.mode.as_deref().unwrap_or("free");
@@ -462,7 +460,7 @@ fn respond_local(
         let c: Vec<f64> = sim
             .step_buckets
             .iter()
-            .map(|b| b.steps_num as f64)
+            .map(|b| f64::from(b.steps_num))
             .collect();
         if c.len() >= 4 {
             let m = c.iter().sum::<f64>() / c.len() as f64;
@@ -487,7 +485,7 @@ fn respond_local(
             "avgStepFreq": sub.save_record["avgStepFreq"],
             "complete": sub.save_record["complete"],
             "signature": sub.save_record["signature"],
-            "payloadBytes": serde_json::to_string(&sub.save_record).map(|s| s.len()).unwrap_or(0),
+            "payloadBytes": serde_json::to_string(&sub.save_record).map_or(0, |s| s.len()),
             "pointCount": track.points.len(),
             "actualLength": (track.actual_length_m * 100.0).round() / 100.0,
             "bucketCount": bucket_count,

@@ -75,8 +75,9 @@ pub(crate) fn handle_points(
     };
     let distance_m: i64 = query_param(query, "distance")
         .and_then(|v| v.parse::<f64>().ok())
-        .map(|km| crate::number::round_to_i64(km * 1000.0).unwrap_or(0))
-        .unwrap_or(2000);
+        .map_or(2000, |km| {
+            crate::number::round_to_i64(km * 1000.0).unwrap_or(0)
+        });
 
     match crate::api::points::fetch_points_at_distance(
         &client, anchor.0, anchor.1, None, distance_m,
@@ -101,7 +102,7 @@ pub(crate) fn handle_points(
                             .unwrap_or(""),
                         "isFixed": raw
                             .and_then(|r| r.get("isFixed"))
-                            .and_then(|v| v.as_i64())
+                            .and_then(serde_json::Value::as_i64)
                             .unwrap_or(-1),
                     })
                 })

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::client::{Client, Credentials, expect_ok};
 
-/// 极验滑块在登录场景下的固定 captcha_id。
+/// 极验滑块在登录场景下的固定 `captcha_id`。
 pub const LOGIN_CAPTCHA_ID: &str = "3b02ad39bd099fd3a8336d9347a189ab";
 
 /// 登录成功后的用户信息。
@@ -53,8 +53,9 @@ fn s(v: Option<&Value>) -> String {
 
 impl UserProfile {
     /// 从登录响应的 JSON 里取用户信息。
+    #[must_use]
     pub fn from_data(d: &Value) -> Self {
-        let sex = match d.get("sex").and_then(|x| x.as_i64()) {
+        let sex = match d.get("sex").and_then(serde_json::Value::as_i64) {
             Some(1) => "男",
             Some(2) => "女",
             _ => "未知",
@@ -99,7 +100,10 @@ pub fn login(client: &mut Client, username: &str, password: &str) -> Result<Logi
         Some(&json!({"username": username, "uuid": uuid, "unid": 0, "type": 2})),
     )?;
     let chk_v = expect_ok(&chk)?;
-    let no_captcha = chk_v.get("data").and_then(|d| d.as_bool()).unwrap_or(false);
+    let no_captcha = chk_v
+        .get("data")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
 
     // 2. 需要验证码：本地求解极验 v4，然后上报凭证
     if !no_captcha {
@@ -134,7 +138,7 @@ pub fn login(client: &mut Client, username: &str, password: &str) -> Result<Logi
         )?;
         let v = expect_ok(&val)?;
         // 服务端可能用 data 里的布尔值表示是否放行
-        if v.get("data").and_then(|d| d.as_bool()) == Some(false) {
+        if v.get("data").and_then(serde_json::Value::as_bool) == Some(false) {
             return Ok(LoginOutcome::NeedCaptcha {
                 uuid,
                 message: "极验通过但二次校验未放行".into(),
@@ -174,9 +178,9 @@ pub fn login(client: &mut Client, username: &str, password: &str) -> Result<Logi
     // 会话必须落盘：只放内存的话进程重启后 token 就没了，
     // 届时无法通知服务端登出，账号会被锁一小时。
     let sess = super::session::Session {
-        uid: profile.uid.to_string(),
+        uid: profile.uid.clone(),
         token: profile.token.clone(),
-        unid: profile.unid.to_string(),
+        unid: profile.unid.clone(),
         username: profile.username.clone(),
         name: profile.name.clone(),
         campus_name: profile.campus_name.clone(),
@@ -237,11 +241,11 @@ fn response_confirms_logout(raw: &str) -> bool {
     inner
         .as_ref()
         .and_then(|x| x.get("error").or_else(|| x.get("code")))
-        .and_then(|e| e.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .map(|e| e == crate::crypto::consts::CODE_OK)
         .or_else(|| {
             v.get("error")
-                .and_then(|e| e.as_i64())
+                .and_then(serde_json::Value::as_i64)
                 .map(|e| e == crate::crypto::consts::CODE_OK)
         })
         .unwrap_or(true)

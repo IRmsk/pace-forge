@@ -70,11 +70,13 @@ pub struct Report {
 
 impl Report {
     /// 有没有致命问题（有就不能提交）。
+    #[must_use]
     pub fn blocked(&self) -> bool {
         self.issues.iter().any(|i| i.level == Level::Fatal)
     }
 
     /// 致命问题数（非零就不能提交）。
+    #[must_use]
     pub fn fatal_count(&self) -> usize {
         self.issues
             .iter()
@@ -83,6 +85,7 @@ impl Report {
     }
 
     /// 警告数。
+    #[must_use]
     pub fn warn_count(&self) -> usize {
         self.issues
             .iter()
@@ -91,6 +94,7 @@ impl Report {
     }
 
     /// 一句话摘要。
+    #[must_use]
     pub fn summary(&self) -> String {
         if self.issues.is_empty() {
             return "全部通过".into();
@@ -102,6 +106,7 @@ impl Report {
     }
 
     /// 逐行文本，供日志或界面展示。
+    #[must_use]
     pub fn lines(&self) -> Vec<String> {
         self.issues
             .iter()
@@ -169,6 +174,7 @@ pub const BUCKET_OUT_WARN: f64 = 0.40;
 ///
 /// 不知道「服务器现在」时，`TIME_FUTURE` 这一项跳过——本机时钟自己跟自己比
 /// 永远发现不了偏差，只有调用方把校时后的 `server_now` 传进来才查得出来。
+#[must_use]
 pub fn inspect(c: &Check) -> Report {
     inspect_at(c, None)
 }
@@ -178,6 +184,7 @@ pub fn inspect(c: &Check) -> Report {
 /// 服务端硬判据是「开始时间 + 时长 ≤ 服务器当前时间」（`api/gmttime.rs` 模块
 /// 文档有记载）。早先的检查只比对 stop 与 start、跨度与 totalTime，全是同一
 /// 条时间轴内部的相对关系，`stopTime` 整条落到未来也查不出来。
+#[must_use]
 pub fn inspect_at(c: &Check, now_ms: Option<i64>) -> Report {
     let mut issues = Vec::new();
 
@@ -244,8 +251,8 @@ fn check_timeline(c: &Check, now_ms: Option<i64>, issues: &mut Vec<Issue>) {
 
 /// 首尾时间戳必须落在报文声明的边界上，且整条严格递增。
 fn check_point_times(c: &Check, issues: &mut Vec<Issue>) {
-    let first_t = c.points.first().map(|p| p.time_ms).unwrap_or(0);
-    let last_t = c.points.last().map(|p| p.time_ms).unwrap_or(0);
+    let first_t = c.points.first().map_or(0, |p| p.time_ms);
+    let last_t = c.points.last().map_or(0, |p| p.time_ms);
     if first_t != c.start_time_ms {
         issues.push(Issue::fatal(
             "TRACK_START",
@@ -389,7 +396,7 @@ fn check_buckets(c: &Check, issues: &mut Vec<Issue>) {
         .sim
         .step_buckets
         .iter()
-        .map(|b| b.steps_num as f64)
+        .map(|b| f64::from(b.steps_num))
         .collect();
     if counts.len() >= 8 {
         let mean = counts.iter().sum::<f64>() / counts.len() as f64;
@@ -551,7 +558,7 @@ fn check_physics(c: &Check, issues: &mut Vec<Issue>) {
         ));
     }
 
-    let avg_cad = c.total_steps as f64 * 60.0 / c.total_time_sec.max(1) as f64;
+    let avg_cad = f64::from(c.total_steps) * 60.0 / c.total_time_sec.max(1) as f64;
     // fallback 必须跟服务端实发口径一致（60~250）。这里原来是 (100, 230)——
     // 和上面 `step_range` 字段的注释直接打架：注释写着「服务端实发 60~250，
     // 拿更窄的假尺子量自己会误拦合法步频」，结果 `None` 时自己还在用窄尺子。
@@ -576,7 +583,7 @@ fn check_physics(c: &Check, issues: &mut Vec<Issue>) {
                 continue;
             }
             total += 1;
-            let cad = b.steps_num as f64 * 60.0 / dt;
+            let cad = f64::from(b.steps_num) * 60.0 / dt;
             if cad < cad_lo as f64 || cad > cad_hi as f64 {
                 bad += 1;
             }
@@ -595,7 +602,7 @@ fn check_physics(c: &Check, issues: &mut Vec<Issue>) {
 
     // 步态自洽：用报告的步数反跑步态，看是否与速度对得上
     let g = gait(avg_v, 0.0);
-    let implied = c.total_steps as f64 * 60.0 / c.total_time_sec.max(1) as f64;
+    let implied = f64::from(c.total_steps) * 60.0 / c.total_time_sec.max(1) as f64;
     if (implied - g.cadence).abs() > 25.0 {
         issues.push(Issue::warn(
             "GAIT_MISMATCH",

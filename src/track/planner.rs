@@ -211,8 +211,7 @@ pub fn plan(req: &PlanRequest, rng: &mut impl Rng) -> Result<PlanResult, Error> 
     // 否则尾巴会把里程跑满，再把终点追加进去就超了。
     let to_end = req
         .end
-        .map(|e| super::geo::distance(*route.last().unwrap(), e))
-        .unwrap_or(0.0);
+        .map_or(0.0, |e| super::geo::distance(*route.last().unwrap(), e));
     let remaining = (req.total_distance_m - ring_len * laps as f64 - to_end).max(0.0);
     if remaining > 0.0 && ring.len() > 1 {
         let open: Vec<(f64, f64)> = ring[..ring.len() - 1].to_vec();
@@ -490,7 +489,8 @@ fn square_ring(lat: f64, lng: f64, side_m: f64) -> Vec<(f64, f64)> {
     ]
 }
 
-/// 等间隔时间戳，末点精确等于 start + total_sec。
+/// 等间隔时间戳，末点精确等于 start + `total_sec`。
+#[must_use]
 pub fn assign_times(n: usize, start_ms: i64, total_sec: i64) -> Vec<i64> {
     let end = start_ms + total_sec * 1000;
     if n <= 1 {
@@ -850,7 +850,7 @@ mod tests {
     fn smoothing_keeps_point_count() {
         let pts: Vec<(f64, f64)> = (0..40)
             .map(|i| {
-                let t = i as f64 / 39.0;
+                let t = f64::from(i) / 39.0;
                 if t < 0.5 {
                     (30.5 + t * 0.002, 104.0)
                 } else {

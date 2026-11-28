@@ -39,6 +39,7 @@ pub struct SemesterSummary {
 
 impl SemesterSummary {
     /// 有效里程占累计的比例。低于 1 说明有记录被判无效。
+    #[must_use]
     pub fn valid_ratio(&self) -> f64 {
         if self.semester_dis <= 0.0 {
             return 0.0;
@@ -47,6 +48,7 @@ impl SemesterSummary {
     }
 
     /// 一句话摘要。
+    #[must_use]
     pub fn summary(&self) -> String {
         format!(
             "{}：{:.2}km 有效（共 {:.2}km）· {} 次有效（共 {} 次）",
@@ -88,16 +90,19 @@ pub struct SemesterGoal {
 
 impl SemesterGoal {
     /// 还差多少里程（米），用服务端返回的已完成量算。
+    #[must_use]
     pub fn remaining_dis(&self, done: f64) -> f64 {
         (self.target_dis - done).max(0.0)
     }
 
     /// 用内置的已完成量算还差多少。
+    #[must_use]
     pub fn remaining(&self) -> f64 {
         self.remaining_dis(self.valid_dis)
     }
 
     /// 完成百分比（0~100）。
+    #[must_use]
     pub fn percent(&self) -> f64 {
         if self.target_dis <= 0.0 {
             return 0.0;
@@ -106,11 +111,13 @@ impl SemesterGoal {
     }
 
     /// 还差几次。
+    #[must_use]
     pub fn remaining_count(&self, done: i64) -> i64 {
         (self.target_count - done).max(0)
     }
 
     /// 距离学期结束还有多少天。
+    #[must_use]
     pub fn days_left(&self, now_ms: i64) -> i64 {
         if self.end_ms <= 0 {
             return -1;
@@ -119,6 +126,7 @@ impl SemesterGoal {
     }
 
     /// 是否还在学期内。
+    #[must_use]
     pub fn in_term(&self, now_ms: i64) -> bool {
         if self.begin_ms <= 0 || self.end_ms <= 0 {
             return true; // 无法判断时按在学期内处理
@@ -156,6 +164,7 @@ pub fn fetch_summary_for(client: &Client, sid: Option<i64>) -> Result<SemesterSu
 }
 
 /// 解析学期汇总。
+#[must_use]
 pub fn parse_summary(v: &Value) -> SemesterSummary {
     let d = v.get("data").unwrap_or(v);
     SemesterSummary {
@@ -164,15 +173,21 @@ pub fn parse_summary(v: &Value) -> SemesterSummary {
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_string(),
-        semester_dis: d.get("semesterDis").and_then(|x| x.as_f64()).unwrap_or(0.0),
+        semester_dis: d
+            .get("semesterDis")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0),
         semester_valid_dis: d
             .get("semesterValidDis")
-            .and_then(|x| x.as_f64())
+            .and_then(serde_json::Value::as_f64)
             .unwrap_or(0.0),
-        semester_count: d.get("semesterCount").and_then(|x| x.as_i64()).unwrap_or(0),
+        semester_count: d
+            .get("semesterCount")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0),
         semester_valid_count: d
             .get("semesterValidCount")
-            .and_then(|x| x.as_i64())
+            .and_then(serde_json::Value::as_i64)
             .unwrap_or(0),
     }
 }
@@ -189,6 +204,7 @@ pub fn fetch_goal(client: &Client, run_mode: i64) -> Result<SemesterGoal, Error>
 }
 
 /// 解析个人目标。字段名不稳定，逐个试探。
+#[must_use]
 pub fn parse_goal(v: &Value) -> SemesterGoal {
     let d = v.get("data").unwrap_or(v);
     let num = |keys: &[&str]| -> f64 {
@@ -253,7 +269,7 @@ pub fn derived_count(client: &Client, begin_ms: i64, end_ms: i64) -> Result<(usi
         for r in &arr {
             let st = r
                 .get("startTime")
-                .and_then(|x| x.as_i64())
+                .and_then(serde_json::Value::as_i64)
                 .or_else(|| {
                     r.get("startTime")
                         .and_then(|x| x.as_str())
@@ -272,15 +288,15 @@ pub fn derived_count(client: &Client, begin_ms: i64, end_ms: i64) -> Result<(usi
             // `validDistance`（原始字段 `validDis`），`sportType` 可能没下发——
             // 请求本身就是 type=1（计分跑），缺字段按计分跑算。
             if r.get("sportType")
-                .and_then(|x| x.as_i64())
+                .and_then(serde_json::Value::as_i64)
                 .is_some_and(|s| s != 1)
             {
                 continue;
             }
             let valid = r
                 .get("validDistance")
-                .and_then(|x| x.as_f64())
-                .or_else(|| r.get("validDis").and_then(|x| x.as_f64()))
+                .and_then(serde_json::Value::as_f64)
+                .or_else(|| r.get("validDis").and_then(serde_json::Value::as_f64))
                 .unwrap_or(0.0);
             if valid <= 0.0 {
                 continue;
@@ -327,8 +343,8 @@ mod tests {
         let g = parse_goal(&json!({"data": {
             "sid": 9679,
             "sname": "2026-2027-1 2阶段",
-            "startDate": 1793548800000i64,
-            "endDate": 1796227199000i64,
+            "startDate": 1_793_548_800_000i64,
+            "endDate": 1_796_227_199_000i64,
             "semesterGoal": 60000,
             "semesterValid": 15000,
             "goalMethod": 2
@@ -338,7 +354,7 @@ mod tests {
         assert!((g.valid_dis - 15000.0).abs() < 1e-9);
         assert_eq!(g.sid, 9679);
         assert_eq!(g.goal_method, 2);
-        assert_eq!(g.begin_ms, 1793548800000);
+        assert_eq!(g.begin_ms, 1_793_548_800_000);
         assert!((g.percent() - 25.0).abs() < 1e-9);
         assert!((g.remaining() - 45000.0).abs() < 1e-9);
 
@@ -386,8 +402,8 @@ mod tests {
         assert_eq!(g.sname, "2026-2027-1 2阶段", "学期名要能解出来");
         assert_eq!(g.sid, 9679);
         assert_eq!(g.goal_method, 2);
-        assert_eq!(g.begin_ms, 1793548800000, "startDate 毫秒");
-        assert_eq!(g.end_ms, 1796227199000, "endDate 毫秒");
+        assert_eq!(g.begin_ms, 1_793_548_800_000, "startDate 毫秒");
+        assert_eq!(g.end_ms, 1_796_227_199_000, "endDate 毫秒");
         assert!(g.end_ms > 0, "结束时间必须解析成功，否则天数算不出来");
 
         // 2026-11-15 在学期内

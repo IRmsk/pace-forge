@@ -69,10 +69,10 @@ fn get_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 /// 解析 policy 响应。
 pub fn parse_policy_response(biz: &Value) -> Result<PolicyInfo, Error> {
     let timestamp = get_field(biz, "timestamp")
-        .and_then(|t| t.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .ok_or_else(|| ErrorKind::protocol("policy 响应缺 timestamp".into()))?;
     let policy = get_field(biz, "policy")
-        .and_then(|t| t.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .unwrap_or(0);
     let rule = get_field(biz, "runRuleModel")
         .cloned()
@@ -80,9 +80,12 @@ pub fn parse_policy_response(biz: &Value) -> Result<PolicyInfo, Error> {
 
     let min_distance = rule
         .get("minDistance")
-        .and_then(|t| t.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .unwrap_or(1000);
-    let valid_time = rule.get("validTime").and_then(|t| t.as_i64()).unwrap_or(0);
+    let valid_time = rule
+        .get("validTime")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(0);
     // 配速区间：speedTop/speedBottom 的单位是「分/公里」。
     // 个别策略把它们放成秒或 m/s，按数量级判断：正常的分钟配速在 2~20 之间。
     let pace_range = parse_pace_range(&rule);
@@ -95,13 +98,16 @@ pub fn parse_policy_response(biz: &Value) -> Result<PolicyInfo, Error> {
         must_points: extract_must_points(biz),
         pace_range,
         step_range: parse_steo_range(&rule),
-        min_run_time: rule.get("minRunTime").and_then(|t| t.as_i64()).unwrap_or(0),
+        min_run_time: rule
+            .get("minRunTime")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0),
         daily_cap_m: parse_daily_cap(&rule),
         freeze_run_time: rule
             .get("freezeRunTime")
-            .and_then(|t| t.as_i64())
+            .and_then(serde_json::Value::as_i64)
             // 有的版本放在顶层
-            .or_else(|| get_field(biz, "freezeRunTime").and_then(|t| t.as_i64()))
+            .or_else(|| get_field(biz, "freezeRunTime").and_then(serde_json::Value::as_i64))
             .unwrap_or(0),
     })
 }
@@ -131,6 +137,7 @@ pub const DEFAULT_DAILY_CAP_M: i64 = 5000;
 ///
 /// `runMode=1` 的 policy 在有效时段外会回 11016（实测凌晨就是），
 /// 但 `dayGoal` 各模式一致，所以主模式失败时用 `runMode=2` 兜一次。
+#[must_use]
 pub fn daily_cap_m(client: &Client, run_mode: i64) -> (i64, String) {
     let mut modes = vec![run_mode];
     if run_mode != 2 {
@@ -150,8 +157,8 @@ pub fn daily_cap_m(client: &Client, run_mode: i64) -> (i64, String) {
 }
 
 fn parse_steo_range(rule: &Value) -> Option<(i64, i64)> {
-    let top = rule.get("stepTop").and_then(|v| v.as_f64())?;
-    let bottom = rule.get("stepBottom").and_then(|v| v.as_f64())?;
+    let top = rule.get("stepTop").and_then(serde_json::Value::as_f64)?;
+    let bottom = rule.get("stepBottom").and_then(serde_json::Value::as_f64)?;
     let (a, b) = (
         crate::number::round_to_i64(bottom)?,
         crate::number::round_to_i64(top)?,
@@ -229,6 +236,7 @@ pub fn extract_must_points(v: &Value) -> Vec<(f64, f64)> {
 ///
 /// 服务端点位同时给了 BD-09（lat/lon）和 GCJ-02（glat/glon）。高德地图
 /// 用的是 GCJ-02 网格，前端要按这套坐标摆放才和瓦片对齐，所以单独取一份。
+#[must_use]
 pub fn point_gcj(p: &Value) -> Option<(f64, f64)> {
     let (ga, go) = (field_num(p, &["glat"]), field_num(p, &["glon"]));
     match (ga, go) {
@@ -242,6 +250,7 @@ pub fn point_gcj(p: &Value) -> Option<(f64, f64)> {
 }
 
 /// 从点位 JSON 里取 `(lat, lon)`，字段名兼容 `latitude` 等写法。
+#[must_use]
 pub fn point_xy(p: &Value) -> Option<(f64, f64)> {
     let lat = field_num(p, &["lat", "latitude"]);
     let lon = field_num(p, &["lon", "lng", "longitude"]);
@@ -258,7 +267,8 @@ pub fn point_xy(p: &Value) -> Option<(f64, f64)> {
 }
 
 fn field_num(p: &Value, keys: &[&str]) -> Option<f64> {
-    keys.iter().find_map(|k| p.get(*k).and_then(|v| v.as_f64()))
+    keys.iter()
+        .find_map(|k| p.get(*k).and_then(serde_json::Value::as_f64))
 }
 
 /// 拉策略。
@@ -297,6 +307,7 @@ pub fn fetch_policy_for(client: &Client, run_mode: i64) -> Result<PolicyInfo, Er
 /// （env `PACE_DUMP_POLICY`）=<目录> 才写。策略响应里有考生身份相关字段，
 /// 不该无声无息地堆进 `$HOME`；也正因为默认关闭，跑测试不可能往真实
 /// `$HOME` 里多写一个文件。
+#[must_use]
 pub fn dump_dir() -> Option<std::path::PathBuf> {
     // 原文直用（不 trim）：与旧 `var_os` 语义一致
     let cfg = crate::config::global();
@@ -334,6 +345,7 @@ fn dump_policy_in(dir: Option<&std::path::Path>, run_mode: i64, v: &Value) {
 /// 这里给一份保守默认值：minDistance 用服务端最常见的 1500，validTime
 /// 取户外跑实测的 06:00~21:30 窗口长度。`must_points` 留空，因为点位
 /// 走的是独立的 `/api/points` 接口，不依赖策略。
+#[must_use]
 pub fn fallback_policy() -> PolicyInfo {
     PolicyInfo {
         timestamp: crate::crypto::envelope::now_ms(),
@@ -356,6 +368,7 @@ pub fn fallback_policy() -> PolicyInfo {
 /// （字段名就叫 random，不是笔误）。实测某校 `06:30:00 – 22:00:59`。
 /// 拿不到就返回 `None`，调用方按「不判断」处理——不能因为一个只读接口挂了
 /// 就让人跑不了步。
+#[must_use]
 pub fn valid_time_window(client: &Client) -> Option<(String, String)> {
     let raw = client
         .request(
@@ -377,6 +390,7 @@ pub fn valid_time_window(client: &Client) -> Option<(String, String)> {
 }
 
 /// 当前本地时间是否落在 `HH:MM:SS` 区间内（闭区间，跨零点不支持）。
+#[must_use]
 pub fn in_window(now_hms: &str, start: &str, end: &str) -> bool {
     now_hms >= start && now_hms <= end
 }
@@ -398,7 +412,7 @@ pub fn monthly_verify_needed(client: &Client) -> Result<bool, Error> {
     let v = expect_ok(&raw)?;
     Ok(v.get("data")
         .and_then(|d| d.get("needPopup"))
-        .and_then(|x| x.as_bool())
+        .and_then(serde_json::Value::as_bool)
         .unwrap_or(false))
 }
 
@@ -615,9 +629,9 @@ mod tests {
         // 后面的配速检查根本不跑（这也是它一直「通过」的原因之一）。
         let pts: Vec<crate::track::TrackPoint> = (0..200)
             .map(|i| crate::track::TrackPoint {
-                lat: 31.2304 + i as f64 * 10.0 / 111_320.0,
+                lat: 31.2304 + f64::from(i) * 10.0 / 111_320.0,
                 lon: 101.4737,
-                time_ms: 1_790_000_000_000 + i as i64 * 4000,
+                time_ms: 1_790_000_000_000 + i64::from(i) * 4000,
             })
             .collect();
         // 2000m / 800s = 2.5 m/s = 6.67 分/km

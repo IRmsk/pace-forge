@@ -360,17 +360,16 @@ fn try_stadium_track(
 fn stadium_point_order_ok(pts: &[(f64, f64)], cps: &[Checkpoint], log: &mut Log) -> bool {
     let mut seen: Vec<(usize, usize)> = Vec::new();
     for (i, c) in cps.iter().enumerate() {
-        match pts
+        if let Some(idx) = pts
             .iter()
             .position(|q| crate::track::geo::distance(*q, (c.lat, c.lng)) < 20.0)
         {
-            Some(idx) => seen.push((i, idx)),
-            None => {
-                log(&format!(
-                    "[track] 操场轨迹没有 20m 内经过打卡点 #{i}，改用路线规划"
-                ));
-                return false;
-            }
+            seen.push((i, idx))
+        } else {
+            log(&format!(
+                "[track] 操场轨迹没有 20m 内经过打卡点 #{i}，改用路线规划"
+            ));
+            return false;
         }
     }
     seen.sort_by_key(|x| x.1);
@@ -420,7 +419,7 @@ fn stadium_cp_fits(pts: &[(f64, f64)], cps: &[Checkpoint], log: &mut Log) -> boo
             d = d.min(crate::track::geo::distance(*q, (c.lat, c.lng)));
         }
         max_d = max_d.max(d);
-        if d > 45.0 && bad.map(|(_, b)| d > b).unwrap_or(true) {
+        if d > 45.0 && bad.is_none_or(|(_, b)| d > b) {
             bad = Some((c.name.as_str(), d));
         }
     }
@@ -935,24 +934,21 @@ fn stage_points(
         // 点位接口返回 200 但空数组：有的学校把必经点只放在围栏里，
         // 这时点位接口本来就是空的，不是「这个校区没有打卡点」。
         Ok(c) if c.points.is_empty() => {
-            match pick.as_ref().filter(|k| !k.selected.pass_points.is_empty()) {
-                Some(k) => {
-                    let (items, bd, gcj) = fence::pass_point_items(&k.selected.pass_points);
-                    log(&format!(
-                        "√ [points] 点位接口为空，改用围栏「{}」下发的 {} 个必经点",
-                        k.selected.name,
-                        items.len()
-                    ));
-                    PointsContext {
-                        points: items,
-                        coords: bd,
-                        gcj_coords: gcj,
-                    }
+            if let Some(k) = pick.as_ref().filter(|k| !k.selected.pass_points.is_empty()) {
+                let (items, bd, gcj) = fence::pass_point_items(&k.selected.pass_points);
+                log(&format!(
+                    "√ [points] 点位接口为空，改用围栏「{}」下发的 {} 个必经点",
+                    k.selected.name,
+                    items.len()
+                ));
+                PointsContext {
+                    points: items,
+                    coords: bd,
+                    gcj_coords: gcj,
                 }
-                None => {
-                    log("· [points] 点位接口为空，且所选围栏未下发必经点");
-                    c
-                }
+            } else {
+                log("· [points] 点位接口为空，且所选围栏未下发必经点");
+                c
             }
         }
         Ok(c) => {
@@ -972,7 +968,10 @@ fn stage_points(
                 // 每个点位的 isFixed / 名字都要看：服务端的 type 3
                 // 「至少通过2个普通点位」要求有 isFixed=0 的点可供通过
                 for (i, raw) in c.points.iter().enumerate() {
-                    let fixed = raw.get("isFixed").and_then(|v| v.as_i64()).unwrap_or(-1);
+                    let fixed = raw
+                        .get("isFixed")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(-1);
                     let name = raw.get("pointName").and_then(|v| v.as_str()).unwrap_or("");
                     log(&format!("[points]  #{i} isFixed={fixed} {name}"));
                 }
@@ -1010,8 +1009,8 @@ fn plan_stage(
             lng,
             // 顺带把 GCJ-02 带上：前端高德地图按这套坐标摆点位，
             // 长度可能和 coords 不一致，取不到就退回 BD-09
-            glat: pt.gcj_coords.get(i).map(|v| v.0).unwrap_or(lat),
-            glon: pt.gcj_coords.get(i).map(|v| v.1).unwrap_or(lng),
+            glat: pt.gcj_coords.get(i).map_or(lat, |v| v.0),
+            glon: pt.gcj_coords.get(i).map_or(lng, |v| v.1),
             name: format!("P{}", i + 1),
         })
         .collect();
@@ -1150,8 +1149,7 @@ fn plan_stage(
         let times = crate::track::planner::assign_times(n, start_ms, p.duration_sec);
         let actual = crate::track::geo::path_length(&pts);
         log(&format!(
-            "[track] 手绘轨迹缩放后 {:.0}m（原 {drawn:.0}m），{n} 点",
-            actual
+            "[track] 手绘轨迹缩放后 {actual:.0}m（原 {drawn:.0}m），{n} 点"
         ));
         crate::track::PlanResult {
             points: pts
@@ -1228,22 +1226,7 @@ fn plan_stage(
         // 纯几何模式（`prefer_roads=false`）：网络连不上 OSM / 瓦片时，
         // 这一步要白等三次超时才拿不到任何东西。用户明确不要路网，就只读
         // 本地标注禁区，形状与「Overpass 失败后」完全一致。
-        let blockers: Vec<Vec<(f64, f64)>> = if !p.prefer_roads {
-            log("[block] 纯几何模式：跳过 OSM 建筑/水体查询");
-            let local = crate::track::roadnet::load_local_blockers();
-            let v: Vec<Vec<(f64, f64)>> = local
-                .iter()
-                .map(|poly| {
-                    poly.iter()
-                        .map(|&(la, ln)| crate::api::coord::gcj02_to_bd09(la, ln))
-                        .collect()
-                })
-                .collect();
-            if !v.is_empty() {
-                log(&format!("[block] 本地标注禁区 {} 块", v.len()));
-            }
-            v
-        } else {
+        let blockers: Vec<Vec<(f64, f64)>> = if p.prefer_roads {
             let bbox = crate::track::roadnet::bbox_of(&fence_ring, 60.0);
             log("[block] 查 OSM 建筑/水体轮廓…");
             let mut v: Vec<Vec<(f64, f64)>> = Vec::new();
@@ -1285,6 +1268,21 @@ fn plan_stage(
                         .iter()
                         .map(|p| to_bd(p, crate::api::coord::gcj02_to_bd09)),
                 );
+            }
+            v
+        } else {
+            log("[block] 纯几何模式：跳过 OSM 建筑/水体查询");
+            let local = crate::track::roadnet::load_local_blockers();
+            let v: Vec<Vec<(f64, f64)>> = local
+                .iter()
+                .map(|poly| {
+                    poly.iter()
+                        .map(|&(la, ln)| crate::api::coord::gcj02_to_bd09(la, ln))
+                        .collect()
+                })
+                .collect();
+            if !v.is_empty() {
+                log(&format!("[block] 本地标注禁区 {} 块", v.len()));
             }
             v
         };
@@ -1429,7 +1427,7 @@ fn plan_stage(
             );
         for (i, d) in pin_dists.iter().enumerate() {
             if *d > 30.0 {
-                let name = cps.get(i).map(|c| c.name.as_str()).unwrap_or("");
+                let name = cps.get(i).map_or("", |c| c.name.as_str());
                 log(&format!(
                     "! [points] 点位 #{} {} 按次序钉不进路线，只能钉在 {d:.0}m 外（会拉一段直线）",
                     i + 1,
@@ -1774,8 +1772,7 @@ fn sample_stage(
                 tp.lon = *ln;
             }
             log(&format!(
-                "√ [block] {} 个上报点擦到禁区边界，已推出 2m",
-                moved
+                "√ [block] {moved} 个上报点擦到禁区边界，已推出 2m"
             ));
         }
     }
@@ -1919,7 +1916,7 @@ fn audit_points(
     // 这种记录发出去等于白跑一次（App 里那个点是橙的），所以拦在本地。
     let not_passed: Vec<String> = fp_items
         .iter()
-        .filter(|p| p.get("isPass").and_then(|v| v.as_bool()) == Some(false))
+        .filter(|p| p.get("isPass").and_then(serde_json::Value::as_bool) == Some(false))
         .map(|p| {
             p.get("pointName")
                 .and_then(|v| v.as_str())
@@ -1943,7 +1940,7 @@ fn audit_points(
     let marked = sub
         .points
         .iter()
-        .filter(|p| p.get("type").and_then(|v| v.as_i64()) == Some(2))
+        .filter(|p| p.get("type").and_then(serde_json::Value::as_i64) == Some(2))
         .count();
     if !fixed.is_empty() && marked < fixed.len() {
         // **只警告，不拦**。
@@ -1985,12 +1982,20 @@ fn log_point_distances(
     for (i, raw) in pt.points.iter().enumerate() {
         let name = raw.get("pointName").and_then(|v| v.as_str()).unwrap_or("");
         let bd = (
-            raw.get("lat").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            raw.get("lon").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            raw.get("lat")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
+            raw.get("lon")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
         );
         let gcj = (
-            raw.get("glat").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            raw.get("glon").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            raw.get("glat")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
+            raw.get("glon")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0),
         );
         let d_bd = view
             .points
@@ -2011,8 +2016,7 @@ fn log_point_distances(
             .points
             .iter()
             .position(|p| crate::track::geo::distance((p.lat, p.lon), bd) < 10.0)
-            .map(|x| x as i64)
-            .unwrap_or(-1);
+            .map_or(-1, |x| x as i64);
         log(&format!(
             "[point-dist] #{i} {name}: BD-09 {d_bd:.1}m / GCJ-02 {d_gcj:.1}m / 首次经过 idx={first_bd}"
         ));
@@ -2292,8 +2296,12 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
         .iter()
         .map(|raw| {
             let bd = (
-                raw.get("lat").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                raw.get("lon").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                raw.get("lat")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
+                raw.get("lon")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
             );
             super::submit::FixedPoint {
                 lat: bd.0,
@@ -2305,12 +2313,21 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
                     .to_string(),
                 // 缺 GCJ 坐标（点位接口只给 BD-09）时留 0，由
                 // fixed_point_items 反算——真机两套坐标都是真值。
-                glat: raw.get("glat").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                glon: raw.get("glon").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                glat: raw
+                    .get("glat")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
+                glon: raw
+                    .get("glon")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
                 // 服务端说哪个是固定打卡点就是哪个，别按排序猜。
                 // 缺失时按 0（普通点）处理：`isFixed=1` 会让 App 换一种样式渲染，
                 // 猜成固定点比漏一个固定点更容易看出异常。
-                is_fixed: raw.get("isFixed").and_then(|v| v.as_i64()).unwrap_or(0),
+                is_fixed: raw
+                    .get("isFixed")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0),
             }
         })
         .collect();
@@ -2401,6 +2418,7 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
 /// 过程里原本没有任何地方会把这件事说出来。
 ///
 /// 只提示，不改参数：距离和时长是用户选的，主体配速是它们的数学结果。
+#[must_use]
 pub fn body_pace_note(
     distance_m: f64,
     duration_sec: i64,
@@ -2464,8 +2482,7 @@ fn local_day_key() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs() as i64);
     day_key_of(secs * 1000)
 }
 
@@ -2515,8 +2532,7 @@ fn local_hms() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs() as i64);
     // 本机时区偏移：东八区用固定 +8（项目其余地方同样按 +8 处理日期）
     let local = (secs + 8 * 3600) % 86400;
     format!(
@@ -2564,7 +2580,7 @@ pub fn run_full(
             for r in super::records::records_of(&v) {
                 let st = r
                     .get("startTime")
-                    .and_then(|x| x.as_i64())
+                    .and_then(serde_json::Value::as_i64)
                     .or_else(|| {
                         r.get("startTime")
                             .and_then(|x| x.as_str())
@@ -2580,7 +2596,10 @@ pub fn run_full(
                     st
                 };
                 if day_key_of(st_ms) == today {
-                    done += r.get("totalDis").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    done += r
+                        .get("totalDis")
+                        .and_then(serde_json::Value::as_f64)
+                        .unwrap_or(0.0);
                 }
             }
             let after = done + p.distance_m;
@@ -2708,12 +2727,20 @@ pub fn run_full(
         for (i, raw) in out.points.points.iter().enumerate() {
             let name = raw.get("pointName").and_then(|v| v.as_str()).unwrap_or("");
             let bd = (
-                raw.get("lat").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                raw.get("lon").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                raw.get("lat")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
+                raw.get("lon")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
             );
             let gcj = (
-                raw.get("glat").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                raw.get("glon").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                raw.get("glat")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
+                raw.get("glon")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0),
             );
             let d_bd = xy
                 .iter()
@@ -2776,8 +2803,7 @@ pub fn run_full(
     }
     guard.begin(&uuid, start_ms, stop_ms)?;
     log(&format!(
-        "[guard] 台账已记 pending（{} ~ {}），提交中…",
-        start_ms, stop_ms
+        "[guard] 台账已记 pending（{start_ms} ~ {stop_ms}），提交中…"
     ));
 
     // 必到点直接复用 `dry_run` 那一份（`out.fixed`）：它是点位里 `type=2`
@@ -2787,18 +2813,17 @@ pub fn run_full(
     // 我们早先只发 `{points:[…]}`，少了 id / name / distance 三个字段——
     // 围栏 id 在真机报文里是**只**出现在这里的（runAreaId 是 -1），
     // 缺了它服务端就没有「这次跑的是哪个围栏」的凭据。
-    let geo_fences = out
-        .fence
-        .as_ref()
-        .map(|f| {
+    let geo_fences = out.fence.as_ref().map_or_else(
+        || "[]".into(),
+        |f| {
             super::fence::geo_fence_json(
                 f.selected.run_area_id,
                 f.selected.fence_id,
                 &f.selected.name,
                 &f.selected.polygons[0],
             )
-        })
-        .unwrap_or_else(|| "[]".into());
+        },
+    );
 
     let params = super::submit::SubmitParams {
         uid: uid.clone(),
@@ -2818,11 +2843,7 @@ pub fn run_full(
         // 真机样本证明这个接口也发 -1，不改）。`fixed_point_json` 那个
         // envelope 里的 `runAreaId` 由 submit::build 单独处理成 -1（真机值），
         // 见 submit::payload_run_area_id。
-        run_area_id: out
-            .fence
-            .as_ref()
-            .map(|f| f.selected.run_area_id)
-            .unwrap_or(-1),
+        run_area_id: out.fence.as_ref().map_or(-1, |f| f.selected.run_area_id),
         geo_fences_json: geo_fences,
         total_ascent: 0,
         alt_range: p.alt_range,
@@ -2895,10 +2916,16 @@ pub fn run_full(
             .map(|f| {
                 format!(
                     "{}:{}#{}(isFixed={})",
-                    f.get("position").and_then(|v| v.as_i64()).unwrap_or(-1),
+                    f.get("position")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(-1),
                     f.get("pointName").and_then(|v| v.as_str()).unwrap_or(""),
-                    f.get("id").and_then(|v| v.as_i64()).unwrap_or(-1),
-                    f.get("isFixed").and_then(|v| v.as_i64()).unwrap_or(-1),
+                    f.get("id")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(-1),
+                    f.get("isFixed")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(-1),
                 )
             })
             .collect();
@@ -2916,7 +2943,7 @@ pub fn run_full(
     log("[submit] 提交成绩…");
     // runes/runef 关联头：策略下发时刻+uid、运行uuid+开始时刻
     let runes = format!("{}{}", out.policy.timestamp, uid);
-    let runef = format!("{}{}", uuid, start_ms);
+    let runef = format!("{uuid}{start_ms}");
     let data = match super::submit::save_record_detailed(client, &body, &runes, &runef) {
         Ok(d) => d,
         Err(f) => {
@@ -3001,7 +3028,7 @@ pub fn run_full(
     }
     out.obs_keys = keys;
 
-    log(&format!("  静默窗口 {} 秒内不要再发跑步请求", SILENCE_SEC));
+    log(&format!("  静默窗口 {SILENCE_SEC} 秒内不要再发跑步请求"));
 
     // ⑩ 回读服务端判定。
     //
@@ -3015,11 +3042,14 @@ pub fn run_full(
     if let Some(rrid) = out.record_id {
         match super::records::get_record(client, rrid) {
             Ok(d) => {
-                let num = |k: &str| d.get(k).and_then(|v| v.as_f64());
-                let cheat = d.get("isCheat").and_then(|v| v.as_i64()).unwrap_or(-1);
+                let num = |k: &str| d.get(k).and_then(serde_json::Value::as_f64);
+                let cheat = d
+                    .get("isCheat")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(-1);
                 let step_st = d
                     .get("stepFreqStatus")
-                    .and_then(|v| v.as_i64())
+                    .and_then(serde_json::Value::as_i64)
                     .unwrap_or(-1);
                 let vd = num("validDis");
                 let td = num("totalDis");
@@ -3041,7 +3071,10 @@ pub fn run_full(
                 }
                 // 记录状态：服务端把分类写在这里（App 记录列表的标签就来自它）。
                 // 0=正常；其余按探测报告的状态枚举解释，未知值原样显示。
-                let st = d.get("status").and_then(|v| v.as_i64()).unwrap_or(-1);
+                let st = d
+                    .get("status")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(-1);
                 let st_label = match st {
                     0 => "正常",
                     1 => "作弊",
@@ -3061,12 +3094,15 @@ pub fn run_full(
                 }
                 log(&format!(
                     "√ [verify] 服务端判定：status={st}({st_label}) isCheat={cheat} stepFreqStatus={step_st} validDis={}/{}",
-                    vd.map(|x| format!("{x:.0}m")).unwrap_or_else(|| "?".into()),
-                    td.map(|x| format!("{x:.0}m")).unwrap_or_else(|| "?".into())
+                    vd.map_or_else(|| "?".into(), |x| format!("{x:.0}m")),
+                    td.map_or_else(|| "?".into(), |x| format!("{x:.0}m"))
                 ));
                 if let Some(list) = d.get("reasonList").and_then(|v| v.as_array()) {
                     for r in list {
-                        let ok = r.get("complete").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let ok = r
+                            .get("complete")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(true);
                         let reason = r.get("reason").and_then(|v| v.as_str()).unwrap_or("");
                         log(&format!("  · {} {}", if ok { "✓" } else { "✗" }, reason));
                         if !ok {
@@ -3121,6 +3157,7 @@ pub fn run_full(
 pub const SILENCE_SEC: i64 = 600;
 
 /// 判断距离上次提交是否已过静默窗口。
+#[must_use]
 pub fn silence_ok(last_submit_ms: i64, now_ms: i64) -> bool {
     now_ms - last_submit_ms >= SILENCE_SEC * 1000
 }
@@ -3134,13 +3171,13 @@ pub fn omit_five_point_for_free_run(body: &mut Value, free_run: bool) -> bool {
         return false;
     }
     body.as_object_mut()
-        .map(|o| o.remove("fivePointJson").is_some())
-        .unwrap_or(false)
+        .is_some_and(|o| o.remove("fivePointJson").is_some())
 }
 
 /// 构造 OBS 明细载荷。
 ///
 /// 服务端详情页会读这个对象来画轨迹，字段名要和 App 一致。
+#[must_use]
 pub fn detail_payload(
     points: &[crate::track::TrackPoint],
     sim: &crate::track::SimResult,
@@ -3212,6 +3249,7 @@ pub fn detail_payload(
 // OBS 明细要 10 个字段，每个都来自不同的数据源（模拟结果、账号标识、时间
 // 窗口、uuid、点位数组），拆结构体只会把这些东西再包一层而不会减少耦合，
 // 所以这里保持平铺。
+#[must_use]
 pub fn detail_payload_rrid(
     sim: &crate::track::SimResult,
     uid: &str,
@@ -3237,10 +3275,11 @@ pub fn detail_payload_rrid(
     // 等于告诉服务端「这条轨迹没有分段信息」——而圈配速、分段审核都读它。
     // 与点位同源：直接从即将上传的 pts 反解 totalDis/totalTime/bdA，
     // 步数按里程比例从 totalSteps 分配（真机点位里没有 steps 字段）。
-    let laps = super::submit::build_laps_from_points(pts, start_ms, sim.total_steps as i64);
+    let laps = super::submit::build_laps_from_points(pts, start_ms, i64::from(sim.total_steps));
     // 分段配速：真机是「起步段 + 20 秒窗口 + 收尾段」，`avgSpeed` 填配速
     // （分/公里）而不是 m/s。这里和点位同源，段里程之和精确等于 totalDis。
-    let segments = super::submit::build_segments_from_points(pts, start_ms, sim.total_steps as i64);
+    let segments =
+        super::submit::build_segments_from_points(pts, start_ms, i64::from(sim.total_steps));
     let run_wrap = json!({
         "allLocJson": serde_json::to_string(pts).unwrap_or_else(|_| "[]".into()),
         "useZip": false,
@@ -3420,9 +3459,9 @@ mod tests {
         let start_ms = 1_793_966_000_000i64;
         let pts: Vec<crate::track::TrackPoint> = (0..50)
             .map(|i| crate::track::TrackPoint {
-                lat: 31.23 + i as f64 * 5.0 / 111320.0,
+                lat: 31.23 + f64::from(i) * 5.0 / 111_320.0,
                 lon: 121.47,
-                time_ms: start_ms + i as i64 * 1500,
+                time_ms: start_ms + i64::from(i) * 1500,
             })
             .collect();
         let sim = crate::track::SimResult {
@@ -3879,7 +3918,7 @@ mod tests {
         let clean = 2.0 * spec.straight + 2.0 * std::f64::consts::PI * spec.radius;
         let clean_total = clean * spec.laps;
         for spacing in [5.2f64, 10.0, 14.9] {
-            for seed in [42u64, 20261119, 7] {
+            for seed in [42u64, 20_261_119, 7] {
                 let pts = crate::track::campus_oval_track((47.386, 103.956), &spec, spacing, seed);
                 let len = crate::track::geo::path_length(&pts);
                 assert!(
@@ -4003,9 +4042,9 @@ mod tests {
         let start_ms = 1_794_561_660_939i64;
         let pts: Vec<crate::track::TrackPoint> = (0..50)
             .map(|i| crate::track::TrackPoint {
-                lat: 31.23 + i as f64 * 5.0 / 111_320.0,
+                lat: 31.23 + f64::from(i) * 5.0 / 111_320.0,
                 lon: 121.47,
-                time_ms: start_ms + i as i64 * 1500,
+                time_ms: start_ms + i64::from(i) * 1500,
             })
             .collect();
         let sim = crate::track::SimResult {
@@ -4543,7 +4582,7 @@ mod tests {
         let klng = crate::track::geo::m_per_deg_lng(lat0);
         (0..360)
             .map(|d| {
-                let a = (d as f64).to_radians();
+                let a = f64::from(d).to_radians();
                 (lat0 + 40.0 * a.sin() / klat, lng0 + 40.0 * a.cos() / klng)
             })
             .collect()

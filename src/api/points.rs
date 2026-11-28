@@ -24,6 +24,7 @@ pub const POINTS_PATH: &str = "/api/v560/get/1/distance/1";
 /// 路径末段是**目标距离（米）**，不是固定 `1`。有的学校只在带真实距离时
 /// 才下发点位，写死 `distance/1` 会拿到空集——表现就是「这个学校的打卡点
 /// 拉不起来」，而返回 200 不带错误码，很难往请求上想。
+#[must_use]
 pub fn points_path(distance_m: i64) -> String {
     format!("/api/v560/get/1/distance/{}", distance_m.max(1))
 }
@@ -52,6 +53,7 @@ fn six_digit(v: f64) -> String {
 ///
 /// 注意是把 `https://` 换成 `http://` 再算——早期用 https 算出来全是
 /// `error=10003 签名错误`。
+#[must_use]
 pub fn url_sign(url: &str) -> String {
     let http_url = url.replacen("https://", "http://", 1);
     let mut hasher = md5::Md5::new();
@@ -63,6 +65,7 @@ pub fn url_sign(url: &str) -> String {
 /// 构造 `runec` 载荷。
 ///
 /// 明文 = `{uid}{lon:.6}{lat:.6}{整秒ms}`
+#[must_use]
 pub fn runec_plain(uid: &str, lon: f64, lat: f64, start_ms: i64) -> String {
     format!(
         "{uid}{}{}{}",
@@ -198,6 +201,7 @@ fn extract_points_depth(payload: &Value, depth: usize) -> Result<Vec<Value>, Err
 }
 
 /// 点位中心（BD-09）。
+#[must_use]
 pub fn center_bd(points: &[(f64, f64)]) -> Option<(f64, f64)> {
     if points.is_empty() {
         return None;
@@ -208,7 +212,8 @@ pub fn center_bd(points: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((lat, lon))
 }
 
-/// 点位包围盒（BD-09）：(min_lat, min_lon, max_lat, max_lon)。
+/// 点位包围盒（BD-09）：(min_lat, `min_lon`, `max_lat`, `max_lon`)。
+#[must_use]
 pub fn bbox(points: &[(f64, f64)]) -> Option<(f64, f64, f64, f64)> {
     if points.is_empty() {
         return None;
@@ -348,6 +353,7 @@ pub fn clear_cache() {
 }
 
 /// 把点位转成 GCJ-02（OSM 路网对齐用）。
+#[must_use]
 pub fn to_gcj(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
     points
         .iter()
@@ -356,12 +362,14 @@ pub fn to_gcj(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
 }
 
 /// 边长（米），用于判断点位分布范围是否合理。
+#[must_use]
 pub fn span_m(points: &[(f64, f64)]) -> f64 {
     match bbox(points) {
         Some((min_lat, min_lon, max_lat, max_lon)) => {
             const LAT_M: f64 = 111_132.0;
             let dy = (max_lat - min_lat) * LAT_M;
-            let dx = (max_lon - min_lon) * LAT_M * ((min_lat + max_lat) / 2.0).to_radians().cos();
+            let dx =
+                (max_lon - min_lon) * LAT_M * f64::midpoint(min_lat, max_lat).to_radians().cos();
             (dx * dx + dy * dy).sqrt()
         }
         None => 0.0,
@@ -424,7 +432,7 @@ mod tests {
 
     #[test]
     fn runec_plain_format() {
-        let s = runec_plain("12345", 104.0668001, 30.5728002, 1_730_000_123_456);
+        let s = runec_plain("12345", 104.066_800_1, 30.572_800_2, 1_730_000_123_456);
         // uid + lon6 + lat6 + 整秒ms
         assert!(s.starts_with("12345"));
         assert!(s.contains("104.066800"));

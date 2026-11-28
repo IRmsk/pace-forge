@@ -100,11 +100,13 @@ pub enum Risk {
 
 impl Risk {
     /// 这一项是否会导致提交被拒。
+    #[must_use]
     pub fn blocking(&self) -> bool {
         matches!(self, Risk::HugeGap { .. } | Risk::ZeroBuckets { .. })
     }
 
     /// 给用户看的一句说明。
+    #[must_use]
     pub fn describe(&self) -> String {
         match self {
             Risk::WideGap { index, gap_m } => {
@@ -140,16 +142,19 @@ pub struct Report {
 
 impl Report {
     /// 有没有会拦截提交的问题。
+    #[must_use]
     pub fn blocked(&self) -> bool {
-        self.risks.iter().any(|r| r.blocking())
+        self.risks.iter().any(Risk::blocking)
     }
 
     /// 每个问题一行说明。
+    #[must_use]
     pub fn lines(&self) -> Vec<String> {
-        self.risks.iter().map(|r| r.describe()).collect()
+        self.risks.iter().map(Risk::describe).collect()
     }
 
     /// 一行总览（通过与否 + 关键占比）。
+    #[must_use]
     pub fn summary(&self) -> String {
         if self.risks.is_empty() {
             format!(
@@ -177,6 +182,7 @@ impl Report {
 /// 真机对象前 40 秒的 10 秒桶位移是 `0 / 4 / 0 / 0 / 2.24 / 1.92`（米），
 /// 三个零桶全在起步期。老的体检把这类桶一律当异常，等于要求真机自己
 /// 也不合格。窗口内的桶跳过「几乎没动 / 零位移」两项，间距与小桶上限照查。
+#[must_use]
 pub fn inspect(
     points: &[(f64, f64)],
     buckets: &[SpeedBucket],
@@ -273,6 +279,7 @@ pub fn strip_forbidden(obj: &mut serde_json::Value) -> Vec<String> {
 }
 
 /// 报文是否干净（不含禁用字段）。
+#[must_use]
 pub fn is_clean(obj: &serde_json::Value) -> bool {
     FORBIDDEN_FIELDS.iter().all(|f| obj.get(*f).is_none())
 }
@@ -298,7 +305,7 @@ mod tests {
     fn tight_points_pass() {
         // 5m 一个点（真机 4.8m/点那三条记录的口径），全部在提示阈值内
         let pts: Vec<(f64, f64)> = (0..50)
-            .map(|i| (30.5 + i as f64 * 0.000045, 104.0))
+            .map(|i| (30.5 + f64::from(i) * 0.000_045, 104.0))
             .collect();
         let bs = vec![bucket(10.0), bucket(10.0), bucket(10.0)];
         let r = inspect(&pts, &bs, PointRule::default(), 0);
@@ -314,7 +321,7 @@ mod tests {
     fn summary_says_local_stats() {
         // 干净轨迹：通过分支
         let pts: Vec<(f64, f64)> = (0..50)
-            .map(|i| (30.5 + i as f64 * 0.000045, 104.0))
+            .map(|i| (30.5 + f64::from(i) * 0.000_045, 104.0))
             .collect();
         let bs = vec![bucket(10.0), bucket(10.0), bucket(10.0)];
         let r = inspect(&pts, &bs, PointRule::default(), 0);
@@ -325,7 +332,7 @@ mod tests {
 
         // 有风险：风险分支同样要带口径
         let sparse: Vec<(f64, f64)> = (0..10)
-            .map(|i| (30.5 + i as f64 * 0.0009, 104.0)) // ~100m 一个点，间距出格
+            .map(|i| (30.5 + f64::from(i) * 0.0009, 104.0)) // ~100m 一个点，间距出格
             .collect();
         let bs2 = vec![bucket(10.0), bucket(10.0), bucket(10.0)];
         let r2 = inspect(&sparse, &bs2, PointRule::default(), 0);
@@ -420,7 +427,9 @@ mod tests {
 
     #[test]
     fn zero_buckets_block() {
-        let pts: Vec<(f64, f64)> = (0..10).map(|i| (30.5 + i as f64 * 1e-5, 104.0)).collect();
+        let pts: Vec<(f64, f64)> = (0..10)
+            .map(|i| (30.5 + f64::from(i) * 1e-5, 104.0))
+            .collect();
         let bs = vec![bucket(0.0), bucket(10.0), bucket(0.0)];
         let r = inspect(&pts, &bs, PointRule::default(), 0);
         assert!(r.blocked());
@@ -435,7 +444,9 @@ mod tests {
     /// 但窗口**之后**的零桶照样拦。
     #[test]
     fn startup_zero_buckets_are_exempt_but_late_ones_are_not() {
-        let pts: Vec<(f64, f64)> = (0..10).map(|i| (30.5 + i as f64 * 1e-5, 104.0)).collect();
+        let pts: Vec<(f64, f64)> = (0..10)
+            .map(|i| (30.5 + f64::from(i) * 1e-5, 104.0))
+            .collect();
         let mut b0 = bucket(0.0);
         b0.begin_time = 0;
         let mut b1 = bucket(0.0);
@@ -456,7 +467,9 @@ mod tests {
 
     #[test]
     fn fast_bucket_flagged() {
-        let pts: Vec<(f64, f64)> = (0..10).map(|i| (30.5 + i as f64 * 1e-5, 104.0)).collect();
+        let pts: Vec<(f64, f64)> = (0..10)
+            .map(|i| (30.5 + f64::from(i) * 1e-5, 104.0))
+            .collect();
         let bs = vec![bucket(150.0)];
         let r = inspect(&pts, &bs, PointRule::default(), 0);
         assert!(matches!(r.risks[0], Risk::FastBucket { .. }));

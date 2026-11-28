@@ -70,7 +70,7 @@ pub(crate) fn handle_raw(
         "GET" => "GET",
         _ => "POST",
     };
-    let full = if method == "GET" && !inner.as_object().map(|o| o.is_empty()).unwrap_or(true) {
+    let full = if method == "GET" && !inner.as_object().is_none_or(serde_json::Map::is_empty) {
         let qs: Vec<String> = inner
             .as_object()
             .map(|o| {

@@ -13,6 +13,7 @@ use crate::error::{Error, ErrorKind};
 use serde_json::Value;
 
 /// 本地时区偏移（秒），复用 OBS key 与时间戳那一套口径。
+#[must_use]
 pub fn tz_offset_sec() -> i64 {
     crate::api::obs::tz_offset_sec()
 }
@@ -21,6 +22,7 @@ pub fn tz_offset_sec() -> i64 {
 ///
 /// 日期和「起跑时刻」的小时都由这个偏移推出来，输出不带来源的话，换个时区
 /// 跑同一个文件会得到另一个「事实」，而人看不出是环境变了。
+#[must_use]
 pub fn tz_description() -> String {
     let cfg = crate::config::global();
     let offset = cfg.network.tz_offset_sec;
@@ -40,6 +42,7 @@ pub fn tz_description() -> String {
 /// 配速格式化：先整体四舍五入到秒，再拆分/秒。
 ///
 /// 「先取模再四舍五入」会打出 `7'60"`（59.6 秒进位却没进位到分）。
+#[must_use]
 pub fn format_pace(sec_per_km: f64) -> String {
     let total = sec_per_km.round() as i64;
     format!("{}'{:02}\"", total / 60, total % 60)
@@ -47,6 +50,7 @@ pub fn format_pace(sec_per_km: f64) -> String {
 
 /// 起跑时刻距本地零点不足一小时的记录条数。跨零点时日期归属不稳定，
 /// 输出里该提一句，别让「2026-09-21」看起来像客观事实。
+#[must_use]
 pub fn near_midnight_count(records: &[RunRecord], tz_offset_sec: i64) -> usize {
     records
         .iter()
@@ -58,6 +62,7 @@ pub fn near_midnight_count(records: &[RunRecord], tz_offset_sec: i64) -> usize {
 }
 
 /// 本地日期 `(年, 月, 日)`，给命令行打印用。
+#[must_use]
 pub fn local_date(start_ms: i64, tz_offset_sec: i64) -> (i64, u32, u32) {
     let secs = start_ms.div_euclid(1000) + tz_offset_sec;
     let days = local_day(start_ms, tz_offset_sec);
@@ -66,6 +71,7 @@ pub fn local_date(start_ms: i64, tz_offset_sec: i64) -> (i64, u32, u32) {
 }
 
 /// 首尾记录覆盖的本地日历天数，包含起止两天。
+#[must_use]
 pub fn calendar_span(first_ms: i64, last_ms: i64, tz_offset_sec: i64) -> i64 {
     local_day(last_ms, tz_offset_sec) - local_day(first_ms, tz_offset_sec) + 1
 }
@@ -144,6 +150,7 @@ fn record_rows(value: &Value) -> Option<&[Value]> {
 }
 
 /// 从一段 JSON 里读记录。字段别名按服务端/前端两套都收。
+#[must_use]
 pub fn parse_records(v: &Value) -> Vec<RunRecord> {
     let Some(arr) = record_rows(v) else {
         return Vec::new();
@@ -282,6 +289,7 @@ fn local_day(start_ms: i64, tz_offset_sec: i64) -> i64 {
 }
 
 /// 连续记录天数：`(最长一段, 截至最后一条的那一段)`
+#[must_use]
 pub fn streak_days(records: &[RunRecord], tz_offset_sec: i64) -> (usize, usize) {
     if records.is_empty() {
         return (0, 0);
@@ -306,6 +314,7 @@ pub fn streak_days(records: &[RunRecord], tz_offset_sec: i64) -> (usize, usize) 
 }
 
 /// 起跑时刻的集中度：`(最多的那个小时, 占比)`。小时按本地时区算。
+#[must_use]
 pub fn start_hour_concentration(records: &[RunRecord], tz_offset_sec: i64) -> (u32, f64) {
     if records.is_empty() {
         return (0, 0.0);
@@ -329,6 +338,7 @@ pub fn start_hour_concentration(records: &[RunRecord], tz_offset_sec: i64) -> (u
 }
 
 /// 离散度：`(均值, 变异系数)`。变异系数 = 标准差 / 均值。
+#[must_use]
 pub fn dispersion(values: &[f64]) -> (f64, f64) {
     if values.is_empty() {
         return (0.0, 0.0);
@@ -382,11 +392,13 @@ fn coverage(a: &[(f64, f64)], b: &[(f64, f64)], radius_m: f64) -> f64 {
 }
 
 /// 两条轨迹的对称重合度：两个方向取小，避免「一条短轨迹整段落在长轨迹里」被算成 100%。
+#[must_use]
 pub fn track_overlap(a: &[(f64, f64)], b: &[(f64, f64)], radius_m: f64) -> f64 {
     coverage(a, b, radius_m).min(coverage(b, a, radius_m))
 }
 
 /// 两两重合度里最高的那一对：`(记录下标 a, 下标 b, 重合度, 参与比较的对数)`
+#[must_use]
 pub fn max_pair_overlap(
     records: &[RunRecord],
     radius_m: f64,
@@ -533,7 +545,7 @@ mod tests {
     fn max_pair_overlap_finds_the_clone() {
         let mut r = Vec::new();
         for i in 0..3 {
-            let mut t = line((i as f64) * 800.0, 40);
+            let mut t = line(f64::from(i) * 800.0, 40);
             if i == 1 {
                 t = line(0.0, 40); // 2 号和 1 号是同一条线
             }

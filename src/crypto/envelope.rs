@@ -52,6 +52,7 @@ pub struct SessionKeys {
 
 impl SessionKeys {
     /// 生成新会话：32 位 hex UUID + 固定尾巴，切成四段。
+    #[must_use]
     pub fn generate() -> Self {
         let mut rng = rand::rng();
         // 取 uuid4 去横线，即 32 位 hex
@@ -174,11 +175,11 @@ pub fn seal_full(
 }
 
 /// 当前毫秒时间戳。系统时钟早于 1970 时按 0 处理。
+#[must_use]
 pub fn now_ms() -> i64 {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_millis());
     crate::number::u128_to_i64_saturating(millis)
 }
 

@@ -176,11 +176,11 @@ pub fn simulate(points: &[(f64, f64, i64)], p: &SimParams) -> Result<SimResult, 
     // ⑤ 与目标步数对齐（缩放步频权重，不改速度）
     let total_steps = match p.target_steps {
         Some(t) if t > 0 => {
-            let k = t as f64 / model_steps.max(1e-9);
-            for s in steps_f.iter_mut() {
+            let k = f64::from(t) / model_steps.max(1e-9);
+            for s in &mut steps_f {
                 *s *= k;
             }
-            for c in cadences.iter_mut() {
+            for c in &mut cadences {
                 *c *= k;
             }
             let _ = &steps_f;
@@ -204,7 +204,7 @@ pub fn simulate(points: &[(f64, f64, i64)], p: &SimParams) -> Result<SimResult, 
     let step_buckets = distribute_steps(&sb, &times, &cadences, total_steps);
 
     let avg_cadence = if p.total_sec > 0 {
-        total_steps as f64 * 60.0 / p.total_sec as f64
+        f64::from(total_steps) * 60.0 / p.total_sec as f64
     } else {
         0.0
     };
@@ -244,14 +244,14 @@ fn distribute_steps(
             acc[i] = integrate_cadence(times, cadences, b.begin_time, b.end_time);
         }
     } else if n > 0 {
-        acc[0] = total_steps as f64;
+        acc[0] = f64::from(total_steps);
     }
 
     // 归一化到目标总步数
     let sum: f64 = acc.iter().sum();
     if sum > 0.0 && total_steps > 0 {
-        let k = total_steps as f64 / sum;
-        for a in acc.iter_mut() {
+        let k = f64::from(total_steps) / sum;
+        for a in &mut acc {
             *a *= k;
         }
     }
@@ -328,7 +328,7 @@ fn integrate_cadence(times: &[i64], cadences: &[f64], begin: i64, end: i64) -> f
         let mut lo = 0usize;
         let mut hi = times.len() - 1;
         while hi - lo > 1 {
-            let mid = (lo + hi) / 2;
+            let mid = usize::midpoint(lo, hi);
             if times[mid] as f64 <= t {
                 lo = mid;
             } else {
@@ -361,7 +361,7 @@ fn integrate_cadence(times: &[i64], cadences: &[f64], begin: i64, end: i64) -> f
     while t < endf {
         let t2 = (t + step).min(endf);
         let dt = (t2 - t) / 1000.0;
-        area += (cad_at(t) + cad_at(t2)) / 2.0 * dt;
+        area += f64::midpoint(cad_at(t), cad_at(t2)) * dt;
         t = t2;
     }
     area / 60.0
@@ -375,6 +375,7 @@ fn integrate_cadence(times: &[i64], cadences: &[f64], begin: i64, end: i64) -> f
 ///
 /// 正确关系：`dt_i = d_i / v_i`。速度快的段用时短，累计出来的时间戳
 /// 才会与速度序列一致。
+#[must_use]
 pub fn retime(
     points: &[(f64, f64)],
     total_sec: i64,
@@ -466,6 +467,7 @@ pub fn retime(
 /// 校验合成结果的自洽性。
 ///
 /// 服务端会做同样的检查，所以本地先过一遍，不合格就不提交。
+#[must_use]
 pub fn validate(r: &SimResult, p: &SimParams) -> Vec<String> {
     let mut errs = Vec::new();
 
@@ -535,9 +537,9 @@ mod tests {
         let pts: Vec<(f64, f64, i64)> = (0..n)
             .map(|i| {
                 (
-                    47.3801 + i as f64 * 6.84 / 111_320.0,
+                    47.3801 + f64::from(i) * 6.84 / 111_320.0,
                     103.9502,
-                    1_790_000_000_000 + (i as f64 * 4.91 * 1000.0) as i64,
+                    1_790_000_000_000 + (f64::from(i) * 4.91 * 1000.0) as i64,
                 )
             })
             .collect();
@@ -639,7 +641,11 @@ mod tests {
     fn buckets_are_not_white_noise() {
         let pts = straight_track(400, 720);
         let r = simulate(&pts, &params()).unwrap();
-        let counts: Vec<f64> = r.step_buckets.iter().map(|b| b.steps_num as f64).collect();
+        let counts: Vec<f64> = r
+            .step_buckets
+            .iter()
+            .map(|b| f64::from(b.steps_num))
+            .collect();
 
         // 用 lag-1 自相关判断时间相关性——这是唯一能区分「有惯性」和「白噪声」的量。
         // 相邻差值小并不代表有相关性：白噪声的相邻差也小（因为都围着均值转）。
@@ -656,8 +662,8 @@ mod tests {
     fn bucket_steps_sum_to_total() {
         let pts = straight_track(400, 720);
         let r = simulate(&pts, &params()).unwrap();
-        let sum: i64 = r.step_buckets.iter().map(|b| b.steps_num as i64).sum();
-        assert_eq!(sum, r.total_steps as i64, "分桶步数之和必须等于总步数");
+        let sum: i64 = r.step_buckets.iter().map(|b| i64::from(b.steps_num)).sum();
+        assert_eq!(sum, i64::from(r.total_steps), "分桶步数之和必须等于总步数");
     }
 
     #[test]
@@ -704,7 +710,7 @@ mod tests {
     fn slow_segments_still_have_one_second() {
         let n = 400;
         let pts: Vec<(f64, f64)> = (0..n)
-            .map(|i| (31.2304 + i as f64 * 5.0 / 111_320.0, 101.4737))
+            .map(|i| (31.2304 + f64::from(i) * 5.0 / 111_320.0, 101.4737))
             .collect();
         // 2 公里跑 40 分钟 = 0.83 m/s，接近下限
         let (times, _, _) = retime(

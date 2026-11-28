@@ -46,11 +46,43 @@ fn truncate(s: &str, n: usize) -> String {
 /// jsbn 28bit limb 数组 → RSA 公钥（e=65537）。
 fn gee_rsa_public_key() -> rsa::RsaPublicKey {
     const LIMBS: [u32; 37] = [
-        134982529, 254232810, 164556709, 234907349, 134685994, 35463984, 258277946, 12518857,
-        44638621, 93783641, 212253739, 62792472, 186688352, 109500232, 182488077, 261196188,
-        26354094, 103248217, 106891695, 165771045, 41530993, 263704736, 111785174, 12753611,
-        232116673, 155524985, 218291229, 122452343, 248250238, 118739550, 251169095, 129059733,
-        149835464, 5498868, 71719731, 154456417, 49635,
+        134_982_529,
+        254_232_810,
+        164_556_709,
+        234_907_349,
+        134_685_994,
+        35_463_984,
+        258_277_946,
+        12_518_857,
+        44_638_621,
+        93_783_641,
+        212_253_739,
+        62_792_472,
+        186_688_352,
+        109_500_232,
+        182_488_077,
+        261_196_188,
+        26_354_094,
+        103_248_217,
+        106_891_695,
+        165_771_045,
+        41_530_993,
+        263_704_736,
+        111_785_174,
+        12_753_611,
+        232_116_673,
+        155_524_985,
+        218_291_229,
+        122_452_343,
+        248_250_238,
+        118_739_550,
+        251_169_095,
+        129_059_733,
+        149_835_464,
+        5_498_868,
+        71_719_731,
+        154_456_417,
+        49635,
     ];
     let dv = rsa::BigUint::from(1u8) << 28usize;
     let mut n = rsa::BigUint::from(0u8);
@@ -75,7 +107,7 @@ fn get_str_16(rng: &mut impl Rng) -> String {
     (0..4).map(|_| four_random_chart(rng)).collect()
 }
 
-/// PoW 尝试次数上限：bits=5 时命中概率约 1/256，正常几百次内就能找到；
+/// `PoW` 尝试次数上限：bits=5 时命中概率约 1/256，正常几百次内就能找到；
 /// 异常参数下不能死循环占满一个线程。
 const POW_MAX_ATTEMPTS: u64 = 200_000;
 
@@ -118,7 +150,7 @@ fn get_pow_nonce(
     }
 }
 
-/// pow_msg = version|bits|hashfunc|datetime|captchaId|lot||nonce。
+/// `pow_msg` = version|bits|hashfunc|datetime|captchaId|lot||nonce。
 fn get_pow_msg(
     pow_detail: &Value,
     captcha_id: &str,
@@ -138,7 +170,7 @@ fn get_pow_msg(
     Ok(format!("{base}{nonce}"))
 }
 
-/// pow_sign = sha256(pow_msg) hex。
+/// `pow_sign` = `sha256(pow_msg)` hex。
 fn get_pow_sign(pow_msg: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(pow_msg.as_bytes());
@@ -160,7 +192,7 @@ fn bytes_to_hex(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// RSA PKCS1v15 加密 → hex。
+/// RSA `PKCS1v15` 加密 → hex。
 fn encrypt_data(pub_key: &rsa::RsaPublicKey, plaintext: &str) -> Result<String, Error> {
     // rsa 0.9 still consumes rand_core 0.6, which is a different type from rand 0.9's
     // ThreadRng; Pkcs1v15 encryption is deterministic anyway, so hand it rsa's OsRng.
@@ -243,10 +275,7 @@ fn solve_once(captcha_id: &str, log: &mut dyn FnMut(&str)) -> Result<Value, Erro
     let challenge: String = super::client::uuid_v4().replace('-', "");
     let callback = format!("geetest_{}", crate::crypto::envelope::now_ms());
     let load_url = format!(
-        "{GEE_HOST}/load?callback={cb}&captcha_id={cid}&challenge={ch}&client_type=web&risk_type=slide&lang=zh",
-        cb = callback,
-        cid = captcha_id,
-        ch = challenge
+        "{GEE_HOST}/load?callback={callback}&captcha_id={captcha_id}&challenge={challenge}&client_type=web&risk_type=slide&lang=zh"
     );
     let resp = agent
         .get(&load_url)
@@ -355,7 +384,7 @@ fn urlencode(s: &str) -> String {
     for b in s.as_bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*b as char)
+                out.push(*b as char);
             }
             _ => out.push_str(&format!("%{b:02X}")),
         }

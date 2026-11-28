@@ -91,8 +91,7 @@ impl State {
     /// 当前账号是否可发请求。
     pub(super) fn logged_in(&self) -> bool {
         self.current_account()
-            .map(|a| a.logged_in())
-            .unwrap_or(false)
+            .is_some_and(super::super::api::accounts::Account::logged_in)
     }
 
     /// 当前账号的 Client。
@@ -267,7 +266,7 @@ pub(super) fn make_client(uid: &str, token: &str, unid: &str) -> Client {
     c
 }
 
-/// 设备作用域：一个账号有且只有一套 device_id。
+/// 设备作用域：一个账号有且只有一套 `device_id`。
 ///
 /// 账号库里 id 是 uid、username 是手机号。登录前后拿到的标识不同，但必须
 /// 映射到同一个作用域，否则就是「换手机登录」。

@@ -19,7 +19,7 @@
 fn byte_hash(data: &[u8]) -> u32 {
     let mut h: u32 = 0;
     for &b in data {
-        h = (b as u32 | ((h << 8) & 0xFFFF_FFFF)) ^ ((h >> 24) & 0xFF);
+        h = (u32::from(b) | ((h << 8) & 0xFFFF_FFFF)) ^ ((h >> 24) & 0xFF);
     }
     h
 }
@@ -55,6 +55,7 @@ fn final_mix(s0: u32, s1: u32, s2: u32, s3: u32) -> [u8; 16] {
 }
 
 /// 由四段 keyData 派生响应 AES-128 key。
+#[must_use]
 pub fn response_kdf(kd1: &str, kd2: &str, kd3: &str, kd4: &str) -> [u8; 16] {
     let (h1, h2, h3, h4) = (
         byte_hash(kd1.as_bytes()),
@@ -76,7 +77,7 @@ mod tests {
         assert_eq!(byte_hash(b""), 0x0);
         assert_eq!(byte_hash(b"a"), 0x61);
         assert_eq!(byte_hash(b"ab"), 0x6162);
-        assert_eq!(byte_hash(b"abc"), 0x616263);
+        assert_eq!(byte_hash(b"abc"), 0x6162_63);
     }
 
     #[test]
