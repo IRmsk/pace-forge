@@ -17,6 +17,10 @@
 
 ### 文档
 
+- 逆向笔记与代码注释对齐：`submit.rs` 的 `more` 从「脱壳确认 true」改成「两份证据
+  冲突、先保持 `true` 等真机报文」，`isFixed` 补上「native 抽取盲区、不是『必发 0』
+  的证明」；`crypto/consts.rs::hosts` 补第 5 个域名 `activity`（明文 http，暂无链路
+  使用）。
 - `docs/notes/REVERSE-BASELINE.md` 新增「二之三」：无凭据探测确认
   `api/runnings/upload/originalSign` 与 `api/v670/runnings/hardware/antCheating/details`
   都在服务端路由表里（`500` 版本号校验 vs 随机路径 `404`），带版本头后为 `200` 空体，

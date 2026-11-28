@@ -209,6 +209,10 @@ pub struct FixedPoint {
     /// 一旦服务端把固定点排在别的位置，我们就标错点，App 详情页会用另一种
     /// 样式（橙色圆点）渲染那个 `isFixed=1` 的点——用户看到的是「五个点位里
     /// 有一个颜色不对，而且位置也不对」。
+    ///
+    /// 证据等级：FridaDump 包内**没找到任何 `setIsFixed` 写入点**，取值确实来自
+    /// 服务端下发；但该类包有 native 抽取盲区，这条不能反过来当成「服务端一定
+    /// 会下发、我们必发 0」的证明——原样透传才是安全的做法。
     pub is_fixed: i64,
 }
 
@@ -3891,11 +3895,16 @@ mod tests {
             .collect()
     }
 
-    /// 提交体三个字节级字段：真机脱壳确认的形态，别改回去。
+    /// 提交体三个字节级字段的形态，别改回去。
     ///
-    /// 依据：JustLikeCheese fork `3616b217`/`b974617e`（7.4.20 真 dex 脱壳，
-    /// 被动 /proc/mem carve）。`segmentJson` 是空串不是 `"[]"`、`more` 是 true、
+    /// `segmentJson` 与 `prizeName` 的依据是 JustLikeCheese fork `3616b217` /
+    /// `b974617e`（7.4.20 真 dex 脱壳，被动 /proc/mem carve）：空串不是 `"[]"`，
     /// `prizeName` 走 Gson serializeNulls 所以有键无值。
+    ///
+    /// `more` 是 `true`，但**两份证据冲突**：Inverx FridaDump（8 dex 明文主体，
+    /// 见 `docs/notes/FRIDADUMP-7420-CHECK.md`）在正常运行路径上找不到写入点，
+    /// 字段保持 boolean 默认 `false`；该包的盲区是 2,354 个 `com/zjwh` 方法被抽成
+    /// native。这里保留 `true`，等一次真机报文定案——改之前先看那份笔记。
     #[test]
     fn submit_body_matches_unpacked_7420_shape() {
         let p = params_audit_tests();

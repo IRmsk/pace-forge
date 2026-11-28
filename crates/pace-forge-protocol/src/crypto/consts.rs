@@ -68,4 +68,8 @@ pub mod hosts {
     pub const DATAPOINT: &str = "https://datapoint.gxapp.iydsj.com";
     /// 合作方接口网关。
     pub const PARTNER: &str = "https://partner.iydsj.com";
+    /// 活动网关，**明文 http**（`NativeNetworkBootstrap.buildConfig()` 的
+    /// `domains` 表里原样如此）。目前没有任何链路用到它，只是别在逆向笔记里
+    /// 说「只有四个域名」——留在这里当证据。
+    pub const ACTIVITY: &str = "http://api.physictool.iydsj.com";
 }
