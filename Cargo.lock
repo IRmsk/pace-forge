@@ -2468,6 +2468,7 @@ dependencies = [
  "image",
  "md-5",
  "pace-forge-config",
+ "pace-forge-protocol",
  "rand 0.9.5",
  "rsa",
  "serde",
@@ -2487,6 +2488,21 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "pace-forge-protocol"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64",
+ "cbc",
+ "md-5",
+ "rand 0.9.5",
+ "rsa",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

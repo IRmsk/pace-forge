@@ -33,6 +33,11 @@
 
 ### 变更
 
+- **[仅修复]** 拆出 `crates/pace-forge-protocol`：类型化错误、数字转换约定和
+  `NetSecKit` 加密（信封 / 验签 / 派生 / tokenSign）单独成 crate，主 crate 通过
+  `pub use` 重导出，`crate::crypto` / `crate::error` / `crate::number` 路径不变。
+  改这三块不再连带重编 api / web / track。测试由 558 分成 524（主 crate）+
+  34（协议层），总数不变。
 - **[仅修复]** clippy `pedantic` 全组开启并清零（CI 的 `-D warnings` 从此覆盖整个
   pedantic 集）：能机械改的直接改（闭包与方法引用、数字字面量分隔、断言形态、
   文档里的专有名词反引号、多余 import 等 900+ 处）；结构性建议（数值强转、

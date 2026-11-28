@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pace-forge-config"]
+members = ["crates/pace-forge-config", "crates/pace-forge-protocol"]
 
 # Lint baseline for the whole workspace (#58). Anything not listed here keeps
 # the default setting. `missing_docs` is on (every public item says what it is
@@ -59,6 +59,7 @@ name = "pace-forge"
 [dependencies]
 # --- 配置层 ---
 pace-forge-config = { path = "crates/pace-forge-config" }
+pace-forge-protocol = { path = "crates/pace-forge-protocol" }
 # --- 错误层 ---
 thiserror = "2"
 # --- 协议层 ---
