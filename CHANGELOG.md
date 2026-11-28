@@ -17,6 +17,10 @@
 
 ### 文档
 
+- `docs/notes/REVERSE-BASELINE.md` 补 7.4.21（code 412）复核：响应验签公钥在
+  `libnetseckit-4.2.4.so` @`0x1719ae`、`GT_KEY` 在 `libgtcore.so`/`libgtc4core.so`；
+  7.4.20→7.4.21 协议面零变化（端点 62=62、路径 22=22、native 方法清单 diff 空）；
+  点级校验字段分 Dart/dex 两层；并记下「埋点零上报」这个已知盲区。
 - 提交报文有了字节级 golden 测试（`tests/golden/submit_payload.txt`）：一组固定
   输入钉住 `objectKey`、签名原文、点位数组和 `save/record` 的每一个字节。
   每次运行都会变的 `geeToken` 与它派生的 `signature` 在比较前抹掉，其余照比。
