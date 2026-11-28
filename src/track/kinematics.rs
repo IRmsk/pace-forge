@@ -1,3 +1,24 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(
+    clippy::cloned_instead_of_copied,
+    reason = "元素类型不是 Copy（含 String / Map），copied 编译不过"
+)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "这里就是数学公式，单字母是行内记号"
+)]
+
 //! 运动学速度剖面：OU 配速 + 弯道预判刹车。
 //!
 //! 与「逐点硬限速」的区别：真人不会在入弯瞬间才减速，而是在**进入弯道前**

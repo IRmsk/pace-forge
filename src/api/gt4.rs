@@ -1,3 +1,24 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::format_collect,
+    reason = "逐段拼接是为了和真机报文对齐，不是通用格式化"
+)]
+#![allow(
+    clippy::format_push_string,
+    reason = "逐段拼接是为了与真机报文逐字节对齐，换行和分隔由后续片段决定"
+)]
+#![allow(
+    clippy::match_wildcard_for_single_variants,
+    reason = "枚举将来会加变体，这里必须显式走通配兜底"
+)]
+
 //! GT4 滑块验证（极验 v4，全程本地）。
 //!
 //! 流程：
@@ -255,6 +276,11 @@ fn jsonp_value(text: &str) -> Result<Value, Error> {
 }
 
 /// 完整 GT4 求解（带重试）。返回 `{lotNumber, captchaOutput, passToken, genTime}`。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn solve_gt4(captcha_id: &str, log: &mut dyn FnMut(&str)) -> Result<Value, Error> {
     let mut last_err = String::new();
     for attempt in 1..=5 {

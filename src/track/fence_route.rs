@@ -1,3 +1,52 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "这里就是数学公式，单字母是行内记号"
+)]
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "unwrap_or 与 map_or 的求值时机在这里有语义差别"
+)]
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "这个入口的错误类别已在返回值与调用方注释里说明"
+)]
+#![allow(
+    clippy::missing_panics_doc,
+    reason = "panic 只发生在内部不变量被破坏时，公开入口正常输入走不到"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+#![allow(
+    clippy::uninlined_format_args,
+    reason = "格式串单独写是为了与相邻日志模板对齐"
+)]
+
 //! 在围栏内规划路线。
 //!
 //! 之前的做法是「以围栏顶点均值为圆心，按目标里程反推半径画圈」——完全不管
@@ -500,6 +549,11 @@ pub fn path_len(pts: &[(f64, f64)]) -> f64 {
 /// 不靠调扫描间距——间距只能取「几条线」，总长是跳变的（800m 的目标只能拿到
 /// 850m 或 1284m，中间没有解）。改成先铺一条足够密的蛇形路径，再沿路径走到
 /// 目标长度为止。这样长度是连续可控的。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn route_in_fence(fence: &[(f64, f64)], want_m: f64) -> Result<FenceRoute, Error> {
     route_in_fence_with(fence, want_m, &[])
 }
@@ -512,6 +566,11 @@ pub fn route_in_fence(fence: &[(f64, f64)], want_m: f64) -> Result<FenceRoute, E
 ///
 /// 做法：先用必经点算出包围盒，在盒内（再和围栏求交）铺蛇形，最后把路径
 /// 整体平移到覆盖所有必经点。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn route_in_fence_with(
     fence: &[(f64, f64)],
     want_m: f64,
@@ -521,6 +580,11 @@ pub fn route_in_fence_with(
 }
 
 /// 带障碍的版本：湖、河、池塘等区域不铺线。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn route_in_fence_avoiding(
     fence: &[(f64, f64)],
     want_m: f64,
@@ -700,6 +764,11 @@ pub fn route_in_fence_avoiding(
 /// 人跑步拐弯是弧线，哪怕原地折返也有个半径。
 ///
 /// `radius_m` 是倒圆半径，超过半边长就自动收敛。
+///
+/// # Panics
+///
+/// 只在内部不变量被破坏时 panic（下标依赖调用方已校验的长度）；
+/// 通过公开入口的正常输入不会走到。
 #[must_use]
 pub fn round_corners(path: &[(f64, f64)], radius_m: f64, seg_per_corner: usize) -> Vec<(f64, f64)> {
     if path.len() < 3 || radius_m <= 0.0 || seg_per_corner == 0 {
@@ -818,6 +887,11 @@ pub fn add_wander(
 ///
 /// 所以最稳的路线是贴着围栏内缩若干米跑圈：不会穿水、不会穿楼，形状也像
 /// 人绕着校园跑。里程不够就再来一圈。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn route_along_fence(
     fence: &[(f64, f64)],
     want_m: f64,

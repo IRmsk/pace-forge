@@ -1,3 +1,12 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "参数按值收是接口约定（axum 提取器 / marker 语义），改引用会引入不必要的生命周期"
+)]
+
 //! `/api/points` `/api/fences` `/api/blockers`：点位、围栏与手绘禁区。
 
 use crate::error::Error;

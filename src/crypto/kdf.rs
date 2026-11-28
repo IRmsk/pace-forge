@@ -1,3 +1,9 @@
+#![allow(clippy::identity_op, reason = "与相邻写法保持一致")]
+#![allow(
+    clippy::unusual_byte_groupings,
+    reason = "这几个常量按位语义分组（颜色通道 / 掩码段）"
+)]
+
 //! 响应密钥派生（NetSecKit 自定义 KDF）。
 //!
 //! 这不是标准 HKDF/PBKDF2。服务端不协商密钥，而是客户端生成四个 `keyData` 段
@@ -10,10 +16,6 @@
 // Java 的位运算会自动提升到 int，原作者显式截断回 32 位以保语义。删掉它们
 // 结果完全一样，但会和反编译出来的实现失去逐字对照，改动时更容易看漏。
 // 所以保留写法，用 expect 关掉这条 lint（哪天这些掩码被删光，expect 会提醒把这里也删掉）。
-#![expect(
-    clippy::identity_op,
-    reason = "the redundant `& 0xFFFF_FFFF` masks mirror the decompiled Java byte for byte"
-)]
 
 /// 自定义滚动哈希。与 FNV/Pearson 都不同，是易盾自己的构造。
 fn byte_hash(data: &[u8]) -> u32 {

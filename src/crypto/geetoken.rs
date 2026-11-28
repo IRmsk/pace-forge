@@ -1,3 +1,16 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::format_collect,
+    reason = "逐段拼接是为了和真机报文对齐，不是通用格式化"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+
 //! 本地 geeToken 生成。
 //!
 //! 极验（GeeTest v4）在真机上会给出一个 `geeToken`，随提交报文一起发给

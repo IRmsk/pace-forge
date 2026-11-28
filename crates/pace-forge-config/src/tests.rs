@@ -158,7 +158,7 @@ fn invalid_env_is_an_error_not_a_fallback() {
 fn empty_env_value_counts_as_unset() {
     // 空串 = 未设（与旧 `filter(|v| !v.is_empty())` 一致）
     let cfg = load_from(None, &|name| {
-        (name == "PACE_EGRESS_PROXY").then(|| String::new())
+        (name == "PACE_EGRESS_PROXY").then(String::new)
     })
     .unwrap();
     assert_eq!(cfg.network.egress_proxy, "");

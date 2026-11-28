@@ -1,3 +1,8 @@
+#![allow(
+    clippy::ref_option,
+    reason = "签名已经定型，改成 Option<&T> 会牵动全部调用方"
+)]
+
 //! 类型化错误(#62 第一步):`ErrorKind` 分类 + 中文 `Display`。
 //!
 //! 动机(#62):163 处 `Result<_, String>` 让错误只能以中文叙述字符串传播,

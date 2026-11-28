@@ -1,3 +1,20 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::items_after_statements,
+    reason = "局部 use 只服务于紧邻的几行，提到顶部会让可信范围变大"
+)]
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "unwrap_or 与 map_or 的求值时机在这里有语义差别"
+)]
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "闭包写法与相邻的 map 链一致，换成方法引用会让类型推断更绕"
+)]
+
 //! 会话与设备身份的持久化。
 //!
 //! 两层必须分开存：
@@ -244,6 +261,11 @@ pub(crate) fn load_session_below(dir: &Path) -> Session {
 }
 
 /// 写入会话（登录成功后立即调用）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_session(s: &Session) -> Result<(), Error> {
     save_session_below(&data_dir(), s)
 }

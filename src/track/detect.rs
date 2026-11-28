@@ -1,3 +1,13 @@
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(clippy::explicit_iter_loop, reason = "显式 .iter() 让借用层级一眼可见")]
+
 //! 反检测：把 7.4.01 客户端本地会做的校验，在提交前自己先过一遍。
 //!
 //! 7.4.01 新增了 `libswsport.so`，其中的 `isValidPoint` 是一个**打分函数**，

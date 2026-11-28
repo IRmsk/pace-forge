@@ -1,3 +1,8 @@
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+
 //! Web 控制台：登录、记录列表、轨迹地图。
 //!
 //! 设计上刻意保持薄：
@@ -68,6 +73,11 @@ fn try_admit() -> Option<InflightGuard> {
 }
 
 /// 在 `addr` 上启动 Web 控制台并一直服务；只有监听失败才返回。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn serve(addr: &str) -> Result<(), Error> {
     let server =
         Server::http(addr).map_err(|e| ErrorKind::client(format!("监听 {addr} 失败: {e}")))?;

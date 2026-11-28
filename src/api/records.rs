@@ -1,3 +1,16 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "参数按值收是接口约定（axum 提取器 / marker 语义），改引用会引入不必要的生命周期"
+)]
+
 //! 历史记录查询。
 //!
 //! - 列表：`POST /api/v70230/runnings/records` `{pageNum, pageSize, sid, type}`
@@ -189,6 +202,11 @@ pub fn normalize_list(data: Value, page: u32, size: u32) -> Value {
 }
 
 /// 分页拉取跑步记录列表。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn list_records(
     client: &Client,
     page_num: u32,
@@ -211,6 +229,11 @@ pub fn list_records(
 }
 
 /// 拉取单条记录详情（含服务端给的原始字段）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn get_record(client: &Client, rrid: i64) -> Result<Value, Error> {
     let raw = client.request(
         "POST",
@@ -228,6 +251,11 @@ pub fn get_record(client: &Client, rrid: i64) -> Result<Value, Error> {
 }
 
 /// 打卡日历（含每月出勤标记）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn calendar(client: &Client, year: i32, month: i32) -> Result<Value, Error> {
     let raw = client.request(
         "POST",

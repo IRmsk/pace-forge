@@ -1,3 +1,12 @@
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "只认小写扩展名是故意的：大写不是本工具导出的格式"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+
 //! 控制台前端静态资源表：骨架页、css 与按序引入的 js，经 `respond_static` 下发。
 
 /// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用

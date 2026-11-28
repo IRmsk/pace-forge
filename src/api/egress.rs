@@ -1,3 +1,8 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+
 //! 出口 IP：自检（顶栏那行）+ 可选代理接入（关 issue #10）。
 //!
 //! 两件事分开说清楚：
@@ -53,6 +58,11 @@ fn load_config_once() -> Option<String> {
 }
 
 /// 保存出口配置。`None` / 空串表示清掉（回到直连）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_proxy(spec: Option<&str>) -> Result<(), Error> {
     if let Some(raw) = spec.map(str::trim).filter(|s| !s.is_empty()) {
         let clean = parse_proxy(raw)?; // 先校验再落盘，坏值不写进去
@@ -101,6 +111,11 @@ const TTL: Duration = Duration::from_secs(300);
 ///
 /// 只认 `http://host:port`：ureq 2 的 `Proxy` 走 HTTP CONNECT，`socks5://`
 /// 需要额外 feature，这里先不给一个「写上了却不生效」的选项。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_proxy(spec: &str) -> Result<String, Error> {
     let spec = spec.trim();
     let rest = spec.strip_prefix("http://").ok_or_else(|| {

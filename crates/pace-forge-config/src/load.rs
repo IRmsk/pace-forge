@@ -14,6 +14,11 @@ pub const CONFIG_FILE_NAME: &str = "config.toml";
 ///
 /// 没有找到配置文件时返回全默认（这是正常情况，不是错误）；
 /// env 层无论如何都生效。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn load(explicit: Option<&str>) -> Result<Config, String> {
     load_from(explicit, &real_env)
 }

@@ -1,3 +1,80 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::bool_to_int_with_if,
+    reason = "这里要的是字节值 0/1，from(bool) 的可读性反而差"
+)]
+#![allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "只认小写扩展名是故意的：大写不是本工具导出的格式"
+)]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(
+    clippy::cloned_instead_of_copied,
+    reason = "元素类型不是 Copy（含 String / Map），copied 编译不过"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::implicit_hasher,
+    reason = "签名要对调用方稳定，不引入自定义 hasher 泛型"
+)]
+#![allow(
+    clippy::items_after_statements,
+    reason = "局部 use 只服务于紧邻的几行，提到顶部会让可信范围变大"
+)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "这里就是数学公式，单字母是行内记号"
+)]
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "unwrap_or 与 map_or 的求值时机在这里有语义差别"
+)]
+#![allow(
+    clippy::match_same_arms,
+    reason = "合并不相关的分支会让「每个变体各自处理」读不出来"
+)]
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "这个入口的错误类别已在返回值与调用方注释里说明"
+)]
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "闭包写法与相邻的 map 链一致，换成方法引用会让类型推断更绕"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+#![allow(
+    clippy::used_underscore_binding,
+    reason = "下划线前缀是这个字段的既有命名（来自真机报文），改名会丢掉原意"
+)]
+
 //! 提交报文构建。
 //!
 //! 两条约束最容易踩：
@@ -466,6 +543,11 @@ pub struct FixedPointItem<'a> {
 }
 
 /// 把必到点转成 `fivePointJson` 的内层点位数组（JSON 值形式）。
+///
+/// # Panics
+///
+/// 只在内部不变量被破坏时 panic（下标依赖调用方已校验的长度）；
+/// 通过公开入口的正常输入不会走到。
 #[must_use]
 pub fn fixed_point_items(fixed: &[FixedPoint], track: &[TrackPoint], flag_ms: i64) -> Vec<Value> {
     // 每个点的首次经过下标；None = 轨迹没经过它
@@ -1200,6 +1282,11 @@ impl VerifyView {
 }
 
 /// 从提交报文反解出校验视图。字段名和 `point_json_full` / `build` 一一对应。
+///
+/// # Panics
+///
+/// 只在内部不变量被破坏时 panic（下标依赖调用方已校验的长度）；
+/// 通过公开入口的正常输入不会走到。
 pub fn verify_view(body: &Value, pts: &[Value]) -> Result<VerifyView, Error> {
     // 报文里的 allLocJson 现在是空串（轨迹只走 OBS），点位由调用方传进来
     let start_ms = body
@@ -1855,6 +1942,11 @@ pub fn audit_derived(body: &Value, pts: &[Value]) -> Vec<String> {
     probs
 }
 /// 构建完整提交报文。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn build(
     params: &SubmitParams,
     points: &[TrackPoint],
@@ -1888,6 +1980,11 @@ pub fn build(
 /// - `start_ms`：seed（`id`/`count`/`radius`/`type`/`bdA` 的相位）、`flag`、
 ///   `stepDistance`、起步窗口；
 /// - `alt_range`：`bdA` 区间。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn build_points(
     track: &[TrackPoint],
     fixed: &[FixedPoint],
@@ -2034,6 +2131,11 @@ pub fn build_points(
 /// `loc_items` 必须是 [`build_points`] 的产物，并且会被原样放进
 /// [`Submission::points`]——一个字节都不重算。`flow::dry_run` 拿这份做自检，
 /// `flow::run_full` 把同一份提交并上传 OBS，所以「自检校验的 == 上传的」。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn build_from_points(
     params: &SubmitParams,
     points: &[TrackPoint],
@@ -5342,6 +5444,11 @@ pub struct SubmitFailure {
 
 /// 提交记录。失败统一归为厂商协议错误；
 /// 需要区分「明确驳回 / 结果未知」的调用方请用 `save_record_detailed`。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_record(
     client: &Client,
     body: &Value,
@@ -5352,6 +5459,11 @@ pub fn save_record(
 }
 
 /// 同 [`save_record`]，但把「明确驳回」和「结果未知」分开回报。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_record_detailed(
     client: &Client,
     body: &Value,

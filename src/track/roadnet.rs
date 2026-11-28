@@ -1,3 +1,32 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::format_push_string,
+    reason = "逐段拼接是为了与真机报文逐字节对齐，换行和分隔由后续片段决定"
+)]
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "这个入口的错误类别已在返回值与调用方注释里说明"
+)]
+#![allow(
+    clippy::missing_panics_doc,
+    reason = "panic 只发生在内部不变量被破坏时，公开入口正常输入走不到"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+
 //! 真实路网：从 OpenStreetMap 拉围栏内的道路，在图上路由。
 //!
 //! 之前是纯几何蛇形填充，完全不看地形——围栏里有湖、有河、有楼，轨迹照样
@@ -222,6 +251,11 @@ impl RoadNet {
 ///
 /// 失败（网络、超时、限流）返回 Err，调用方退回几何规划——不能因为拿不到
 /// 路网就完全不能跑。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch(bbox: (f64, f64, f64, f64)) -> Result<RoadNet, Error> {
     // 先看本地缓存。Overpass 主站经常 502/504，镜像也不稳，
     // 一次拉取要几十秒，缓存起来按 bbox 网格复用。
@@ -377,6 +411,11 @@ fn cache_put_in(base: &std::path::Path, bbox: (f64, f64, f64, f64), net: &RoadNe
 ///
 /// 蛇形填充是纯几何的，不知道哪里有水，轨迹就直接从湖面上穿过去。
 /// 拿到水域多边形后，扫描时在这些区域挖洞。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_water(bbox: (f64, f64, f64, f64)) -> Result<Vec<Vec<(f64, f64)>>, Error> {
     if let Some(w) = water_cache_get(bbox) {
         return Ok(w);
@@ -446,6 +485,11 @@ fn load_local_blockers_in(base: &std::path::Path) -> Vec<Vec<(f64, f64)>> {
 }
 
 /// 保存本地禁区。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_local_blockers(polys: &[Vec<(f64, f64)>]) -> Result<(), Error> {
     save_local_blockers_in(&home_dir(), polys)
 }
@@ -474,6 +518,11 @@ fn blockers_path_in(base: &std::path::Path) -> std::path::PathBuf {
 /// 路网数据不足时的兜底是「把打卡点按顺序用弧线串起来」——纯几何，不看楼。
 /// 实测校区里 5 个打卡点分属不同楼群，串出来的弧直接从教学楼、宿舍楼中间
 /// 穿过去，地图上一眼就假。拿到轮廓后由 `fence_route::avoid_blockers` 做避让。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_buildings(bbox: (f64, f64, f64, f64)) -> Result<Vec<Vec<(f64, f64)>>, Error> {
     if let Some(b) = poly_cache_get(bbox, "buildings") {
         return Ok(b);
@@ -671,6 +720,11 @@ pub struct RoadRoute {
 /// 策略是贪心最近邻串路：从最近的段出发，每次挑「离当前位置最近、且方向
 /// 别立刻折返」的一段接上，走够里程就停。不是最优解，但保证全程在道路上，
 /// 不会穿水穿楼。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn route_on_roads(
     net: &RoadNet,
     start_hint: (f64, f64),

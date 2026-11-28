@@ -1,3 +1,8 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+
 //! AI 运动（与跑步完全独立的另一套接口）。
 //!
 //! 协议依据 neko（NekoSportsWorldTool，7.3.70 实测）：
@@ -55,6 +60,11 @@ pub struct SportInfo {
 }
 
 /// 拉项目列表。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_list(client: &Client) -> Result<Vec<AiSport>, Error> {
     let raw = client.request(
         "GET",
@@ -168,6 +178,11 @@ pub fn record_fields(
 }
 
 /// 提交一条 AI 运动记录。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn upload(
     client: &Client,
     sport_id: i64,
@@ -188,6 +203,11 @@ pub fn upload(
 }
 
 /// 拉某项目的记录（按天分组），返回 data 原样供 CLI 展示。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_records(client: &Client, sport_id: i64, page_size: i64) -> Result<Value, Error> {
     let path = format!(
         "{}{}?sportId={sport_id}&pageSize={page_size}&pageNum=1",

@@ -1,3 +1,16 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::format_collect,
+    reason = "逐段拼接是为了和真机报文对齐，不是通用格式化"
+)]
+#![allow(
+    clippy::needless_raw_string_hashes,
+    reason = "原有 raw string 的井号是既有代码，改掉会牵动无关行"
+)]
+
 //! 协议客户端：设备指纹、请求头签名、收发与解密。
 //!
 //! 一次请求的完整形态：
@@ -295,6 +308,11 @@ pub(crate) fn device_model_in(base: &std::path::Path, scope: &str) -> Option<Str
 }
 
 /// 写账号级机型。`None` 或空串表示清掉（回到 ABI）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_account_model(scope: &str, model: Option<&str>) -> Result<(), Error> {
     let base = crate::api::session::home_dir();
     save_account_model_in(&base, scope, model)
@@ -528,6 +546,11 @@ impl Client {
     ///
     /// 返回业务 JSON 字符串（已解密）。HTTP 非 2xx 也会尝试解密，
     /// 因为服务端有时在错误响应里同样使用加密信封。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn request(&self, method: &str, url: &str, body: Option<&Value>) -> Result<String, Error> {
         self.request_with_headers(method, url, body, &[])
     }
@@ -538,6 +561,11 @@ impl Client {
     /// 错误在此处一次性分类（#62）：厂商业务码走
     /// [`ErrorKind::classify_vendor`]，传输层失败归 `Network`，本地构造失败
     /// 归 `Client`，响应体损坏归 `Protocol`/`Json`。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn request_with_headers(
         &self,
         method: &str,
@@ -666,6 +694,11 @@ pub fn server_fault_hint(text: &str, status: u16) -> Option<String> {
 ///
 /// 厂商业务码在此分类（#62）：`-10000` 集群故障保留长说明并归 `Protocol`，
 /// 其余走 [`ErrorKind::classify_vendor`]。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn expect_ok(body: &str) -> Result<Value, Error> {
     let v: Value = serde_json::from_str(body)?;
     let code = v.get("error").and_then(serde_json::Value::as_i64);

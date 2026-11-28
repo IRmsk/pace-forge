@@ -1,3 +1,8 @@
+#![allow(
+    clippy::option_option,
+    reason = "三态（未设置 / 设置了空 / 设置了值）就是协议语义"
+)]
+
 //! 提交台账：预写日志 + 时间段去重。
 //!
 //! 解决的问题只有一类，但后果很重：**提交请求发出去之后，结果未知**。
@@ -89,6 +94,11 @@ impl Guard {
     }
 
     /// 读台账并回放成尝试列表。文件不存在 = 空台账，不是错误。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn open(data_dir: &Path, uid: &str) -> Result<Self, Error> {
         let path = Self::path_for(data_dir, uid);
         let mut attempts: Vec<Attempt> = Vec::new();
@@ -211,6 +221,11 @@ impl Guard {
     }
 
     /// 提交前检查：本轮能不能发。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn check(&self, start_ms: i64, stop_ms: i64) -> Result<(), Error> {
         if start_ms <= 0 || stop_ms <= start_ms {
             return Err(ErrorKind::client("提交时间范围无效".into()));
@@ -242,6 +257,11 @@ impl Guard {
     }
 
     /// 请求发出**之前**调用：写 pending 并做检查。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn begin(&mut self, uuid: &str, start_ms: i64, stop_ms: i64) -> Result<(), Error> {
         self.check(start_ms, stop_ms)?;
         self.append(Event::Pending {
@@ -252,6 +272,11 @@ impl Guard {
     }
 
     /// 拿到 rrid 之后调用。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn accepted(&mut self, uuid: &str, rrid: i64) -> Result<(), Error> {
         self.append(Event::Accepted {
             uuid: uuid.to_string(),
@@ -262,6 +287,11 @@ impl Guard {
     /// **明确**被拒（有错误码、能确定没入账）时调用。
     ///
     /// 只在这种情况下用：超时、连接断开、响应看不懂，都算「未知」，不写。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn rejected(&mut self, uuid: &str) -> Result<(), Error> {
         self.append(Event::Rejected {
             uuid: uuid.to_string(),

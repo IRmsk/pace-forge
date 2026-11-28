@@ -1,3 +1,16 @@
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::items_after_statements,
+    reason = "局部 use 只服务于紧邻的几行，提到顶部会让可信范围变大"
+)]
+#![allow(
+    clippy::manual_string_new,
+    reason = "String::new() 与空字面量等价，保留既有写法"
+)]
+
 //! 多账号管理：存盘、加密、会话隔离。
 //!
 //! 运动世界校园有**单设备登录限制**（错误码 `10121`）：同一账号在别处登录会把
@@ -284,6 +297,11 @@ const PW_V2_PREFIX: &str = "v2:";
 /// 格式：`v2:` + base64( salt[16] || iv[16] || AES-128-CBC(PKCS#7)(明文) )。
 /// 盐和 IV 每条都重新随机，因此**同一密码每次密文都不同**，从 `accounts.json`
 /// 看不出哪些账号用了相同密码。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn seal_password(plain: &str) -> Result<String, Error> {
     use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
     type Enc = cbc::Encryptor<aes::Aes128>;
@@ -312,6 +330,11 @@ pub fn seal_password(plain: &str) -> Result<String, Error> {
 ///
 /// 先按当前机器密钥解；解不开再退回旧派生方式——旧版写在盘上的库是用
 /// 旧 key 加的密，不兜这一层，换 key 当天老用户就登不进去。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn open_password(enc: &str) -> Result<String, Error> {
     use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
     type Dec = cbc::Decryptor<aes::Aes128>;
@@ -409,6 +432,11 @@ pub(crate) fn load_in_dir(dir: &Path) -> Book {
 ///
 /// 目录创建走 [`ensure_dir`]，文件写入走 [`write_file_private`]（0600）——
 /// 与 `session.json` 用的是同一套原语，不再各写一遍。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save(book: &Book) -> Result<(), Error> {
     if let Some(dir) = crate::api::session::data_dir_override() {
         return save_in_dir(&dir, book);
@@ -443,6 +471,11 @@ pub(crate) fn save_in_dir(dir: &Path, book: &Book) -> Result<(), Error> {
 }
 
 /// 清掉本地所有账号的 token 并落盘。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn clear_tokens() -> Result<usize, Error> {
     clear_tokens_in(&home_dir())
 }

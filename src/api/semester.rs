@@ -140,11 +140,21 @@ impl SemesterGoal {
 /// 空 body 拿回来的是空学期（`sname: ""`、`semesterValidDis: 0`），
 /// 而 `goal` 接口同时返回 sid=9679 和有效的学期名。服务端显然要按
 /// sid 查，所以这里先取 goal 拿 sid 再请求汇总。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_summary(client: &Client) -> Result<SemesterSummary, Error> {
     fetch_summary_for(client, None)
 }
 
 /// 按指定学期查汇总。`sid` 为 None 时先问 goal 接口。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_summary_for(client: &Client, sid: Option<i64>) -> Result<SemesterSummary, Error> {
     let sid = match sid {
         Some(s) => Some(s),
@@ -193,6 +203,11 @@ pub fn parse_summary(v: &Value) -> SemesterSummary {
 }
 
 /// 查个人学期目标（runMode=1 校园跑 / 记分跑）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_goal(client: &Client, run_mode: i64) -> Result<SemesterGoal, Error> {
     let raw = client.request(
         "POST",
@@ -254,6 +269,11 @@ pub fn parse_goal(v: &Value) -> SemesterGoal {
 ///
 /// 返回 (有效计分跑次数, 这些跑分布在多少个自然日)。次数按「服务端自己给的
 /// validDis > 0」计，不做任何日上限假设——日上限那套只影响里程，不影响次数。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn derived_count(client: &Client, begin_ms: i64, end_ms: i64) -> Result<(usize, usize), Error> {
     use std::collections::BTreeSet;
     let mut days: BTreeSet<String> = BTreeSet::new();

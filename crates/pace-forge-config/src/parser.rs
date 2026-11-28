@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unnecessary_wraps,
+    reason = "签名要和同类公开入口保持一致（统一返回 Result）"
+)]
+
 //! 单键解析器。每个键一个入口，TOML 和 env 两个来源共用同一份。
 
 use crate::value::Value;

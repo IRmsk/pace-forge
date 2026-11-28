@@ -40,6 +40,11 @@ pub struct DecryptedResponse {
 /// 解密响应。
 ///
 /// `require_signature = true` 时验签失败直接返回 Err（fail-closed）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn open(
     wire: &str,
     session: &SessionKeys,

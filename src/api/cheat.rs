@@ -66,6 +66,11 @@ pub struct CheatReport {
 impl CheatReport {
     /// 从接口的 `data` 构造。`data` 不是对象就是格式异常——直接报错，
     /// 不要退回空报告（空报告会被读成「没有违规」）。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn from_data(data: &Value, checked_at_ms: i64) -> Result<Self, Error> {
         if !data.is_object() {
             return Err(Error::Protocol {
@@ -210,6 +215,11 @@ fn text_field(value: &Value, keys: &[&str]) -> Option<String> {
 ///
 /// `unid` 取自登录态；没有登录态时传 0（服务端按 token 认人，unid 只是
 /// 报文里的一个字段）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn query(
     client: &crate::api::Client,
     page: i64,

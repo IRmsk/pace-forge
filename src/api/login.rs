@@ -90,6 +90,11 @@ pub enum LoginOutcome {
 }
 
 /// 执行登录。成功时直接修改 `client.creds`。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn login(client: &mut Client, username: &str, password: &str) -> Result<LoginOutcome, Error> {
     let uuid = uuid_v4();
 
@@ -207,6 +212,11 @@ use crate::error::Error;
 /// `10121 此账号已在其他设备登录，请过一小时后登录或原设备退出后再登录`。
 ///
 /// 返回 `Ok(true)` 表示服务端确认登出。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn logout(client: &mut Client) -> Result<bool, Error> {
     let token = match &client.creds.token {
         Some(t) if !t.is_empty() => t.clone(),

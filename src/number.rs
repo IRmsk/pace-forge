@@ -1,3 +1,16 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::float_cmp,
+    reason = "比较的是同一算式两条路径的结果，不是浮点近似判断"
+)]
+
 //! 数字类型转换：每一处都把「坏值怎么办」写在名字或返回值上。
 //!
 //! 约定：

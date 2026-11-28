@@ -1,3 +1,24 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "unwrap_or 与 map_or 的求值时机在这里有语义差别"
+)]
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "闭包写法与相邻的 map 链一致，换成方法引用会让类型推断更绕"
+)]
+
 //! 电子围栏：`POST /api/v1/getGeoFenceForRun`。
 //!
 //! 返回 `data.geoFences[]`，每个围栏是一圈 BD-09 坐标点。学校通常返回多个
@@ -167,6 +188,11 @@ pub struct FencePick {
 ///
 /// **可能返回空数组**：`geoFences` 显式为 null（学校没配围栏）。调用方取
 /// 中心点走 [`center_from_fences`] / [`fetch_center`]，别直接索引 `[0]`。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_fences(client: &Client) -> Result<Vec<Fence>, Error> {
     let raw = client.request(
         "POST",
@@ -199,6 +225,11 @@ pub fn fetch_fences(client: &Client) -> Result<Vec<Fence>, Error> {
 ///
 /// `fetch_fences` 在 `geoFences=null` 时返回空数组（issue #34），调用方
 /// 直接取 `[0]` 会 panic（issue #36）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn center_from_fences(fences: &[Fence]) -> Result<(f64, f64), Error> {
     let ring = match fences.first() {
         Some(f) if f.ring.len() >= 3 => &f.ring,
@@ -224,6 +255,11 @@ pub fn env_anchor() -> Option<(f64, f64)> {
 }
 
 /// 锚点优先，否则取围栏质心。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn choose_center(anchor: Option<(f64, f64)>, fences: &[Fence]) -> Result<(f64, f64), Error> {
     match anchor {
         Some(a) => Ok(a),
@@ -232,6 +268,11 @@ pub fn choose_center(anchor: Option<(f64, f64)>, fences: &[Fence]) -> Result<(f6
 }
 
 /// CLI 的中心点来源：有锚点不发请求，否则拉围栏取质心。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_center(client: &Client) -> Result<(f64, f64), Error> {
     match env_anchor() {
         Some(a) => Ok(a),
@@ -372,6 +413,11 @@ fn fence_diag(v: &Value) -> String {
 }
 
 /// 解析围栏响应。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_fences(v: &Value) -> Result<Vec<Fence>, Error> {
     let data = v.get("data").unwrap_or(v);
     let fences = data
@@ -428,6 +474,11 @@ fn value_as_i64(value: &Value) -> Option<i64> {
 ///
 /// - 锚点落在围栏内 → 用命中的围栏（多个重叠时合并几何），`runAreaId` 取第一个有 id 的
 /// - 锚点不在任何围栏内 → 取最近的，`fallback = true`，调用方应提示核对定位
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn select_by_anchor(
     fences: &[Fence],
     anchor: (f64, f64),

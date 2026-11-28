@@ -33,6 +33,14 @@
 
 ### 变更
 
+- **[仅修复]** clippy `pedantic` 全组开启并清零（CI 的 `-D warnings` 从此覆盖整个
+  pedantic 集）：能机械改的直接改（闭包与方法引用、数字字面量分隔、断言形态、
+  文档里的专有名词反引号、多余 import 等 900+ 处）；结构性建议（数值强转、
+  超长函数、按值传参、缺 `# Errors` / `# Panics` 段）要么补文档，要么在文件或
+  条目上写 `#![allow(..., reason = ...)]` 并附值域/接口约定理由。
+  顺带把 `allow_attributes = "deny"` 去掉：同一文件既编 lib 又编 test target，
+  `expect` 在一个 target 上会报 `unfulfilled_lint_expectations`，改为强制带
+  `reason` 的 `allow`（`allow_attributes_without_reason` 仍为 deny）。
 - **[仅修复]** `dry_run` 的 ⑦ 自检段拆成四块：`inspect_probe`（报文反解视图交给
   preflight）、`audit_points`（必到点齐 / `isPass` / `type=2` 三道校验）、
   `log_point_distances`（两套坐标系最近距离与首次经过下标）、`warn_point_order`

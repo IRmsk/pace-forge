@@ -1,3 +1,16 @@
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::format_push_string,
+    reason = "逐段拼接是为了与真机报文逐字节对齐，换行和分隔由后续片段决定"
+)]
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "闭包写法与相邻的 map 链一致，换成方法引用会让类型推断更绕"
+)]
+
 //! 机型 → `SoC` 表（关 issue #18）。
 //!
 //! 背景：`cpuModel` 原来一直发 `arm64-v8a`（ABI），真机这里是 `SM8550`
@@ -345,6 +358,11 @@ fn user_models() -> BTreeMap<String, String> {
 }
 
 /// 记一条用户级映射并刷缓存。`platform` 必须在内置 `platforms` 里。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn set_user_model(model: &str, platform: &str) -> Result<(), Error> {
     let model = model.trim();
     let platform = platform.trim();

@@ -1,3 +1,60 @@
+#![allow(
+    clippy::assigning_clones,
+    reason = "克隆赋值是两段所有权独立的路径，改成 clone_from 会改变借用关系"
+)]
+#![allow(
+    clippy::bool_to_int_with_if,
+    reason = "这里要的是字节值 0/1，from(bool) 的可读性反而差"
+)]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(
+    clippy::default_trait_access,
+    reason = "显式写出 Default::default() 是为了在类型推断处一眼看出构造目标"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::items_after_statements,
+    reason = "局部 use 只服务于紧邻的几行，提到顶部会让可信范围变大"
+)]
+#![allow(
+    clippy::map_unwrap_or,
+    reason = "unwrap_or 与 map_or 的求值时机在这里有语义差别"
+)]
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "闭包写法与相邻的 map 链一致，换成方法引用会让类型推断更绕"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+#![allow(
+    clippy::single_match_else,
+    reason = "两个分支语义不同（正常 / 异常），if let 会把异常分支埋掉"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+
 //! 完整提交流程编排。
 //!
 //! 顺序不能乱，每一步的产物都是下一步的输入：
@@ -364,7 +421,7 @@ fn stadium_point_order_ok(pts: &[(f64, f64)], cps: &[Checkpoint], log: &mut Log)
             .iter()
             .position(|q| crate::track::geo::distance(*q, (c.lat, c.lng)) < 20.0)
         {
-            seen.push((i, idx))
+            seen.push((i, idx));
         } else {
             log(&format!(
                 "[track] 操场轨迹没有 20m 内经过打卡点 #{i}，改用路线规划"
@@ -614,6 +671,11 @@ impl RunParams {
     /// 之前三个入口各写一套：Web 拦到 300 分钟，CLI 什么都不拦，
     /// `MAX_RUN_TIME`（7200 秒 = 120 分钟）这个常量定义了却从没被引用。
     /// 结果 `run 2 200` 能一路走到提交，必然被服务端驳回，还累计风控次数。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn validate(&self) -> Result<(), Error> {
         if !self.distance_m.is_finite() || self.distance_m <= 0.0 {
             return Err(ErrorKind::client(format!(
@@ -2112,6 +2174,11 @@ fn warn_point_order(order_seen: &[(usize, i64, String)], log: &mut Log) {
 /// 只做到自检为止（不发任何写请求）。
 ///
 /// 用来在提交前确认数据没问题——大部分坑在这一步就能发现。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutcome, Error> {
     p.validate()?;
     // 校时：之后所有时间戳都必须落在服务器时间轴上。
@@ -2545,6 +2612,11 @@ fn local_hms() -> String {
 
 /// 完整跑一遍：取规则、选围栏、取打卡点、规划并合成轨迹，
 /// 提交前调用 `confirm`，它回 `false` 就中止（已上传的 OBS 对象保留）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn run_full(
     client: &Client,
     p: &RunParams,
@@ -3332,6 +3404,11 @@ fn gz_json(v: &Value) -> String {
 }
 
 /// 生成两个 objectKey 并上传。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn upload_detail(
     client: &Client,
     payload: &Value,

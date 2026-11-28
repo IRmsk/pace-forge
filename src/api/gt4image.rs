@@ -1,3 +1,33 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(clippy::manual_midpoint, reason = "区间两端都小于 1e4，相加不会溢出")]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "这里就是数学公式，单字母是行内记号"
+)]
+#![allow(
+    clippy::naive_bytecount,
+    reason = "切片只有几百字节，逐字节统计比再引一个依赖划算"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+
 //! GT4 缺口识别图像管线。
 //!
 //! 灰度 → 高斯模糊(5x5, σ=1.1) → Canny(100,200) → 零均值归一化互相关模板匹配。
@@ -8,6 +38,11 @@
 use crate::error::{Error, ErrorKind};
 
 /// PNG 解码 → 灰度（RGBA 合成到黑底）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn decode_gray(png: &[u8]) -> Result<(Vec<u8>, usize, usize), Error> {
     let img = image::load_from_memory(png)
         .map_err(|e| ErrorKind::protocol(format!("PNG 解码失败: {e}")))?;
@@ -206,6 +241,11 @@ pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize
 }
 
 /// `getDistance_original：bg/slice` 两张 PNG → 缺口 x。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn get_distance_original(bg_png: &[u8], slice_png: &[u8]) -> Result<usize, Error> {
     let (bg_gray, bw, bh) = decode_gray(bg_png)?;
     let (slice_gray, sw, sh) = decode_gray(slice_png)?;

@@ -1,3 +1,12 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::unusual_byte_groupings,
+    reason = "这几个常量按位语义分组（颜色通道 / 掩码段）"
+)]
+
 //! 跑步开始时间计算（纯函数）。
 //!
 //! 补跑的核心规则：**开始 + 用时 + 抖动余量 ≤ 当前时刻**。
@@ -84,6 +93,11 @@ pub fn clamp(start_ms: i64, now_ms: i64, dur_s: i64) -> StartTime {
 }
 
 /// 解析 `HH:MM`（也接受只有小时 `H`，分钟按 0）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_hhmm(s: &str) -> Result<(u32, u32), Error> {
     let s = s.trim();
     let (h, m) = s.split_once(':').unwrap_or((s, "0"));
@@ -102,6 +116,11 @@ pub fn parse_hhmm(s: &str) -> Result<(u32, u32), Error> {
 }
 
 /// 校验天数偏移（0=今天，最多 3 天前）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn check_days_ago(days_ago: i64) -> Result<i64, Error> {
     if (0..=MAX_DAYS_AGO).contains(&days_ago) {
         Ok(days_ago)
@@ -178,6 +197,11 @@ pub fn default_tz_offset_min() -> i64 {
 // ---------------------------------------------------------------------------
 
 /// 指定时刻：`days_ago` 天前（0=今天）的 `hour:minute`，再按用时钳制。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn specified(
     now_ms: i64,
     days_ago: i64,
@@ -200,6 +224,11 @@ pub fn specified(
 }
 
 /// `ago N`：N 分钟前开跑（1 ≤ N ≤ 4320，即最多 3 天）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn ago(now_ms: i64, ago_min: i64, dur_s: i64) -> Result<StartTime, Error> {
     if !(1..=MAX_AGO_MIN).contains(&ago_min) {
         return Err(ErrorKind::client(format!(
@@ -224,6 +253,11 @@ pub fn random_ago(now_ms: i64, dur_s: i64, r: f64) -> StartTime {
 }
 
 /// 指定日期内的随机时刻（7:00~20:00）。`r` ∈ [0,1)。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn random_in_day(now_ms: i64, days_ago: i64, dur_s: i64, r: f64) -> Result<StartTime, Error> {
     let days_ago = check_days_ago(days_ago)?;
     let r = if r.is_finite() {

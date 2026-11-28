@@ -1,3 +1,16 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "参数按值收是接口约定（axum 提取器 / marker 语义），改引用会引入不必要的生命周期"
+)]
+
 //! 跑步策略：`POST /api/v70103/runModePolicy`。
 //!
 //! 提交成绩前必须先拉这个接口，它给出三样必需的东西：
@@ -67,6 +80,11 @@ fn get_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 /// 解析 policy 响应。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_policy_response(biz: &Value) -> Result<PolicyInfo, Error> {
     let timestamp = get_field(biz, "timestamp")
         .and_then(serde_json::Value::as_i64)
@@ -274,6 +292,11 @@ fn field_num(p: &Value, keys: &[&str]) -> Option<f64> {
 /// 拉策略。
 ///
 /// body：`{"runMode":1,"ruleUpdateTime":0,"geoFenceUpdateTime":0,"selectUnid":<unid>,"operateType":0}`
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_policy_for(client: &Client, run_mode: i64) -> Result<PolicyInfo, Error> {
     let select_unid = client
         .credentials()
@@ -403,6 +426,11 @@ pub fn in_window(now_hms: &str, start: &str, end: &str) -> bool {
 ///
 /// 依据：Nyx4 探测报告 §四.1（「每月随机核验」= 支付宝信用分，接口
 /// `creditscore/v70390/popup`，返回 `{needPopup: bool}`）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn monthly_verify_needed(client: &Client) -> Result<bool, Error> {
     let raw = client.request(
         "GET",
@@ -417,6 +445,11 @@ pub fn monthly_verify_needed(client: &Client) -> Result<bool, Error> {
 }
 
 /// 默认按校园跑拉策略。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_policy(client: &Client) -> Result<PolicyInfo, Error> {
     fetch_policy_for(client, 1)
 }

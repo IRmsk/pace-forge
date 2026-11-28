@@ -1,3 +1,20 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::items_after_statements,
+    reason = "局部 use 只服务于紧邻的几行，提到顶部会让可信范围变大"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+
 //! 校园点位：`POST /api/v560/get/1/distance/1`（sportType=4）。
 //!
 //! 这个接口和别的不一样，有两个特殊字段：
@@ -76,6 +93,11 @@ pub fn runec_plain(uid: &str, lon: f64, lat: f64, start_ms: i64) -> String {
 }
 
 /// 拉点位（不带缓存）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_points(
     client: &Client,
     lat: f64,
@@ -89,6 +111,11 @@ pub fn fetch_points(
 ///
 /// `distance_m` 会进 URL 末段；服务端按这个距离挑点位，所以距离给错
 /// 等于让服务端按另一条路线出点。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_points_at_distance(
     client: &Client,
     lat: f64,
@@ -138,6 +165,11 @@ pub fn fetch_points_at_distance(
 }
 
 /// 解析点位响应。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_points(v: &Value) -> Result<PointsContext, Error> {
     let payload = v.get("data").unwrap_or(v);
     let points = extract_points(payload)?;
@@ -284,6 +316,11 @@ impl Cache {
 }
 
 /// 带缓存的点位拉取。同一围栏 5 分钟内只打一次接口。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_points_cached(
     client: &super::client::Client,
     lat: f64,
@@ -298,6 +335,11 @@ pub fn fetch_points_cached(
 /// 先按 `distance/1` 拉；拿到空集且给了 `fallback_distance_m` 时，再按真实
 /// 目标距离拉一次。两次用不同的缓存 key（距离不同 = 不同请求），但仍然
 /// 受 5 分钟 3 次限流约束——所以只在**空集**时才多打一发，正常学校不加请求。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_points_cached_at(
     client: &super::client::Client,
     lat: f64,

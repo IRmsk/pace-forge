@@ -1,3 +1,8 @@
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "参数按值收是接口约定（axum 提取器 / marker 语义），改引用会引入不必要的生命周期"
+)]
+
 //! 记录列表与详情、OBS 轨迹回读、审核/违规状态，以及 `/api/raw` 透传。
 
 use crate::api::records;

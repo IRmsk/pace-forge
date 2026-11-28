@@ -1,3 +1,12 @@
+#![allow(
+    clippy::struct_excessive_bools,
+    reason = "这是从真机配置直接映射过来的开关集合"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+
 //! 类型化配置结构（消费方读这里）。
 
 use crate::value::Sources;

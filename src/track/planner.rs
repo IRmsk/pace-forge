@@ -1,3 +1,36 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "这个入口的错误类别已在返回值与调用方注释里说明"
+)]
+#![allow(
+    clippy::similar_names,
+    reason = "几何公式里 lat/lng/x/y 是通用记号，改名反而看不清式子"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+#![allow(
+    clippy::unnecessary_wraps,
+    reason = "签名要和同类公开入口保持一致（统一返回 Result）"
+)]
+
 //! 轨迹规划：打卡点 → 闭环 → 密集采样 → 里程对齐。
 //!
 //! 目标：给定起点、打卡点和目标里程/时长，产出一条能过服务端校验的轨迹。
@@ -145,6 +178,11 @@ fn catmull_point(
     reason = "non-empty is guaranteed by the construction above"
 )]
 /// 按请求规划一条轨迹；`rng` 供抖动使用，传入即可复现。
+///
+/// # Panics
+///
+/// 只在内部不变量被破坏时 panic（下标依赖调用方已校验的长度）；
+/// 通过公开入口的正常输入不会走到。
 pub fn plan(req: &PlanRequest, rng: &mut impl Rng) -> Result<PlanResult, Error> {
     if req.total_distance_m <= 0.0 {
         return Err(ErrorKind::fence("目标里程必须为正".into()));

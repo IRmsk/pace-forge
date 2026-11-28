@@ -1,3 +1,20 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::doc_markdown,
+    reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
+)]
+
 //! 跨记录自检：把最近几条记录放一起看，单条自检看不出的问题。
 //!
 //! 单条记录内部的自检（时间轴、点位命中、分桶、采样节奏）管的是「这条
@@ -222,6 +239,11 @@ fn checked_local_track(value: &Value) -> Result<Vec<(f64, f64)>, Error> {
 }
 
 /// 检查导入的记录，记录无法参与统计的原始行号和原因。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_local_records(value: &Value) -> Result<LocalRecordImport, Error> {
     let rows = record_rows(value)
         .ok_or_else(|| ErrorKind::client("需要记录数组，或包含 records/list 数组的对象".into()))?;
