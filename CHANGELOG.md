@@ -17,6 +17,10 @@
 
 ### 文档
 
+- `docs/notes/REVERSE-BASELINE.md` 新增「二之三」：无凭据探测确认
+  `api/runnings/upload/originalSign` 与 `api/v670/runnings/hardware/antCheating/details`
+  都在服务端路由表里（`500` 版本号校验 vs 随机路径 `404`），带版本头后为 `200` 空体，
+  再往下需要登录态与 `headerSign`。
 - `docs/notes/REVERSE-BASELINE.md` 补 7.4.21（code 412）复核：响应验签公钥在
   `libnetseckit-4.2.4.so` @`0x1719ae`、`GT_KEY` 在 `libgtcore.so`/`libgtc4core.so`；
   7.4.20→7.4.21 协议面零变化（端点 62=62、路径 22=22、native 方法清单 diff 空）；

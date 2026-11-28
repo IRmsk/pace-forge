@@ -46,6 +46,28 @@ base64、zlib、jsoncpp、`ptrace` 反调试）。**这些常量的真实来源�
 - 反例提醒：dex 里 13 条 `MIGfMA0GCSqGSIb3` 开头、尾部乱码的字符串是第三方 SDK 的
   混淆存钥形态（前 16 字符保留可读前缀），与业务两把钥匙无字符关系，后续搜索别当命中。
 
+## 二之三、两个未实现端点的存活探测（2026-11-29）
+
+7.4.20/7.4.21 的 dex 里有两个字符串端点，代码从未调用过。用无凭据请求确认
+它们**真的在服务端路由表里**（不是脱壳残留的死字符串）：
+
+| 请求 | 结果 |
+|---|---|
+| `POST /api/runnings/upload/originalSign`，无 `appVersion` 头 | `500`，`ClientParameterException`，`message = 版本号格式错误!` |
+| `POST /api/v670/runnings/hardware/antCheating/details`，无 `appVersion` 头 | 同上（`500` + 版本号格式错误） |
+| 同上两个路径，带 `appVersion: 7.4.20` + 一套设备头 | `200`，`content-length: 0`（无登录态时服务端兜底空响应） |
+| 对照：`POST /api/runnings/upload/notExistProbe`（随机路径） | `404`，`Not Found` |
+| 对照：`POST /api/runnings/upload`（真实前缀但不完整） | `404`，`Not Found` |
+
+结论：**两个端点都注册在服务端**。判断依据是 `500` 业务异常与 `404` 路由缺失
+的差别——前者说明请求已经进到控制器、只在版本号校验处被拦下。带版本头后拿到
+`200` 空体，说明往下需要登录态和 `headerSign` 信封，浏览器/curl 层探不动了。
+
+`originalSign` 的语义还没坐实：名字像是「把 originalSign 单独上传」，也可能是
+`save/record` 的补校验通道。要判断必须带有效账号跑一次（`docs/notes/FRIDADUMP-7420-CHECK.md`
+§7 已记）。`antCheating/details` 同理，它对应实体
+`AntCheatingDetailsEntity{config, list}`，读回来能知道服务端记了哪些硬件反作弊项。
+
 ## 三、7.4.20 相对 7.4.01 的真实变化
 
 | 项 | 结论 |
