@@ -17,6 +17,18 @@
 
 ### 文档
 
+- 逆向笔记与代码注释对齐：`submit.rs` 的 `more` 从「脱壳确认 true」改成「两份证据
+  冲突、先保持 `true` 等真机报文」，`isFixed` 补上「native 抽取盲区、不是『必发 0』
+  的证明」；`crypto/consts.rs::hosts` 补第 5 个域名 `activity`（明文 http，暂无链路
+  使用）。
+- `docs/notes/REVERSE-BASELINE.md` 新增「二之三」：无凭据探测确认
+  `api/runnings/upload/originalSign` 与 `api/v670/runnings/hardware/antCheating/details`
+  都在服务端路由表里（`500` 版本号校验 vs 随机路径 `404`），带版本头后为 `200` 空体，
+  再往下需要登录态与 `headerSign`。
+- `docs/notes/REVERSE-BASELINE.md` 补 7.4.21（code 412）复核：响应验签公钥在
+  `libnetseckit-4.2.4.so` @`0x1719ae`、`GT_KEY` 在 `libgtcore.so`/`libgtc4core.so`；
+  7.4.20→7.4.21 协议面零变化（端点 62=62、路径 22=22、native 方法清单 diff 空）；
+  点级校验字段分 Dart/dex 两层；并记下「埋点零上报」这个已知盲区。
 - 提交报文有了字节级 golden 测试（`tests/golden/submit_payload.txt`）：一组固定
   输入钉住 `objectKey`、签名原文、点位数组和 `save/record` 的每一个字节。
   每次运行都会变的 `geeToken` 与它派生的 `signature` 在比较前抹掉，其余照比。
@@ -29,6 +41,19 @@
 
 ### 变更
 
+- **[仅修复]** 拆出 `crates/pace-forge-protocol`：类型化错误、数字转换约定和
+  `NetSecKit` 加密（信封 / 验签 / 派生 / tokenSign）单独成 crate，主 crate 通过
+  `pub use` 重导出，`crate::crypto` / `crate::error` / `crate::number` 路径不变。
+  改这三块不再连带重编 api / web / track。测试由 558 分成 524（主 crate）+
+  34（协议层），总数不变。
+- **[仅修复]** clippy `pedantic` 全组开启并清零（CI 的 `-D warnings` 从此覆盖整个
+  pedantic 集）：能机械改的直接改（闭包与方法引用、数字字面量分隔、断言形态、
+  文档里的专有名词反引号、多余 import 等 900+ 处）；结构性建议（数值强转、
+  超长函数、按值传参、缺 `# Errors` / `# Panics` 段）要么补文档，要么在文件或
+  条目上写 `#![allow(..., reason = ...)]` 并附值域/接口约定理由。
+  顺带把 `allow_attributes = "deny"` 去掉：同一文件既编 lib 又编 test target，
+  `expect` 在一个 target 上会报 `unfulfilled_lint_expectations`，改为强制带
+  `reason` 的 `allow`（`allow_attributes_without_reason` 仍为 deny）。
 - **[仅修复]** `dry_run` 的 ⑦ 自检段拆成四块：`inspect_probe`（报文反解视图交给
   preflight）、`audit_points`（必到点齐 / `isPass` / `type=2` 三道校验）、
   `log_point_distances`（两套坐标系最近距离与首次经过下标）、`warn_point_order`

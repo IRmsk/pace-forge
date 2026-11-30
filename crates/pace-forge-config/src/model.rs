@@ -1,3 +1,12 @@
+#![allow(
+    clippy::struct_excessive_bools,
+    reason = "这是从真机配置直接映射过来的开关集合"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+
 //! 类型化配置结构（消费方读这里）。
 
 use crate::value::Sources;
@@ -75,7 +84,7 @@ pub struct Run {
     ///
     /// 实测（2026-11-27）：默认值是 2 时，提交出去的那条**里程算进了学期
     /// 有效里程（15.77→18.03km），但「有效次数」还是 0** —— 户外跑口径
-    /// 不计次数。而且 `should_try_stadium` 要求 run_mode==1，runMode=2 根本
+    /// 不计次数。而且 `should_try_stadium` 要求 `run_mode==1`，`runMode=2` 根本
     /// 不会试操场轨迹 ⇒ 刷出来的是 route 兜底那条（首次经过次序靠种子凑）。
     /// 户外跑要走 `run-free`（显式传 runMode=2 + sportType=4）。
     pub run_mode: i64,
@@ -214,10 +223,11 @@ impl Config {
     ///
     /// 这份映射是注册表与结构体字段之间的**唯一桥梁**：新增开关时两边
     /// 各改一处，`registry_matches_config_keys` 测试保证不改就测试失败。
+    #[must_use]
     pub fn key_values(&self) -> Vec<(&'static str, String)> {
         let f = |v: f64| fmt_float(v);
         let b = |v: bool| if v { "1" } else { "0" };
-        let opt = |v: Option<f64>| v.map(f).unwrap_or_else(|| "未设置".into());
+        let opt = |v: Option<f64>| v.map_or_else(|| "未设置".into(), f);
         vec![
             (
                 "server.token",

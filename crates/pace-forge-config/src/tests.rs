@@ -183,7 +183,7 @@ fn invalid_env_is_an_error_not_a_fallback() {
 fn empty_env_value_counts_as_unset() {
     // 空串 = 未设（与旧 `filter(|v| !v.is_empty())` 一致）
     let cfg = load_from(None, &|name| {
-        (name == "PACE_EGRESS_PROXY").then(|| "".to_string())
+        (name == "PACE_EGRESS_PROXY").then(String::new)
     })
     .unwrap();
     assert_eq!(cfg.network.egress_proxy, "");
@@ -442,7 +442,7 @@ fn toml_array_values_are_rejected() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// run_area_id 的合法值只有 -1/minus1；结构体字段必须是 Some(-1)。
+/// `run_area_id` 的合法值只有 -1/minus1；结构体字段必须是 Some(-1)。
 #[test]
 fn run_area_id_default_is_none() {
     let cfg = load_from(None, &|_| None).unwrap();
@@ -494,6 +494,5 @@ fn explicit_missing_path_is_an_error() {
 fn micros() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_micros())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_micros())
 }

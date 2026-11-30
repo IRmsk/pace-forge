@@ -1,3 +1,8 @@
+#![allow(
+    clippy::format_collect,
+    reason = "逐段拼接是为了和真机报文对齐，不是通用格式化"
+)]
+
 //! 请求信封构造（NetSecKit 4.2.4）。
 //!
 //! 服务端看到的 body / `headerSign` 都是这个结构：
@@ -52,6 +57,7 @@ pub struct SessionKeys {
 
 impl SessionKeys {
     /// 生成新会话：32 位 hex UUID + 固定尾巴，切成四段。
+    #[must_use]
     pub fn generate() -> Self {
         let mut rng = rand::rng();
         // 取 uuid4 去横线，即 32 位 hex
@@ -98,21 +104,41 @@ pub struct Envelope {
 /// 把业务明文打成信封。
 ///
 /// `plaintext` 应该已经是 JSON 字符串（调用方负责序列化）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn seal(plaintext: &str) -> Result<Envelope, Error> {
     seal_with_session(plaintext, SessionKeys::generate())
 }
 
 /// 指定外层字段顺序打信封。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn seal_with_order(plaintext: &str, order: OuterOrder) -> Result<Envelope, Error> {
     seal_full(plaintext, SessionKeys::generate(), order)
 }
 
 /// 用指定会话打信封（测试用；生产中每次新建会话）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn seal_with_session(plaintext: &str, session: SessionKeys) -> Result<Envelope, Error> {
     seal_full(plaintext, session, OuterOrder::Insert)
 }
 
 /// 完整版本：可指定外层顺序。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn seal_full(
     plaintext: &str,
     session: SessionKeys,
@@ -174,11 +200,11 @@ pub fn seal_full(
 }
 
 /// 当前毫秒时间戳。系统时钟早于 1970 时按 0 处理。
+#[must_use]
 pub fn now_ms() -> i64 {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_millis());
     crate::number::u128_to_i64_saturating(millis)
 }
 
@@ -186,6 +212,11 @@ pub fn now_ms() -> i64 {
 ///
 /// 业务信封固定用全零 IV，但极验的 `w` 参数要求 IV 为 ASCII `"0000000000000000"`，
 /// 所以单独暴露一个通用入口，别把两种用途混在一起。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn aes128_cbc_encrypt_iv(key: &[u8], iv: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
     Aes128CbcEnc::new_from_slices(key, iv)
         .map_err(|e| ErrorKind::client(format!("AES 初始化失败: {e}")))

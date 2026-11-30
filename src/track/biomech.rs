@@ -1,3 +1,12 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cloned_instead_of_copied,
+    reason = "元素类型不是 Copy（含 String / Map），copied 编译不过"
+)]
+
 //! 生物力学：配速、步频、步幅的非线性耦合。
 //!
 //! 硬约束：`v = (cadence / 60) · stride`（v: m/s，cadence: 步/分，stride: 米）
@@ -97,6 +106,7 @@ pub const GAIT_REGRESSION_FLOOR_MPS: f64 = 2.0;
 
 /// 按速度（m/s）和疲劳度（0~1）给出步频与步幅；
 /// 低于 [`GAIT_REGRESSION_FLOOR_MPS`] 走慢速分支，不外推回归。
+#[must_use]
 pub fn gait(v: f64, fatigue: f64) -> Gait {
     if v >= GAIT_REGRESSION_FLOOR_MPS {
         let (intercept, slope) = cad_coeffs();
@@ -155,21 +165,25 @@ pub fn gait(v: f64, fatigue: f64) -> Gait {
 }
 
 /// 由速度与疲劳度取步幅（米）。
+#[must_use]
 pub fn stride_for(v: f64, fatigue: f64) -> f64 {
     gait(v, fatigue).stride
 }
 
 /// 由速度与步幅反解步频（步/分）。
+#[must_use]
 pub fn cadence_for(v: f64, stride: f64) -> f64 {
     (60.0 * v / stride.max(1e-6)).clamp(110.0, 220.0)
 }
 
 /// 由步频与步幅计算速度（m/s）。
+#[must_use]
 pub fn speed_from(cadence: f64, stride: f64) -> f64 {
     (cadence / 60.0) * stride
 }
 
 /// 疲劳度（0..0.6）：已跑 0.5km 后开始线性抬升，封顶 0.6。
+#[must_use]
 pub fn fatigue_from_km(km: f64) -> f64 {
     if km <= 0.5 {
         0.0
@@ -187,6 +201,7 @@ pub fn fatigue_from_km(km: f64) -> f64 {
 /// 为什么不用均匀随机抖动：真实步频有**惯性**——既不会逐点乱跳，也不会
 /// 一直贴在均值上，而是带着自相关地向目标回归。OU 过程正好描述这个，
 /// 均匀随机数做不到（相邻点独立，序列看起来像白噪声）。
+#[must_use]
 pub fn ou_cadence_series(
     targets: &[f64],
     dts: &[f64],

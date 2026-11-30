@@ -39,6 +39,7 @@ pub enum Status {
 
 impl Status {
     /// 给用户看的状态说明。
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Status::NoRecord => "暂未发现违规记录",
@@ -65,6 +66,11 @@ pub struct CheatReport {
 impl CheatReport {
     /// 从接口的 `data` 构造。`data` 不是对象就是格式异常——直接报错，
     /// 不要退回空报告（空报告会被读成「没有违规」）。
+    ///
+    /// # Errors
+    ///
+    /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+    /// 与本机 IO，调用方按类别决定提示与是否重试。
     pub fn from_data(data: &Value, checked_at_ms: i64) -> Result<Self, Error> {
         if !data.is_object() {
             return Err(Error::Protocol {
@@ -85,6 +91,7 @@ impl CheatReport {
     }
 
     /// 违规次数。`count` 可能是字符串，也可能是负数（脏数据）——后者算未知。
+    #[must_use]
     pub fn count(&self) -> Option<i64> {
         let v = self.self_info.get("count")?;
         v.as_i64()
@@ -93,6 +100,7 @@ impl CheatReport {
     }
 
     /// 在 `now` 时刻的状态。
+    #[must_use]
     pub fn status_at(&self, now: i64) -> Status {
         // `now < checked_at` 也要算过期：时钟回拨（或缓存来自"未来"）时
         // `saturating_sub` 会得到 0，正好落在新鲜区间里，被当成刚查过。
@@ -118,22 +126,26 @@ impl CheatReport {
     }
 
     /// 依据当前时钟的状态。
+    #[must_use]
     pub fn status(&self) -> Status {
         self.status_at(crate::crypto::envelope::now_ms())
     }
 
     /// 服务端给的原因（字段名在不同版本里不一样，逐个试）。
+    #[must_use]
     pub fn reason(&self) -> String {
         text_field(&self.self_info, &["reason", "punishReason", "cause"])
             .unwrap_or_else(|| "服务端未提供原因".into())
     }
 
     /// 申述状态。
+    #[must_use]
     pub fn appeal(&self) -> String {
         text_field(&self.self_info, &["appealStatus"]).unwrap_or_else(|| "未知".into())
     }
 
     /// 被判定记录的时间（原文或格式化后的时间）。
+    #[must_use]
     pub fn occurred_at(&self) -> String {
         let Some(text) = text_field(&self.self_info, &["createTime", "time", "date"]) else {
             return "服务端未提供时间".into();
@@ -155,6 +167,7 @@ impl CheatReport {
     }
 
     /// 关联的运行记录 id。**不要**把通报 id 当成 rrid。
+    #[must_use]
     pub fn record_id(&self) -> Option<i64> {
         let id = self.self_info.get("rrid")?;
         id.as_i64()
@@ -166,6 +179,7 @@ impl CheatReport {
     ///
     /// 用**查询时刻**而不是当前时钟判状态：摘要描述的是「这次查询看到了
     /// 什么」，不是「现在是什么」。拿现在判会让刚查完的日志立刻显示过期。
+    #[must_use]
     pub fn summary(&self) -> String {
         let at = if self.checked_at_ms > 0 {
             self.checked_at_ms
@@ -201,6 +215,11 @@ fn text_field(value: &Value, keys: &[&str]) -> Option<String> {
 ///
 /// `unid` 取自登录态；没有登录态时传 0（服务端按 token 认人，unid 只是
 /// 报文里的一个字段）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn query(
     client: &crate::api::Client,
     page: i64,

@@ -1,3 +1,12 @@
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::unusual_byte_groupings,
+    reason = "这几个常量按位语义分组（颜色通道 / 掩码段）"
+)]
+
 //! 跑步开始时间计算（纯函数）。
 //!
 //! 补跑的核心规则：**开始 + 用时 + 抖动余量 ≤ 当前时刻**。
@@ -39,11 +48,13 @@ pub struct StartTime {
 
 impl StartTime {
     /// 结束时刻。
+    #[must_use]
     pub fn stop_ms(&self, dur_s: i64) -> i64 {
         self.ms + dur_s.max(0) * 1000
     }
 
     /// 一句话描述，给日志用。
+    #[must_use]
     pub fn describe(&self, dur_s: i64) -> String {
         let s = format_ms(self.ms, default_tz_offset_min());
         if self.clamped {
@@ -59,11 +70,13 @@ impl StartTime {
 }
 
 /// 开跑时刻上限：当前 - 用时 - 抖动余量。
+#[must_use]
 pub fn latest_start_ms(now_ms: i64, dur_s: i64) -> i64 {
     now_ms - dur_s.max(0) * 1000 - JITTER_MARGIN_MS
 }
 
 /// 把开始时刻钳制到上限以内。
+#[must_use]
 pub fn clamp(start_ms: i64, now_ms: i64, dur_s: i64) -> StartTime {
     let latest = latest_start_ms(now_ms, dur_s);
     if start_ms > latest {
@@ -80,6 +93,11 @@ pub fn clamp(start_ms: i64, now_ms: i64, dur_s: i64) -> StartTime {
 }
 
 /// 解析 `HH:MM`（也接受只有小时 `H`，分钟按 0）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_hhmm(s: &str) -> Result<(u32, u32), Error> {
     let s = s.trim();
     let (h, m) = s.split_once(':').unwrap_or((s, "0"));
@@ -98,6 +116,11 @@ pub fn parse_hhmm(s: &str) -> Result<(u32, u32), Error> {
 }
 
 /// 校验天数偏移（0=今天，最多 3 天前）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn check_days_ago(days_ago: i64) -> Result<i64, Error> {
     if (0..=MAX_DAYS_AGO).contains(&days_ago) {
         Ok(days_ago)
@@ -113,6 +136,7 @@ pub fn check_days_ago(days_ago: i64) -> Result<i64, Error> {
 // ---------------------------------------------------------------------------
 
 /// 公历日期 → 1970-01-01 起的天数。
+#[must_use]
 pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -124,6 +148,7 @@ pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 }
 
 /// 1970-01-01 起的天数 → 公历日期。
+#[must_use]
 pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -138,6 +163,7 @@ pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// 毫秒戳 → 本地 `YYYY-MM-DD HH:MM:SS`。
+#[must_use]
 pub fn format_ms(ms: i64, tz_offset_min: i64) -> String {
     let local = ms + tz_offset_min * 60_000;
     let secs = local.div_euclid(1000);
@@ -153,6 +179,7 @@ pub fn format_ms(ms: i64, tz_offset_min: i64) -> String {
 }
 
 /// 毫秒戳 → 本地 `HH:MM`。
+#[must_use]
 pub fn format_hhmm(ms: i64, tz_offset_min: i64) -> String {
     let local = ms + tz_offset_min * 60_000;
     let rem = local.div_euclid(1000).rem_euclid(86_400);
@@ -160,6 +187,7 @@ pub fn format_hhmm(ms: i64, tz_offset_min: i64) -> String {
 }
 
 /// 默认时区偏移（分钟）。中国固定 +8，不做夏令时。
+#[must_use]
 pub fn default_tz_offset_min() -> i64 {
     480
 }
@@ -169,6 +197,11 @@ pub fn default_tz_offset_min() -> i64 {
 // ---------------------------------------------------------------------------
 
 /// 指定时刻：`days_ago` 天前（0=今天）的 `hour:minute`，再按用时钳制。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn specified(
     now_ms: i64,
     days_ago: i64,
@@ -191,6 +224,11 @@ pub fn specified(
 }
 
 /// `ago N`：N 分钟前开跑（1 ≤ N ≤ 4320，即最多 3 天）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn ago(now_ms: i64, ago_min: i64, dur_s: i64) -> Result<StartTime, Error> {
     if !(1..=MAX_AGO_MIN).contains(&ago_min) {
         return Err(ErrorKind::client(format!(
@@ -201,6 +239,7 @@ pub fn ago(now_ms: i64, ago_min: i64, dur_s: i64) -> Result<StartTime, Error> {
 }
 
 /// 默认：30~300 分钟前随机（`r` ∈ [0,1)）。
+#[must_use]
 pub fn random_ago(now_ms: i64, dur_s: i64, r: f64) -> StartTime {
     let r = if r.is_finite() {
         r.clamp(0.0, 1.0)
@@ -214,6 +253,11 @@ pub fn random_ago(now_ms: i64, dur_s: i64, r: f64) -> StartTime {
 }
 
 /// 指定日期内的随机时刻（7:00~20:00）。`r` ∈ [0,1)。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn random_in_day(now_ms: i64, days_ago: i64, dur_s: i64, r: f64) -> Result<StartTime, Error> {
     let days_ago = check_days_ago(days_ago)?;
     let r = if r.is_finite() {
@@ -232,11 +276,12 @@ pub fn random_in_day(now_ms: i64, days_ago: i64, dur_s: i64, r: f64) -> Result<S
 }
 
 /// 从字符串生成一个稳定的随机数（给 CLI 用，避免每次不同）。
+#[must_use]
 pub fn seeded_unit(seed: &str) -> f64 {
-    let mut h: u64 = 0xcbf29ce484222325;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in seed.as_bytes() {
         h ^= u64::from(*b);
-        h = h.wrapping_mul(0x100000001b3);
+        h = h.wrapping_mul(0x1000_0000_1b3);
     }
     (h % 1_000_000) as f64 / 1_000_000.0
 }

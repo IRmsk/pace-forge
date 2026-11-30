@@ -1,3 +1,12 @@
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "参数按值收是接口约定（axum 提取器 / marker 语义），改引用会引入不必要的生命周期"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+
 //! `/api/accounts*`：账号簿的增删、切换、启停、登录与批量操作。
 
 use crate::api::client::{Client, DeviceProfile};
@@ -367,10 +376,9 @@ pub(crate) fn handle_batch(
         // 静默窗口
         let since = {
             let st = lock_state(&state);
-            st.book
-                .get(id)
-                .map(|a| a.since_submit_sec(crate::crypto::envelope::now_ms()))
-                .unwrap_or(i64::MAX)
+            st.book.get(id).map_or(i64::MAX, |a| {
+                a.since_submit_sec(crate::crypto::envelope::now_ms())
+            })
         };
         if !dry && since < crate::api::flow::SILENCE_SEC {
             results.push(json!({

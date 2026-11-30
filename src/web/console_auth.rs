@@ -59,35 +59,32 @@ pub(super) fn check_auth(
     if path == "/api/health" {
         return Ok(());
     }
-    match token {
-        Some(want) => {
-            let got = request
-                .headers()
-                .iter()
-                .find(|h| h.field.equiv("X-Pace-Token"))
-                .map_or("", |h| h.value.as_str());
-            if ct_eq(got, want) {
-                Ok(())
-            } else {
-                Err((401, "缺少或错误的口令（X-Pace-Token）".into()))
-            }
+    if let Some(want) = token {
+        let got = request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("X-Pace-Token"))
+            .map_or("", |h| h.value.as_str());
+        if ct_eq(got, want) {
+            Ok(())
+        } else {
+            Err((401, "缺少或错误的口令（X-Pace-Token）".into()))
         }
-        None => {
-            let remote = request
-                .remote_addr()
-                .map(|a| a.ip().to_string())
-                .unwrap_or_default();
-            if is_loopback(&remote) {
-                Ok(())
-            } else {
-                Err((
-                    403,
-                    format!(
-                        "拒绝来自 {remote} 的访问：控制台默认只允许本机，\
-                         远程使用请设置 PACE_FORGE_TOKEN 并在请求头带 X-Pace-Token"
-                    ),
-                ))
-            }
+    } else {
+        let remote = request
+            .remote_addr()
+            .map(|a| a.ip().to_string())
+            .unwrap_or_default();
+        if is_loopback(&remote) {
+            Ok(())
+        } else {
+            Err((
+                403,
+                format!(
+                    "拒绝来自 {remote} 的访问：控制台默认只允许本机，\
+                     远程使用请设置 PACE_FORGE_TOKEN 并在请求头带 X-Pace-Token"
+                ),
+            ))
         }
     }
 }

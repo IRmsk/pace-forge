@@ -1,3 +1,8 @@
+#![allow(
+    clippy::assert_is_empty,
+    reason = "断言统一写成 assert_eq! 形态，与相邻的长度断言保持一致"
+)]
+
 //! 出口 IP：自检（顶栏那行）+ 可选代理接入（关 issue #10）。
 //!
 //! 两件事分开说清楚：
@@ -36,7 +41,9 @@ fn config_path() -> std::path::PathBuf {
 
 /// 读磁盘上的出口配置（首次调用时加载进运行时）。
 fn load_config_once() -> Option<String> {
-    let mut g = runtime_slot().lock().unwrap_or_else(|p| p.into_inner());
+    let mut g = runtime_slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if g.is_none()
         && let Ok(raw) = std::fs::read_to_string(config_path())
         && let Ok(v) = serde_json::from_str::<Value>(&raw)
@@ -51,28 +58,35 @@ fn load_config_once() -> Option<String> {
 }
 
 /// 保存出口配置。`None` / 空串表示清掉（回到直连）。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn save_proxy(spec: Option<&str>) -> Result<(), Error> {
-    match spec.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(raw) => {
-            let clean = parse_proxy(raw)?; // 先校验再落盘，坏值不写进去
-            let body = json!({ "proxy": clean }).to_string();
-            crate::api::session::write_file_private(&config_path(), body.as_bytes())?;
-            *runtime_slot().lock().unwrap_or_else(|p| p.into_inner()) = Some(clean);
+    if let Some(raw) = spec.map(str::trim).filter(|s| !s.is_empty()) {
+        let clean = parse_proxy(raw)?; // 先校验再落盘，坏值不写进去
+        let body = json!({ "proxy": clean }).to_string();
+        crate::api::session::write_file_private(&config_path(), body.as_bytes())?;
+        *runtime_slot()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(clean);
+    } else {
+        let path = config_path();
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(ErrorKind::client(format!("清出口配置失败: {e}"))),
         }
-        None => {
-            let path = config_path();
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(ErrorKind::client(format!("清出口配置失败: {e}"))),
-            }
-            *runtime_slot().lock().unwrap_or_else(|p| p.into_inner()) = None;
-        }
+        *runtime_slot()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
     Ok(())
 }
 
 /// 当前生效的出口：网页保存的优先，其次配置层（env > config.toml）。
+#[must_use]
 pub fn current_proxy() -> Option<String> {
     if let Some(p) = load_config_once() {
         return Some(p);
@@ -97,6 +111,11 @@ const TTL: Duration = Duration::from_secs(300);
 ///
 /// 只认 `http://host:port`：ureq 2 的 `Proxy` 走 HTTP CONNECT，`socks5://`
 /// 需要额外 feature，这里先不给一个「写上了却不生效」的选项。
+///
+/// # Errors
+///
+/// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
+/// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_proxy(spec: &str) -> Result<String, Error> {
     let spec = spec.trim();
     let rest = spec.strip_prefix("http://").ok_or_else(|| {
@@ -175,6 +194,7 @@ pub fn with_extra_ca(builder: ureq::AgentBuilder) -> ureq::AgentBuilder {
 ///
 /// 非法值不静默回落：打一行错到 stderr 后按直连走——「以为走了代理其实直连」
 /// 比报错危险得多（这正是 #23 那类静默回落的问题）。
+#[must_use]
 pub fn agent(timeout: Duration) -> ureq::Agent {
     let builder = with_extra_ca(ureq::AgentBuilder::new().timeout(timeout));
     match current_proxy() {
@@ -201,7 +221,9 @@ pub fn agent(timeout: Duration) -> ureq::Agent {
 fn report_once(msg: &str) {
     static ONCE: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
     let seen = ONCE.get_or_init(|| Mutex::new(Vec::new()));
-    let mut g = seen.lock().unwrap_or_else(|p| p.into_inner());
+    let mut g = seen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if g.iter().any(|m| m == msg) {
         return;
     }
@@ -210,6 +232,7 @@ fn report_once(msg: &str) {
 }
 
 /// 当前代理配置（脱敏），给 `config` 和启动日志用。
+#[must_use]
 pub fn proxy_description() -> Option<String> {
     let raw = current_proxy()?;
     match parse_proxy(&raw) {
@@ -223,6 +246,7 @@ pub fn proxy_description() -> Option<String> {
 /// 判据故意宽松：只比到城市级，且去掉「市」后缀后看包含关系
 /// （服务端给的是「XX市」，接口回的是「XX」）。空值一律不判——探不到归属地
 /// 不等于不在同城，不能因为查不到就把人拦下来。
+#[must_use]
 pub fn city_mismatch(egress_city: &str, campus_city: &str) -> bool {
     let norm = |s: &str| {
         s.trim()
@@ -275,11 +299,12 @@ fn probe_once() -> Option<Probe> {
 /// 代理的出口，不是这台机器的」。
 pub fn cached_json() -> Value {
     let lock = CACHE.get_or_init(|| Mutex::new(None));
-    let mut g = lock.lock().unwrap_or_else(|p| p.into_inner());
+    let mut g = lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fresh = g
         .as_ref()
-        .map(|(p, t)| t.elapsed() < TTL && !p.ip.is_empty())
-        .unwrap_or(false);
+        .is_some_and(|(p, t)| t.elapsed() < TTL && !p.ip.is_empty());
     if !fresh {
         let probed = probe_once();
         *g = probed.map(|p| (p, Instant::now()));

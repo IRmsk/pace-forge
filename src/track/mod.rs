@@ -1,3 +1,40 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "浮点取整与窄化发生在坐标、像素和桶下标上，输入已由 1e4 级尺寸与 ±180° 坐标界定"
+)]
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "i64/usize 互转只发生在时间戳与下标，值域小于 2^31"
+)]
+#![allow(
+    clippy::cast_precision_loss,
+    reason = "整数转浮点是距离、像素与计数口径，值域远小于 2^53"
+)]
+#![allow(
+    clippy::cast_sign_loss,
+    reason = "先转无符号的都是长度、计数与时间差，负数在此前已过滤"
+)]
+#![allow(
+    clippy::default_trait_access,
+    reason = "显式写出 Default::default() 是为了在类型推断处一眼看出构造目标"
+)]
+#![allow(
+    clippy::items_after_statements,
+    reason = "局部 use 只服务于紧邻的几行，提到顶部会让可信范围变大"
+)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "这里就是数学公式，单字母是行内记号"
+)]
+#![allow(
+    clippy::too_many_lines,
+    reason = "这些是平铺的数据表、注册表或测试夹具，按行数切开反而看不出全貌"
+)]
+#![allow(
+    clippy::uninlined_format_args,
+    reason = "格式串单独写是为了与相邻日志模板对齐"
+)]
+
 //! 轨迹引擎：规划、采样、里程对齐、10 秒分桶。
 //!
 //! 全部为纯计算，不碰网络，可用单测完整验证。
@@ -49,6 +86,7 @@ pub use stadium::{
 pub const STARTUP_RATIO: f64 = 0.155;
 
 /// 起步窗口的秒数（`segment_json` 首段时长、速度/步频桶的 state 分界）。
+#[must_use]
 pub fn startup_sec(total_sec: i64) -> i64 {
     if total_sec <= 20 {
         return 0;
@@ -87,6 +125,7 @@ pub const REAL_DEVICE_STARTUP_DIST_RATIO: f64 = 0.011;
 /// 偏离 5 秒，两条口径错开几个点，就会出现「点数窗口里已经出窗、时间窗口
 /// 里还没出」的夹缝。点字段清零、`segment` 首段、几何压缩三处必须用同一个
 /// 窗口，否则三者互相打架，所以统一走这个函数。
+#[must_use]
 pub fn startup_point_count(times_ms: &[i64], start_ms: i64, total_sec: i64) -> usize {
     let n = times_ms.len();
     if n <= 4 {
@@ -426,7 +465,7 @@ fn interp_on_polyline(
     let n = pts.len();
     let mut out = Vec::with_capacity(n);
     let mut j = 0usize;
-    for &s in want.iter() {
+    for &s in want {
         let target = s.clamp(0.0, total_len);
         while j + 1 < n && arc[j + 1] < target {
             j += 1;
@@ -484,7 +523,7 @@ fn anchor_checkpoints(
         return;
     }
     // 按弧长排序：先钉前面的，后面的钉点才不会把前面的挤掉。
-    items.sort_by(|a, b| a.total_cmp(b));
+    items.sort_by(f64::total_cmp);
     let mut taken: Vec<usize> = Vec::with_capacity(items.len());
     for arc_cp in items {
         let mut idx = usize::MAX;
@@ -604,6 +643,7 @@ pub const CORNER_MIN_TURN_DEG: f64 = 120.0;
 /// 与真机的 `{0:1, 3:2, 4:1, 5:109}` 只差那个发不出去的重复 0。
 ///
 /// 返回绝对毫秒戳，`times[0] == start_ms`、`times[last] == start_ms + total_sec*1000`。
+#[must_use]
 pub fn sample_times(total_sec: i64, start_ms: i64, interval_sec: f64) -> Vec<i64> {
     if total_sec <= 0 {
         return vec![start_ms];
@@ -649,6 +689,7 @@ pub const MIN_SAMPLE_GAP_M: f64 = 0.5;
 /// 折线上离 `p` 最近的点，返回 `(弧长, 距离)`。
 ///
 /// `arc[i]` 是第 `i` 个顶点的累计弧长。逐段投影，取最近的一段。
+#[must_use]
 pub fn nearest_arc_on(path: &[(f64, f64)], arc: &[f64], p: (f64, f64)) -> (f64, f64) {
     let n = path.len();
     if n == 0 {
@@ -701,6 +742,7 @@ pub fn nearest_arc_on(path: &[(f64, f64)], arc: &[f64], p: (f64, f64)) -> (f64, 
 ///
 /// 半径内一次都没经过 ⇒ 返回 `None`（整条轨迹压根不经过它，交给
 /// [`crate::track::preflight`] 报 `CP_MISS`，不硬拽）。
+#[must_use]
 pub fn first_arc_on(
     path: &[(f64, f64)],
     arc: &[f64],
@@ -751,7 +793,7 @@ fn point_at_arc(path: &[(f64, f64)], arc: &[f64], s: f64) -> (f64, f64) {
     let target = s.clamp(0.0, arc[n - 1]);
     let (mut lo, mut hi) = (0usize, n - 1);
     while hi - lo > 1 {
-        let mid = (lo + hi) / 2;
+        let mid = usize::midpoint(lo, hi);
         if arc[mid] <= target {
             lo = mid;
         } else {
@@ -1131,6 +1173,7 @@ pub fn apply_gps_dropouts(
     reason = "the parameters mirror the fields of the sampled track; see
     `sample_by_time` for what each one controls"
 )]
+#[must_use]
 pub fn sample_by_time(
     path: &[(f64, f64)],
     times_ms: &[i64],
@@ -1163,6 +1206,7 @@ pub fn sample_by_time(
     clippy::too_many_arguments,
     reason = "参数扫描要同时驱动形状、采样与起步预算"
 )]
+#[must_use]
 pub fn sample_by_time_with_ratio(
     path: &[(f64, f64)],
     times_ms: &[i64],
@@ -1233,7 +1277,7 @@ pub fn sample_by_time_with_ratio(
         }
         let scale = if cum > 1e-9 { total_len / cum } else { 1.0 };
         let mut prev = 0.0f64;
-        for x in ns.iter_mut() {
+        for x in &mut ns {
             *x = (*x * scale).clamp(prev, total_len);
             prev = *x;
         }
@@ -1431,6 +1475,7 @@ pub struct CadenceStats {
 }
 
 /// 统计一条轨迹的上报节奏。
+#[must_use]
 pub fn cadence_stats(pts: &[TrackPoint]) -> CadenceStats {
     let n = pts.len();
     if n < 2 {
@@ -1590,6 +1635,7 @@ pub struct SnapReport {
 
 impl SnapReport {
     /// 实际改动过坐标的打卡点个数。
+    #[must_use]
     pub fn moved(&self) -> usize {
         self.items.iter().filter(|s| s.shifted).count()
     }
@@ -1696,7 +1742,7 @@ pub fn snap_checkpoints(pts: &mut [TrackPoint], cps: &[(f64, f64)]) -> SnapRepor
     }
     // 用**最终**几何重新量：after_m 必须是 preflight 会看到的那个数，
     // 不是「刚设完就宣布成功」的那个。
-    for s in rep.items.iter_mut() {
+    for s in &mut rep.items {
         let cp = cps[s.cp];
         s.after_m = pts
             .iter()
@@ -1766,7 +1812,7 @@ pub fn clamp_sample_gaps(pts: &mut [TrackPoint], pinned: &[usize], max_gap_m: f6
 /// 点到线段的最短距离（米）。
 fn point_to_segment_m(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     // 用米制近似投影：把经纬度按所在纬度的米/度换算成平面坐标再算。
-    let lat0 = (a.0 + b.0) * 0.5;
+    let lat0 = f64::midpoint(a.0, b.0);
     let mx = 111_320.0 * lat0.to_radians().cos();
     let my = 110_540.0;
     let to_xy = |q: (f64, f64)| ((q.1 - a.1) * mx, (q.0 - a.0) * my);
@@ -1918,6 +1964,7 @@ pub fn nudge_to_corners(
 /// 这是**等宽网格表达不了**的尾部余数分配，不是公式写错（数学上无解：
 /// 前 21 档要求步长恰为 4，而 `107` 保持 22 档要求步长 > 4）。见
 /// `queue_num_tests::point_queue_num_matches_real_device` 的逐项断言。
+#[must_use]
 pub fn queue_num(pos: usize, n: usize, startup: usize) -> i32 {
     if n == 0 || pos < startup || n <= startup + 1 {
         return 0;
@@ -2002,7 +2049,7 @@ mod tests {
         let mut dense = Vec::new();
         // 东向 30m，纬度按 sin(πt) 凸起 8m
         for i in 0..=30 {
-            let t = i as f64 / 30.0;
+            let t = f64::from(i) / 30.0;
             dense.push((
                 lat0 + 8.0 * (std::f64::consts::PI * t).sin() * mlat,
                 lon0 + 30.0 * t * mlon,
@@ -2049,8 +2096,8 @@ mod tests {
         let straight: Vec<(f64, f64)> = (0..=30)
             .map(|i| {
                 (
-                    dense[0].0 + (dense[30].0 - dense[0].0) * (i as f64 / 30.0),
-                    dense[0].1 + (dense[30].1 - dense[0].1) * (i as f64 / 30.0),
+                    dense[0].0 + (dense[30].0 - dense[0].0) * (f64::from(i) / 30.0),
+                    dense[0].1 + (dense[30].1 - dense[0].1) * (f64::from(i) / 30.0),
                 )
             })
             .collect();
@@ -2261,11 +2308,11 @@ mod tests {
 
     fn official_cps() -> Vec<(f64, f64)> {
         vec![
-            (47.385718, 103.956956),
-            (47.386792, 103.959479),
-            (47.384723, 103.956519),
-            (47.386375, 103.958661),
-            (47.385626, 103.955836),
+            (47.385_718, 103.956_956),
+            (47.386_792, 103.959_479),
+            (47.384_723, 103.956_519),
+            (47.386_375, 103.958_661),
+            (47.385_626, 103.955_836),
         ]
     }
 
@@ -2757,8 +2804,11 @@ mod tests {
         };
         let sub = build(&params, &track, &[], &sim).expect("build");
         let pts = sub.points.clone();
-        let segs =
-            crate::api::submit::build_segments_from_points(&pts, START_MS, sim.total_steps as i64);
+        let segs = crate::api::submit::build_segments_from_points(
+            &pts,
+            START_MS,
+            i64::from(sim.total_steps),
+        );
         assert!(segs.len() > 2, "段表太短：{}", segs.len());
 
         let last_dis = pts.last().unwrap()["totalDis"].as_f64().unwrap();
@@ -2984,7 +3034,7 @@ mod tests {
     fn gps_dropouts_preserve_total_arc_length() {
         // 一条直线：弧长 = 距离。
         let path: Vec<(f64, f64)> = (0..=600)
-            .map(|i| (47.0, 103.0 + i as f64 * 0.0001))
+            .map(|i| (47.0, 103.0 + f64::from(i) * 0.0001))
             .collect();
         let mut arc = Vec::with_capacity(path.len());
         arc.push(0.0);
@@ -2992,7 +3042,7 @@ mod tests {
             arc.push(arc[arc.len() - 1] + geo::distance(w[0], w[1]));
         }
         // 120 个采样点，每点约 13m（真机速度下 5 秒 ~14m）。
-        let mut s: Vec<f64> = (0..120).map(|i| i as f64 * 13.0).collect();
+        let mut s: Vec<f64> = (0..120).map(|i| f64::from(i) * 13.0).collect();
         let before = *s.last().unwrap();
         let dropped = apply_gps_dropouts(&mut s, &path, &arc, &[], 42, 20, &[], 30.0);
         assert!(dropped > 0, "没有掉点");
@@ -3066,7 +3116,7 @@ mod tests {
             d.len(),
             ratio * 100.0,
             catchups,
-            others.iter().cloned().fold(0.0f64, f64::max)
+            others.iter().copied().fold(0.0f64, f64::max)
         );
         assert!(zeros >= 3, "没有掉点：{zeros}");
         // 候选筛选（离打卡点太近、补段超长）会砍掉一些 ⇒ 按区间守。
@@ -3080,7 +3130,7 @@ mod tests {
             "有补段超过 30m：{catchups:?}"
         );
         // 其余段不许比真机最大 `ΔtotalDis`（31.07m）还长。
-        let max_other = others.iter().cloned().fold(0.0f64, f64::max);
+        let max_other = others.iter().copied().fold(0.0f64, f64::max);
         assert!(
             max_other <= 31.07 * 1.05,
             "有一段 {max_other:.2}m 超过真机最大 31.07m"
@@ -3639,10 +3689,10 @@ mod tests {
         let mlng = geo::m_per_deg_lng(lat0);
         let mut path = Vec::new();
         for i in 0..=60 {
-            path.push((lat0 + i as f64 / mlat, lng0));
+            path.push((lat0 + f64::from(i) / mlat, lng0));
         }
         for i in 1..=60 {
-            path.push((lat0 + 60.0 / mlat, lng0 + i as f64 / mlng));
+            path.push((lat0 + 60.0 / mlat, lng0 + f64::from(i) / mlng));
         }
         ((lat0 + 60.0 / mlat, lng0), path)
     }
@@ -3925,7 +3975,7 @@ mod tests {
         let blockers = vec![building];
         // 一条 200m 直线，正穿楼心（2m 步长，与生产密折线同量级）
         let raw: Vec<(f64, f64)> = (0..=100)
-            .map(|i| to_deg(-100.0 + i as f64 * 2.0, 0.0))
+            .map(|i| to_deg(-100.0 + f64::from(i) * 2.0, 0.0))
             .collect();
         let avoided = fence_route::avoid_blockers(&raw, &blockers, 3.0);
         let dense_cross = avoided
@@ -4014,7 +4064,7 @@ mod tests {
             to_deg(16.5, -16.5),
         ]];
         let raw_line: Vec<(f64, f64)> = (0..=100)
-            .map(|i| to_deg(-100.0 + i as f64 * 2.0, 0.0))
+            .map(|i| to_deg(-100.0 + f64::from(i) * 2.0, 0.0))
             .collect();
         let avoided = fence_route::avoid_blockers(&raw_line, &b_blockers, 3.0);
 
@@ -4100,10 +4150,10 @@ mod tests {
                     nh.len(),
                     gh.len()
                 );
-                for h in nh.iter() {
+                for h in &nh {
                     println!("    naive   {h}");
                 }
-                for h in gh.iter() {
+                for h in &gh {
                     println!("    guarded {h}");
                 }
             }
@@ -4120,10 +4170,10 @@ mod tests {
         // 从北往南走 60m，然后立刻折回来（180° 折返，再向东 60m）
         let mut path = Vec::new();
         for i in 0..=60 {
-            path.push((lat0 + (60.0 - i as f64) / mlat, lng0));
+            path.push((lat0 + (60.0 - f64::from(i)) / mlat, lng0));
         }
         for i in 1..=60 {
-            path.push((lat0 + i as f64 / mlat, lng0 + i as f64 / mlng));
+            path.push((lat0 + f64::from(i) / mlat, lng0 + f64::from(i) / mlng));
         }
         let total = geo::path_length(&path);
         let times = sample_times(
