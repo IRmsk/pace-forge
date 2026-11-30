@@ -135,12 +135,27 @@ pub(crate) fn parse_step_m(raw: &str) -> Result<Value, String> {
 pub(crate) fn parse_bulge_max(raw: &str) -> Result<Value, String> {
     float_in_range(0.0, 300.0)(raw)
 }
+/// 起步窗口的里程占比。
+///
+/// 0 是「起步段完全压成一点」（点全叠在一起，报文会出现 0 位移的采样点），
+/// 0.155 是「时间占比 = 里程占比」= 完全不压缩。两者之间都是合法值。
+pub(crate) fn parse_startup_dist_ratio(raw: &str) -> Result<Value, String> {
+    float_in_range(0.001, 0.5)(raw)
+}
 pub(crate) fn parse_center_lat(raw: &str) -> Result<Value, String> {
     float_in_range(-90.0, 90.0)(raw)
 }
 pub(crate) fn parse_center_lng(raw: &str) -> Result<Value, String> {
     float_in_range(-180.0, 180.0)(raw)
 }
+/// 步频回归系数（`cadence = 截距 + 斜率×v`）。
+///
+/// 0 或负数会算出荒谬步频，inf/NaN 会直接毁掉整条轨迹 ⇒ 一律拒。
+/// 合法区间放得很宽（这两个数是「从自己账号历史拟合出来」的量纲）。
+pub(crate) fn parse_cad_coefficient(raw: &str) -> Result<Value, String> {
+    float_in_range(0.001, 1000.0)(raw)
+}
+
 pub(crate) fn parse_run_area(raw: &str) -> Result<Value, String> {
     choice(&["-1", "minus1"])(raw)
 }

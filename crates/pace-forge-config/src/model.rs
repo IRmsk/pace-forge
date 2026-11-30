@@ -79,6 +79,14 @@ pub enum HwHeaders {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     /// CLI 刷跑的 runMode：1=计分跑，2=户外跑。
+    ///
+    /// 默认 **1**（计分跑）：`run` 就是刷一条**计分跑**记录。
+    ///
+    /// 实测（2026-11-27）：默认值是 2 时，提交出去的那条**里程算进了学期
+    /// 有效里程（15.77→18.03km），但「有效次数」还是 0** —— 户外跑口径
+    /// 不计次数。而且 `should_try_stadium` 要求 `run_mode==1`，`runMode=2` 根本
+    /// 不会试操场轨迹 ⇒ 刷出来的是 route 兜底那条（首次经过次序靠种子凑）。
+    /// 户外跑要走 `run-free`（显式传 runMode=2 + sportType=4）。
     pub run_mode: i64,
     /// 几何采样间距（米）。
     pub step_m: f64,
@@ -101,17 +109,54 @@ pub struct Run {
     /// 同上。
     pub center_lng: Option<f64>,
     /// CLI 默认试操场轨迹（web 不读这个，走自己的 mode）。
+    ///
+    /// 默认 **true**：操场模式算出来的轨迹是「按点位数组序穿过全部打卡点的
+    /// 光滑环」，首次经过次序**确定**；路线规划那条兜底路的次序取决于种子
+    /// ——实测某校 5 个点的数组序 1→4→5→2→3、环序 1→2→3→4→5，兜底路要靠
+    /// 种子凑巧才同序（凑巧时能过，凑不巧就判「按顺序通过所有点位」失败）。
+    /// 操场模式失败时本来就会自动退回路线规划，所以这里默认开是安全的。
     pub prefer_stadium: bool,
     /// 超日上限也继续提交。
     pub ignore_daily_limit: bool,
+    /// 起步窗口的**里程**占比（0~1）：起步窗口占多少时间（默认 15.5%），
+    /// 但几何上只允许走这么点路。
+    ///
+    /// 默认 **0.011**（1.1%）= **真机同款**（rrid 1328288734：555 秒 /
+    /// 1683.83m，起步 86 秒只走 18.4m；逐点反推是 18 点走 13.6m，0.76 m/点）。
+    ///
+    /// ⚠️ 「起步段的点挤成一坨」**就是真机形态**：真机 GPS 刚锁定那 86 秒
+    /// 位移被过滤，18 个点全落在 13.6 米里（密度比 18.4×）。我们的 18 分钟 /
+    /// 3 公里是 34 个点落在 26 米里（0.77 m/点），每点密度与真机同量级。
+    ///
+    /// 早先默认 3%（每点 2.6 m、密度差 6 倍）是为了「看不出点团」，但那**偏离
+    /// 真机 3 倍**，而且并没有解决真正的问题：真正的问题是「起步压缩把窗口里
+    /// 的**打卡点**一起压扁」（某校 5 个打卡点有 4 个落在窗口内，压缩后相邻
+    /// 只剩 5.5 m < 服务端 10 m 半径 ⇒ 「首次经过」次序乱）。修法在几何层：
+    /// 把起步里程预算挪到**采样阶段**的弧长分配里（`track::apply_startup_budget`），
+    /// 窗口里就再也没有打卡点被压扁 ⇒ 首过序在 1.1% 下也全对。
+    ///
+    /// 调到 **0.155** 等于「时间占比 = 里程占比」⇒ 起步段完全不压缩 ⇒ 全程
+    /// 点间距均匀，但起步段不再有「GPS 未锁定、速度字段发硬 0」的那段结构
+    /// （字段清零口径仍按时间窗口走，于是那 167 秒的几何在跑、字段写着 0）。
+    pub startup_dist_ratio: f64,
+    /// 账号已在服务端违规名单里，也继续提交。
+    ///
+    /// 默认关：名单里的记录是**过去**留下的（旧轨迹的毛病），新轨迹修好了
+    /// 之后本来值得再试一条；但「提交成功」不等于「没被标记」，所以这个
+    /// 开关必须显式开、并且把开关名打进日志，留痕。
+    pub ignore_cheat_flag: bool,
     /// 策略响应落盘目录（排障用）；空 = 不落盘。
     pub dump_policy: String,
+    /// 步频回归截距（`cadence = 截距 + 斜率×v`）；None = 用内置默认 34.4。
+    pub cad_intercept: Option<f64>,
+    /// 步频回归斜率；None = 用内置默认 44.5。
+    pub cad_slope: Option<f64>,
 }
 
 impl Default for Run {
     fn default() -> Self {
         Self {
-            run_mode: 2,
+            run_mode: 1,
             step_m: 5.0,
             bulge_max: 60.0,
             pt_scheme: PtScheme::Auto,
@@ -121,9 +166,13 @@ impl Default for Run {
             fence_full: false,
             run_area_id: None,
             center_lat: None,
+            cad_intercept: None,
+            cad_slope: None,
             center_lng: None,
-            prefer_stadium: false,
+            prefer_stadium: true,
             ignore_daily_limit: false,
+            startup_dist_ratio: 0.011,
+            ignore_cheat_flag: false,
             dump_policy: String::new(),
         }
     }
@@ -234,6 +283,7 @@ impl Config {
             ),
             ("run.run_mode", self.run.run_mode.to_string()),
             ("run.step_m", f(self.run.step_m)),
+            ("run.startup_dist_ratio", f(self.run.startup_dist_ratio)),
             ("run.bulge_max", f(self.run.bulge_max)),
             (
                 "run.pt_scheme",
@@ -265,11 +315,17 @@ impl Config {
                 },
             ),
             ("run.center_lat", opt(self.run.center_lat)),
+            ("run.cad_intercept", opt(self.run.cad_intercept)),
+            ("run.cad_slope", opt(self.run.cad_slope)),
             ("run.center_lng", opt(self.run.center_lng)),
             ("run.prefer_stadium", b(self.run.prefer_stadium).into()),
             (
                 "run.ignore_daily_limit",
                 b(self.run.ignore_daily_limit).into(),
+            ),
+            (
+                "run.ignore_cheat_flag",
+                b(self.run.ignore_cheat_flag).into(),
             ),
             (
                 "run.dump_policy",

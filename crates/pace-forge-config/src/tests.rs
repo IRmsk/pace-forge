@@ -146,6 +146,31 @@ fn fixed_point_legacy_loses_to_primary() {
 }
 
 #[test]
+fn cad_coefficients_are_optional_and_validated() {
+    // 不设 = None（步态层用自己的内置默认 34.4 / 44.5，默认行为逐字节不变）。
+    let cfg = load_from(None, &|_| None).unwrap();
+    assert_eq!(cfg.run.cad_intercept, None);
+    assert_eq!(cfg.run.cad_slope, None);
+
+    // 设了就生效（env 覆盖层）。
+    let cfg = load_from(None, &|name| match name {
+        "PACE_CAD_INTERCEPT" => Some("45.3".to_string()),
+        "PACE_CAD_SLOPE" => Some("44.5".to_string()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(cfg.run.cad_intercept, Some(45.3));
+    assert_eq!(cfg.run.cad_slope, Some(44.5));
+
+    // 非法值是错误，不是静默回落（步态系数配错会毁掉整条轨迹）。
+    let err = load_from(None, &|name| {
+        (name == "PACE_CAD_INTERCEPT").then(|| "abc".to_string())
+    })
+    .unwrap_err();
+    assert!(err.contains("PACE_CAD_INTERCEPT"), "{err}");
+}
+
+#[test]
 fn invalid_env_is_an_error_not_a_fallback() {
     let err = load_from(None, &|name| {
         (name == "PACE_BULGE_MAX").then(|| "6O".to_string())

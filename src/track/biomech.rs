@@ -27,6 +27,50 @@ fn normal_sample(rng: &mut impl rand::Rng) -> f64 {
     (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
 }
 
+/// 解析步频回归系数：读不到 / 不合法就用默认值。
+fn parse_cad_coeffs(intercept: Option<f64>, slope: Option<f64>) -> (f64, f64) {
+    // 值的**语法**校验交给配置层（`parse_cad_coefficient`，非法值在启动时报错）；
+    // 这里只挡非有限数——配置也能被程序注入，那条路没有语法校验。
+    let pick = |raw: Option<f64>, default: f64| raw.filter(|v| v.is_finite()).unwrap_or(default);
+    (pick(intercept, 34.4), pick(slope, 44.5))
+}
+
+/// 步频回归的系数（`cadence = intercept + slope * v`）。
+///
+/// **默认就是原来那对常数**（34.4 / 44.5，来自 4 条真实记录的回归）⇒
+/// 不设环境变量时行为逐字节不变。
+///
+/// 为什么要能配：回归是**从某个人的 4 条记录**拟合的，而服务端的判定看的是
+/// **账号画像**——同一个公式在不同账号身上的「像不像本人」不一样。
+/// 某账号自己的真实步频比公式高 5~13% 时，公式生成的步频偏低、步幅就偏长
+/// （步幅 = 速度×60/步频），报文的步态与该账号的历史记录对不上。
+/// `PACE_CAD_INTERCEPT` / `PACE_CAD_SLOPE` 让部署方按**自己账号的历史**标定。
+///
+/// ⚠️ **实测更正（2026-11-27）**：某个账号被判「运动数据有问题」的 3 条记录
+/// 步幅是 1.06~1.09 m，同账号被判干净的 8 条是 0.911~1.007 m（中间是空的）。
+/// 一开始把前者归因到**这个公式**（6'00"/km 时公式确实算出 1.052 m），
+/// 但把 `PACE_CAD_INTERCEPT` 按该账号回归值设成 45.3 之后，步幅反而掉到
+/// 0.822~0.880 m——**掉出账号的历史区间**，比默认更差 ⇒ 生产上撤掉了这个标定。
+///
+/// 真正的根因是**轨迹长度**：新版规划器的轨迹跑不满目标距离（3.0 km 的目标
+/// 实测 2.66~2.98 km）且含慢速段（<2.0 m/s 走慢跑锚点 179 步/分），
+/// 距离短 + 步频高 ⇒ 步幅 0.889~0.961 m，正好落在账号的干净区间里。
+/// 产出 1.06~1.09 m 的是**旧版规划器**（轨迹刚好跑满目标距离、全程 ≥2.0 m/s
+/// ⇒ 走回归段 ⇒ 步幅 = 公式值）。
+///
+/// ⇒ 用这两个开关之前先量一量自己账号的步幅分布，别照抄别人的常数。
+///
+/// 用 `OnceLock` 缓存：热路径（每个轨迹点）读环境变量太贵。
+fn cad_coeffs() -> (f64, f64) {
+    static COEFFS: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
+    *COEFFS.get_or_init(|| {
+        // 走配置快照：`PACE_CAD_INTERCEPT` / `PACE_CAD_SLOPE` 已登记进配置注册表，
+        // 由配置层统一读（env 与 config.toml 都支持，且非法值在启动时就报错）。
+        let cfg = crate::config::global();
+        parse_cad_coeffs(cfg.run.cad_intercept, cfg.run.cad_slope)
+    })
+}
+
 /// 步态：步频与步幅。
 #[derive(Clone, Copy, Debug)]
 pub struct Gait {
@@ -65,7 +109,8 @@ pub const GAIT_REGRESSION_FLOOR_MPS: f64 = 2.0;
 #[must_use]
 pub fn gait(v: f64, fatigue: f64) -> Gait {
     if v >= GAIT_REGRESSION_FLOOR_MPS {
-        let target_cad = (34.4 + 44.5 * v) * (1.0 - 0.05 * fatigue);
+        let (intercept, slope) = cad_coeffs();
+        let target_cad = (intercept + slope * v) * (1.0 - 0.05 * fatigue);
         let mut cadence = target_cad.clamp(100.0, 210.0);
         let mut stride = if cadence > 0.0 {
             v * 60.0 / cadence
@@ -86,12 +131,24 @@ pub fn gait(v: f64, fatigue: f64) -> Gait {
         // 慢速走跑段（见上面的锚点说明）。上端锚在回归于 2.0 的取值上
         // （123.4 步/分 → 步幅 0.973m），保证两侧连续；下端锚 1.40 →
         // 0.47m（#7 真机实测）。1.40 以下步频近似恒定、步幅随速度缩。
+        //
+        // 端点步幅跟着回归系数走：配了 `PACE_CAD_*` 就按新系数重算端点，
+        // 否则快慢两段在 2.0 m/s 处会断开。默认系数下端点仍取原来的
+        // 0.9733（**逐字节不变**）。
+        let (intercept, slope) = cad_coeffs();
+        let anchor_stride =
+            if (intercept - 34.4).abs() < f64::EPSILON && (slope - 44.5).abs() < f64::EPSILON {
+                0.9733
+            } else {
+                (GAIT_REGRESSION_FLOOR_MPS * 60.0 / (intercept + slope * GAIT_REGRESSION_FLOOR_MPS))
+                    .clamp(0.5, 1.2)
+            };
         let stride0 = if v >= 1.40 {
-            0.47 + (v - 1.40) * (0.9733 - 0.47) / (2.0 - 1.40)
+            0.47 + (v - 1.40) * (anchor_stride - 0.47) / (2.0 - 1.40)
         } else {
             0.47 * v / 1.40
         }
-        .clamp(0.0, 0.9733);
+        .clamp(0.0, anchor_stride);
         // 步频下限只防退化（v→0 时步幅缩到 0、等式仍成立），不再夹 100：
         // 慢跑真机步频 179，夹 100 会把它打平成一条 100 出头的直线。
         let mut cadence = (v * 60.0 / stride0.max(1e-9)) * (1.0 - 0.05 * fatigue);
@@ -211,6 +268,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// **默认系数必须逐字节不变**：`PACE_CAD_*` 没设时就是 34.4 / 44.5。
+    #[test]
+    fn default_coefficients_are_unchanged() {
+        let (intercept, slope) = parse_cad_coeffs(None, None);
+        assert_eq!(intercept, 34.4);
+        assert_eq!(slope, 44.5);
+        // 非有限数也回落到默认（配置层会先挡掉语法非法值，这条是程序注入路径的兜底）。
+        assert_eq!(
+            parse_cad_coeffs(Some(f64::NAN), Some(f64::INFINITY)),
+            (34.4, 44.5)
+        );
+    }
+
+    /// 配了系数就用它：步频变高 ⇒ 步幅变短（步幅 = 速度×60/步频）。
+    #[test]
+    fn coefficients_can_be_overridden() {
+        let (intercept, slope) = parse_cad_coeffs(Some(45.3), Some(44.5));
+        assert_eq!(intercept, 45.3);
+        assert_eq!(slope, 44.5);
+        // 默认公式在 2.78 m/s 给 158.1 步/分（步幅 1.055m）；
+        // 标定后 171.1 步/分 ⇒ 步幅 0.975m。
+        let default_cad = 34.4 + 44.5 * 2.78;
+        let calibrated_cad = intercept + slope * 2.78;
+        assert!(calibrated_cad > default_cad);
+        assert!(2.78 * 60.0 / calibrated_cad < 2.78 * 60.0 / default_cad);
     }
 
     #[test]

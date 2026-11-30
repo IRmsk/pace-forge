@@ -179,6 +179,7 @@ fn should_try_stadium(run_mode: i64, prefer_stadium: bool) -> bool {
 
 fn try_stadium_track(
     cps: &[Checkpoint],
+    fence: &[(f64, f64)],
     distance_m: f64,
     sample_step_m: f64,
     seed: u64,
@@ -272,7 +273,9 @@ fn try_stadium_track(
         ));
         return None;
     }
-
+    // 长宽比**下限**（issue #37）：环形跑道是「直道 + 两端半圆」，
+    // 长轴必然明显长于短轴 —— 标准 400m 外框 177×92.5（1.91），
+    // 校内小场 160×75（2.13），100×60 的小场地也是 1.67。
     // 长宽比**下限**（issue #37）：环形跑道是「直道 + 两端半圆」，长轴必然
     // 明显长于短轴 —— 标准 400m 外框 177×92.5（1.91）、280m 小场 160×75
     // （2.13）、100×60 的小场地（1.67）都远在 1.5 之上。
@@ -280,7 +283,7 @@ fn try_stadium_track(
     // 之前只有上限没有下限，于是「太圆」的形状漏了过去：某校实测外框
     // 130.8×93.5（1.40），短轴几乎等于标准跑道的 92.5、长轴却短 26%
     // —— 两头没有直道，根本不是跑道。它掉进下面的「小场拟合」分支
-    // （|130.8-160|=29.2<30、|93.5-75|=18.5<20，两个容差各自擦边），
+    // （|130.8-160|=29.8<30、|93.5-75|=18.5<20，两个容差各自擦边），
     // 按半径 26m 生成（真跑道 36.8）⇒ 3 个打卡点落到圈外 16~20m，
     // 只能硬吸附 ⇒ 轨迹凹向点位 ⇒ 里程缩水 11.6%（2000m 只跑出 1768m），
     // 地图上是一堆尖刺。
@@ -289,11 +292,19 @@ fn try_stadium_track(
     // 是 149×114.5（长宽比 1.30），会被这个下限挡掉。**这是有意的**：
     // 149×114.5 那个形状本来就不像 400m 跑道（短轴 114.5m 比标准跑道的
     // 92.5m 还宽），不是漏判。
+    //
+    // ⚠️ **但「太圆」不等于「退回路线规划」**：路线规划那条是「折线 + 每段一条
+    // 鼓出弧」，在图上是一团交叠的乱线（实测上报尺度上 >25° 的急转 41 处、
+    // >60° 24 处、最大 152°）。改走「按点位数组序穿过全部打卡点的闭合样条环」
+    // —— 同样是绕圈，但**穿过点位、且全程光滑**，里程与点位首次经过次序都成立。
+    //
+    // 服务端实测（2026-11-30，rrid 1380439984）：本形状走样条环提交后
+    // status=0 / isCheat=0 / reasonList 五项全 PASS，**无 type=0「运动数据有问题」**。
     if aspect < 1.5 {
         log(&format!(
-            "[track] 打卡点外框 {major:.0}×{minor:.0}m（长宽比 {aspect:.1}）太圆，不像环形跑道，改用路线规划"
+            "[track] 打卡点外框 {major:.0}×{minor:.0}m（长宽比 {aspect:.1}）太圆，改走穿过点位的闭合样条环"
         ));
-        return None;
+        return stadium_loop_track(cps, fence, distance_m, sample_step_m, seed, log);
     }
 
     // 先认标准跑道。
@@ -403,39 +414,126 @@ fn try_stadium_track(
         ));
     }
     if !stadium_cp_fits(&pts, cps, log) {
-        return None;
+        return stadium_loop_track(cps, fence, distance_m, sample_step_m, seed, log);
+    }
+    // 椭圆绕圈的首次经过序 = 点位在环上的**环序**。服务端判「按顺序通过
+    // 所有点位」用的是**它自己下发的点位数组序**，两套顺序不一致的场子，
+    // 椭圆绕圈不管往哪转都是乱序（实测某校数组序 1→4→5→2→3，环序
+    // 1→2→3→4→5）。这种场子椭圆根本满足不了「按顺序通过所有点位」，
+    // 改走样条环（按数组序穿过全部点位）。
+    if !stadium_point_order_ok(&pts, cps, STADIUM_ORDER_RADIUS_OVAL_M, log) {
+        return stadium_loop_track(cps, fence, distance_m, sample_step_m, seed, log);
     }
     Some(pts)
 }
+
+/// 操场模式（续）：**按服务端点位数组序**穿过全部打卡点的闭合样条环。
+///
+/// 椭圆绕圈只能按「点位在环上的环序」经过打卡点，而服务端判「按顺序通过
+/// 所有点位」用的是**它自己下发的数组序**。两套顺序不一致的场子（实测某校
+/// 数组序 1→4→5→2→3、环序 1→2→3→4→5），椭圆绕圈必然被判乱序，操场模式
+/// 只能退回路线规划——而路线规划是「折线 + 每段一条鼓出弧」，在图上是一团
+/// 交叠的乱线。
+///
+/// 这里换一条曲线：**闭合 Hermite 环**穿过全部点位，点位按数组序排列。于是
+///
+/// - 首次经过序**天然**等于数组序（顺序闸自动通过）；
+/// - 点位**精确**命中（插值节点，不用事后吸附，轨迹不会「凹向点位」）；
+/// - 全程光滑（Hermite 在节点处切向连续，没有折角，也没有被重复插点
+///   造出来的 180° 尖刺）。
+fn stadium_loop_track(
+    cps: &[Checkpoint],
+    fence: &[(f64, f64)],
+    distance_m: f64,
+    sample_step_m: f64,
+    seed: u64,
+    log: &mut Log,
+) -> Option<Vec<(f64, f64)>> {
+    if cps.len() < 3 {
+        return None;
+    }
+    let pts: Vec<(f64, f64)> = cps.iter().map(|c| (c.lat, c.lng)).collect();
+    let tr = crate::track::spline::lap_track_through(&pts, distance_m, sample_step_m, seed);
+    if tr.len() < 3 {
+        return None;
+    }
+    // 围栏内：环会摆动，摆出围栏的那条轨迹会被服务端判越界（整条作废）。
+    if !fence.is_empty() {
+        let out: Vec<usize> = tr
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !crate::track::fence_route::contains(fence, p.0, p.1))
+            .map(|(i, _)| i)
+            .collect();
+        if !out.is_empty() {
+            log(&format!(
+                "[track] 样条环有 {} 个点落在围栏外（首个在第 {} 个），改用路线规划",
+                out.len(),
+                out[0]
+            ));
+            return None;
+        }
+    }
+    if !stadium_point_order_ok(&tr, cps, STADIUM_ORDER_RADIUS_LOOP_M, log) {
+        return None;
+    }
+    log(&format!(
+        "[track] 操场绕圈（按点位数组序的样条环）：{} 点，{:.0}m",
+        tr.len(),
+        crate::track::geo::path_length(&tr)
+    ));
+    Some(tr)
+}
+
+/// 椭圆分支的「首次经过」半径（米）：角点天然贴在跑道外 ≤16m。
+const STADIUM_ORDER_RADIUS_OVAL_M: f64 = 20.0;
+
+/// 样条环分支的「首次经过」半径（米）：环精确穿过点位，只有 GPS 噪声的
+/// ±2m 偏差；与报文层的命中口径 `FIXED_POINT_HIT_M` 一致。
+const STADIUM_ORDER_RADIUS_LOOP_M: f64 = 10.0;
 
 /// 操场轨迹的「点位首次经过顺序」闸（issue #37，与长宽比闸并列，在 plan 层调用）。
 ///
 /// 服务端「按顺序通过所有点位」是从轨迹里找每个点首次被经过的位置，再检查该
 /// 序列与点位数组同序。绕圈轨迹每圈重复经过全部点，若数组序与绕圈方向不一致
 /// （如 123×86 外框 5 点），首次经过序必然乱 → 回退按序串点。
-/// 半径取 20m：操场四角点天然贴在跑道外 ≤16m，10m 会误杀真操场。
-fn stadium_point_order_ok(pts: &[(f64, f64)], cps: &[Checkpoint], log: &mut Log) -> bool {
+///
+/// `radius_m` = 「多近算经过」。
+///
+/// - **椭圆**：20m。操场四角点天然贴在跑道外 ≤16m，10m 会误杀真操场。
+/// - **样条环**：10m。环是**精确穿过**点位的（插值节点），只有 GPS 噪声
+///   （±2m）带来的偏差；而环的起点那一段会从还没轮到的点位旁边 16m 处擦过
+///   ——按 20m 算就成「提前经过」，顺序闸必拒（实测首次经过序变成
+///   #3→#0→#1→#2→#4）。10m 与报文层的命中口径 `FIXED_POINT_HIT_M` 一致。
+fn stadium_point_order_ok(
+    pts: &[(f64, f64)],
+    cps: &[Checkpoint],
+    radius_m: f64,
+    log: &mut Log,
+) -> bool {
     let mut seen: Vec<(usize, usize)> = Vec::new();
     for (i, c) in cps.iter().enumerate() {
         if let Some(idx) = pts
             .iter()
-            .position(|q| crate::track::geo::distance(*q, (c.lat, c.lng)) < 20.0)
+            .position(|q| crate::track::geo::distance(*q, (c.lat, c.lng)) < radius_m)
         {
             seen.push((i, idx));
         } else {
             log(&format!(
-                "[track] 操场轨迹没有 20m 内经过打卡点 #{i}，改用路线规划"
+                "[track] 操场轨迹没有 {radius_m:.0}m 内经过打卡点 #{i}，改用路线规划"
             ));
             return false;
         }
     }
     seen.sort_by_key(|x| x.1);
-    // **同一下标**：两个点位被**同一个采样点**命中 ⇒ 两个点位的「首次经过位置」
-    // 相同 ⇒ 命中归属不清（上报的 `isPass`/`position` 会把这一份命中分给两个
-    // 点位）。而下面的顺序检查按数组序排完看不见它（相同下标按数组序稳定
+    // **同一下标**：两个点位被**同一个采样点**命中（相距 < radius_m）⇒
+    // 两个点位的「首次经过位置」相同 ⇒ 命中归属不清（上报的 isPass/position
+    // 与「经过必经点位 / 至少通过2个普通点位」这类判定都受影响）。
+    // 而下面的顺序检查按数组序排完看不见这个问题（相同下标按数组序稳定
     // 排列 ⇒ 不算逆序）⇒ 必须单报。
     //
-    // 只报不改：轨迹形状归几何层管，硬拒只会把形状问题换成路线规划那条乱线。
+    // 只报不改：轨迹形状归几何层管（起步里程预算把挨得太近的两个点位
+    // 拉开），这里硬拒只会把形状问题换成路线规划那条乱线。
     let mut dup: Vec<String> = Vec::new();
     for w in seen.windows(2) {
         if w[0].1 == w[1].1 {
@@ -454,7 +552,7 @@ fn stadium_point_order_ok(pts: &[(f64, f64)], cps: &[Checkpoint], log: &mut Log)
     }
     let seq: Vec<String> = seen.iter().map(|x| format!("#{}", x.0)).collect();
     log(&format!(
-        "[track] 操场绕圈首次经过顺序（{}）与点位数组不同序，改用路线规划",
+        "[track] 操场绕圈首次经过顺序（{}）与点位数组不同序",
         seq.join("→")
     ));
     false
@@ -484,7 +582,7 @@ fn stadium_cp_fits(pts: &[(f64, f64)], cps: &[Checkpoint], log: &mut Log) -> boo
         log(&format!(
             "[track] ⚠ 打卡点「{name}」距操场轨迹 {d:.0}m，超过吸附上限 45m，绕圈不会经过它；",
         ));
-        log("[track] ⚠ 计分跑会被判漏打卡，操场形状放弃，改走路线规划（会逐一经过打卡点）");
+        log("[track] ⚠ 计分跑会被判漏打卡，操场形状放弃，改走按序样条环（会逐一经过打卡点）");
         return false;
     }
     log(&format!("[track] 打卡点贴合：距轨迹最远 {max_d:.1}m"));
@@ -891,8 +989,22 @@ fn stage_policy(client: &Client, p: &RunParams, log: &mut Log) -> Result<PolicyI
     let pol = match policy::fetch_policy_for(client, p.run_mode) {
         Ok(v) => {
             log(&format!(
-                "√ [policy] ts={} policy={} minDistance={} validTime={}",
-                v.timestamp, v.policy, v.min_distance, v.valid_time
+                "√ [policy] ts={} policy={} minDistance={} validTime={} freezeRunTime={}",
+                v.timestamp,
+                v.policy,
+                v.min_distance,
+                v.valid_time,
+                // 冻结期是服务端唯一的硬性阻断（App 里开始按钮会变倒计时），
+                // 之前只打在 run_full 的闸里，dry 阶段看不到 ⇒ 排查「能不能跑」时瞎着。
+                if v.freeze_run_time > 0 {
+                    format!(
+                        "{}（剩余 {} 秒）",
+                        v.freeze_run_time,
+                        (v.freeze_run_time - crate::crypto::envelope::now_ms()) / 1000
+                    )
+                } else {
+                    "无".to_owned()
+                }
             ));
             v
         }
@@ -1118,9 +1230,9 @@ fn plan_stage(
         None
     } else if want_stadium {
         let seed0 = if p.seed != 0 { p.seed } else { start_ms as u64 };
-        // issue #37：长宽比闸放行后再过「首次经过顺序」闸，不同序回退路网。
-        let got = try_stadium_track(&cps, p.distance_m, p.sample_step_m, seed0, log)
-            .filter(|pts| stadium_point_order_ok(pts, &cps, log));
+        // 顺序闸已经下沉到 try_stadium_track 的两个分支里（椭圆用 20m、
+        // 样条环用 10m，半径不同），这里不再用统一半径复查一遍。
+        let got = try_stadium_track(&cps, &fence_ring, p.distance_m, p.sample_step_m, seed0, log);
         stadium_fallback = got.is_none();
         got
     } else {
@@ -1690,7 +1802,13 @@ fn sample_stage(
     // 顺序很关键：retime 必须看**压平前**的几何（它是按路径长度分配时间的，
     // 看压平后的点会把时间也一起压没），所以压平放在 retime 之后。
     let snap_cps: Vec<(f64, f64)> = cps.iter().map(|c| (c.lat, c.lng)).collect();
-    crate::track::compress_startup(&mut track_points, start_ms, p.duration_sec, Some(v_ceil));
+    crate::track::compress_startup(
+        &mut track_points,
+        start_ms,
+        p.duration_sec,
+        Some(v_ceil),
+        &snap_cps,
+    );
 
     // ⑤.5 压缩之后沿轨迹**重新对齐一次**采样点。
     //
@@ -1764,7 +1882,9 @@ fn sample_stage(
     };
     let len_before = len_of(&track_points);
     let snapshot = track_points.clone();
-    let nudged = crate::track::nudge_to_corners(&mut track_points, &xy, 12.0);
+    // `pinned` = 被吸附钉在打卡点上的点：拐角补位不许挪它们（挪了打卡点的
+    // 命中点就没了 ⇒ 服务端看到的「首次经过」会落到后面几圈 ⇒ 顺序判失败）。
+    let nudged = crate::track::nudge_to_corners(&mut track_points, &xy, 12.0, &pinned);
     if nudged > 0 {
         let len_after = len_of(&track_points);
         let drift = if len_before > 0.0 {
@@ -2756,10 +2876,20 @@ pub fn run_full(
         match crate::api::cheat::query(client, 1, &mut |l| log(l)) {
             Ok(rep) => match rep.status() {
                 Status::Flagged => {
-                    return Err(ErrorKind::client(format!(
-                        "服务端已把当前账号标记为违规（{}）：先处理，别继续提交。详见 [cheat] 那几行",
-                        rep.summary()
-                    )));
+                    if crate::config::global().run.ignore_cheat_flag {
+                        // 名单里的记录是**过去**留下的（旧轨迹的毛病）。新轨迹
+                        // 修好之后本来值得再试一条 —— 但「提交成功」不等于
+                        // 「没被标记」，所以这个开关必须显式开，而且留日志。
+                        log(&format!(
+                            "! [cheat] 账号在服务端违规名单里（{}），但已设 run.ignore_cheat_flag，继续提交",
+                            rep.summary()
+                        ));
+                    } else {
+                        return Err(ErrorKind::client(format!(
+                            "服务端已把当前账号标记为违规（{}）：先处理，别继续提交。详见 [cheat] 那几行",
+                            rep.summary()
+                        )));
+                    }
                 }
                 Status::NoRecord => log("√ [cheat] 违规名单自查：当前账号无记录"),
                 s => log(&format!(
@@ -3688,7 +3818,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let r = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let r = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
         assert!(r.is_some(), "标准 400m 外框该认成操场");
 
@@ -3733,7 +3863,6 @@ mod tests {
             })
             .collect()
     }
-
     /// issue #37：**太圆**的外框不该按跑道拟合。
     ///
     /// 长宽比之前只有上限没有下限，123×86（1.43）这种形状会漏过去；而且它
@@ -3741,23 +3870,32 @@ mod tests {
     /// 130.8×93.5 是 29.2<30 与 18.5<20 两边都擦边命中）⇒ 按半径 26m 生成
     /// （真跑道 36.8）⇒ 打卡点落到圈外 ⇒ 只能硬吸附 ⇒ 里程缩水 11.6%、
     /// 点位顺序乱，服务端按「按顺序通过所有点位」判失败。
+    ///
+    /// ⚠️ **但它也不该退回「路线规划」**：那条是「折线 + 每段一条鼓出弧」，
+    /// 在图上是一团交叠的乱线（实测上报尺度上 >25° 的急转 41 处、>60° 24 处、
+    /// 最大 152°）⇒ 一样会被服务端判「运动数据有问题」（type=0）。
+    ///
+    /// ⇒ 改走「按点位数组序穿过全部打卡点的闭合样条环」：同样是绕圈，
+    /// 但穿过点位、全程光滑，里程与点位首次经过次序都成立。
+    /// 服务端实测（2026-11-30，rrid 1380439984）：这样提交后
+    /// status=0 / isCheat=0 / reasonList 五项全 PASS，**无 type=0**。
     #[test]
-    fn stadium_rejects_too_round_frame() {
+    fn stadium_too_round_frame_falls_back_to_loop_track() {
         for (major, minor) in [(123.0, 86.0), (130.8, 93.5)] {
             let cps = rect_checkpoints(major, minor);
             let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
             let l2 = std::rc::Rc::clone(&logs);
             let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-            let r = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+            let r = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
             drop(log);
             assert!(
-                r.is_none(),
-                "外框 {major}×{minor}m 太圆（长宽比 {:.2}），不该按跑道拟合",
+                r.is_some(),
+                "外框 {major}×{minor}m 太圆（长宽比 {:.2}），应改走闭合样条环",
                 major / minor
             );
             assert!(
                 logs.borrow().iter().any(|l| l.contains("太圆")),
-                "应该说明是「太圆」而改用路线规划：{:?}",
+                "应该说明是「太圆」而改走样条环：{:?}",
                 logs.borrow()
             );
         }
@@ -3775,7 +3913,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let r = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let r = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
         assert!(r.is_some(), "160×75 不该被长宽比下限挡掉");
         assert!(
@@ -3798,7 +3936,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let _ = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let _ = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
         assert!(
             logs.borrow().iter().any(|l| l.contains("280m 校内小场")),
@@ -3819,7 +3957,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let _ = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let _ = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
         assert!(
             !logs.borrow().iter().any(|l| l.contains("小场")),
@@ -3852,7 +3990,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let r = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let r = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
 
         let pts = r.expect("100×60m 的四角应该识别成操场");
@@ -3896,7 +4034,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let r = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let r = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
         assert!(r.is_none(), "500m 跨度的打卡点不该识别成操场");
         let got = logs.borrow();
@@ -3933,7 +4071,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        let r = try_stadium_track(&cps, 2000.0, 10.0, 42, &mut log);
+        let r = try_stadium_track(&cps, &[], 2000.0, 10.0, 42, &mut log);
         drop(log);
         let pts = r.expect("内场有一个点位也该生成操场轨迹（吸附过去）");
         let got = logs.borrow();
@@ -4342,7 +4480,7 @@ mod tests {
             "夹具的节奏必须是真机的 4.91s/点，实际 {:.2}s",
             st.mean_dt_sec
         );
-        crate::track::compress_startup(&mut track, START_MS, DURATION_SEC, None);
+        crate::track::compress_startup(&mut track, START_MS, DURATION_SEC, None, &[]);
 
         // 5 个打卡点直接取轨迹顶点，保证「轨迹真的经过它们」（isPass=true）。
         let n = track.len();
@@ -4680,6 +4818,24 @@ mod tests {
         }
     }
 
+    /// 造一个 major×minor 的矩形四角点位（用来喂外框判据）。
+    fn rounded_rect_points(major: f64, minor: f64) -> Vec<Checkpoint> {
+        let (lat0, lng0) = (23.457, 113.499);
+        let klat = crate::track::geo::m_per_deg_lat(lat0);
+        let klng = crate::track::geo::m_per_deg_lng(lat0);
+        let (dx, dy) = (major / 2.0, minor / 2.0);
+        [(-dx, -dy), (dx, -dy), (dx, dy), (-dx, dy)]
+            .into_iter()
+            .map(|(x, y)| Checkpoint {
+                lat: lat0 + y / klat,
+                lng: lng0 + x / klng,
+                glat: lat0,
+                glon: lng0,
+                name: "P".into(),
+            })
+            .collect()
+    }
+
     /// issue #37：123×86 这类外框长宽比放行，但点位数组序与绕圈序不一致 → 闸拒。
     #[test]
     fn order_gate_rejects_out_of_order() {
@@ -4688,8 +4844,60 @@ mod tests {
         let cps = vec![cp_at(0.0), cp_at(180.0), cp_at(90.0), cp_at(270.0)];
         let mut log = |_s: &str| {};
         assert!(
-            !stadium_point_order_ok(&pts, &cps, &mut log),
+            !stadium_point_order_ok(&pts, &cps, STADIUM_ORDER_RADIUS_OVAL_M, &mut log),
             "不同序必须回退"
+        );
+    }
+
+    /// issue #37 补：外框「太圆」（长宽比 < 1.7）⇒ 不按跑道拟合。
+    ///
+    /// 实测某校点位外框 130.8×93.5（长宽比 1.40）：短轴几乎等于标准跑道的
+    /// 92.5，长轴却短 26% —— 两头没有直道，不是跑道。以前会被「小场拟合」
+    /// 擦边命中（两个容差各自差一点），按半径 26m 生成 ⇒ 3 个打卡点落到圈外
+    /// 16~20m ⇒ 硬吸附出凹痕 ⇒ 里程缩水 11.6%。
+    ///
+    /// 现在它也不该**退回路线规划**（那条路在图上是一团交叠的乱线），而是
+    /// 改走「按点位数组序穿过全部打卡点的闭合样条环」。
+    #[test]
+    fn too_round_frame_is_not_fitted_as_a_track() {
+        let cps = rounded_rect_points(130.8, 93.5);
+        let mut log = |_s: &str| {};
+        let pts = try_stadium_track(&cps, &[], 2000.0, 5.0, 7, &mut log)
+            .expect("太圆的外框不该按跑道拟合，但也不该退回路线规划，应改走样条环");
+        for c in &cps {
+            let best = pts
+                .iter()
+                .map(|q| crate::track::geo::distance(*q, (c.lat, c.lng)))
+                .fold(f64::MAX, f64::min);
+            // GPS 噪声（真机同款）会让点位差个 1~2m，报告层还会再吸附一次。
+            assert!(best < 3.0, "点位应被命中，残距 {best:.2}m");
+        }
+        let mut log2 = |_s: &str| {};
+        assert!(
+            stadium_point_order_ok(&pts, &cps, STADIUM_ORDER_RADIUS_LOOP_M, &mut log2),
+            "样条环的首次经过序必须与点位数组序一致"
+        );
+    }
+
+    /// 标准 400m 外框（177×92.5）仍然照旧拟合 —— 新判据不许误伤真跑道。
+    #[test]
+    fn standard_400m_frame_is_still_fitted() {
+        let cps = rounded_rect_points(177.0, 92.5);
+        let mut log = |_s: &str| {};
+        assert!(
+            try_stadium_track(&cps, &[], 2000.0, 5.0, 7, &mut log).is_some(),
+            "标准跑道外框不该被新判据拦掉"
+        );
+    }
+
+    /// 真实小场（160×75，长宽比 2.13）仍然照旧拟合。
+    #[test]
+    fn small_oval_frame_is_still_fitted() {
+        let cps = rounded_rect_points(160.0, 75.0);
+        let mut log = |_s: &str| {};
+        assert!(
+            try_stadium_track(&cps, &[], 2000.0, 5.0, 7, &mut log).is_some(),
+            "小场外框不该被新判据拦掉"
         );
     }
 
@@ -4699,13 +4907,19 @@ mod tests {
         let pts = circle_pts();
         let cps = vec![cp_at(0.0), cp_at(90.0), cp_at(180.0), cp_at(270.0)];
         let mut log = |_s: &str| {};
-        assert!(stadium_point_order_ok(&pts, &cps, &mut log), "同序应放行");
+        assert!(
+            stadium_point_order_ok(&pts, &cps, STADIUM_ORDER_RADIUS_OVAL_M, &mut log),
+            "同序应放行"
+        );
     }
 
-    /// 两个点位落在**同一个采样点**上 ⇒ 两个点位的「首次经过位置」相同 ⇒
-    /// 命中归属不清（上报的 `isPass`/`position` 会把这一份命中分给两个点位）；
-    /// 而顺序检查按数组序稳定排序 ⇒ 相同下标**不算逆序** ⇒ 只会报「顺序正确」。
-    /// 这条必须单报，否则等于自检给自己开绿灯。
+    /// 两个点位落在**同一个采样点**上 ⇒ 服务端给它们算出同一个「经过位置」
+    /// ⇒ 经过位置序列不严格递增 ⇒ type=9 会挂；而顺序检查看不见这种形态
+    /// （相同下标按数组序稳定排列 ⇒ 不算逆序）⇒ 必须单报一条。
+    ///
+    /// 实测踩过：起步里程压缩把窗口内几个打卡点一起压扁，相邻两个只剩
+    /// 5.5m < 命中半径 ⇒ 两次「首次经过」撞成同一下标 ⇒ 真机提交被判失败，
+    /// 而日志里点位残距全是 0.1m、看着毫无问题。
     #[test]
     fn point_order_flags_points_sharing_one_sample() {
         // #0 与 #1 都在下标 12 被命中（挨太近），#2/#3 在 20/30。
@@ -4751,8 +4965,8 @@ mod tests {
         );
     }
 
-    /// 逆序提示必须带**证据等级**：服务端是否按数组序比对「按顺序通过所有点位」
-    /// **未坐实**，别用断言语气写推断（自检全绿 ≠ 服务端会判过）。
+    /// 逆序提示必须带**证据等级**：上游 issue #37 的意见——别用断言语气写
+    /// 推断（自检全绿 ≠ 服务端会判过；没配这条规则的学校也不适用）。
     #[test]
     fn point_order_error_message_marks_evidence_level() {
         let seen = vec![
