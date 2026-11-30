@@ -41,6 +41,18 @@
 
 ### 变更
 
+- **[行为变化]** 轨迹形状与判定面（#75）：外框「太圆」不再退回路线规划，改为按点位
+  数组序穿过全部打卡点的**闭合 Hermite 样条环**（新增 `src/track/spline.rs`）——折线
+  与鼓出弧在 131×93m 外框上会产生 41 处 >25° 急转，同样撞服务端 `type=0`（运动数据
+  有问题）；样条环在 type=9 规则下实测 `status=0 / isCheat=0 / validDis=2962m`。
+  同时修上报层打卡点「首次经过」的次序（拐角补位与对齐不再打乱它）。
+- **[行为变化]** CLI 默认走计分跑（`runMode=1`）；`run.prefer_stadium` 的默认值改成
+  `true`（此前注释写默认试操场、代码是 `false`）。
+- **[行为变化]** 新增 `run.ignore_cheat_flag`（env `PACE_IGNORE_CHEAT_FLAG`）：账号已在
+  服务端违规名单里时，提交前的闸门默认拒绝；名单里是过去的旧轨迹，修好形状后想再试
+  一条需显式打开（实测带 3 条标记提交，服务端照收 `status=0`）。
+- **[仅修复]** 起步预算改回真机同款 1.1%，并做成旋钮 `run.startup_dist_ratio`；补
+  「原地点」指纹、修穿墙漏检；掉点候选避开路径折返，别自己制造假尖刺。
 - **[仅修复]** 拆出 `crates/pace-forge-protocol`：类型化错误、数字转换约定和
   `NetSecKit` 加密（信封 / 验签 / 派生 / tokenSign）单独成 crate，主 crate 通过
   `pub use` 重导出，`crate::crypto` / `crate::error` / `crate::number` 路径不变。
