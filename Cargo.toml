@@ -51,7 +51,6 @@ crate-type = ["rlib"]
 [features]
 default = ["cli"]
 cli = []
-gui = ["dep:eframe", "dep:egui"]
 
 [[bin]]
 name = "pace-forge"
@@ -84,9 +83,6 @@ webpki-roots = "0.26"
 # OBS 明细要 gzip+base64
 flate2 = "1"
 rand = "0.9"
-# GUI（可选，默认不编译）
-eframe = { version = "0.29", optional = true }
-egui = { version = "0.29", optional = true }
 
 [profile.release]
 opt-level = "z"

@@ -12,7 +12,9 @@
 
 ## [Unreleased]
 
-（无待发布内容）
+### 移除
+
+- **[仅修复]** 删掉 `gui` feature 和 `eframe`/`egui` 两个可选依赖。从来没有代码引用它们（`grep -r 'eframe::' src crates` 为空），却让 `Cargo.lock` 常年挂着 292 个 GUI 生态 crate（wgpu / winit / wayland / objc2 一整片），dependabot 的 #47/#48 就是在升这些没人用的东西。删完依赖图只剩协议层和 CLI 真正要的部分，`cargo check` 不变、测试 546 + 22 + 34 全过。
 
 ## [0.1.12] - 2026-12-01
 
