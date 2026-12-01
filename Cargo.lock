@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "pace-forge"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "aes",
  "base64",
