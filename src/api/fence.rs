@@ -280,18 +280,47 @@ pub fn fetch_center(client: &Client) -> Result<(f64, f64), Error> {
     }
 }
 
-/// 响应里 `geoFences` 是否为**显式 null**（= 服务端没配置围栏）。
+/// 从响应里定位 `geoFences` 字段本身（不解引用、不判空）。
+///
+/// 四种信封都见过：
+/// - `data.geoFences`——围栏接口的常规形态；
+/// - `data.geoFence.geoFences`——策略响应里的嵌套形态（issue #76 南华实测，
+///   多包一层 `geoFence` 对象，里面还有 `updateTime`）；
+/// - 顶层的 `geoFences` / `geoFence.geoFences`——没有 `data` 包装的兼容形态。
+///
+/// `data: null` 当没有包装处理，回落到顶层。
+fn geo_fences_raw(v: &Value) -> Option<&Value> {
+    let data = v.get("data").filter(|d| !d.is_null()).unwrap_or(v);
+    data.get("geoFences")
+        .or_else(|| data.get("geoFence").and_then(|g| g.get("geoFences")))
+        .or_else(|| v.get("geoFences"))
+        .or_else(|| v.get("geoFence").and_then(|g| g.get("geoFences")))
+}
+
+/// 响应里 `geoFences` 是否表示「服务端没配置围栏」。
 ///
 /// 和「有内容但解析不出边界」要分开：前者是学校真没配，后者是形状不认识。
 /// 混成一类会让没配围栏的学校跑不了计分跑（issue #34）。
+///
+/// 「没配」不止 `null` 一种写法，实测过这些（#76 南华、#77 另一校）：
+/// - `geoFences: null`——issue #34；
+/// - `geoFences: []`——有字段没内容（#76 的策略响应里就是这个）；
+/// - `geoFences: [null]`——数组里占了个位、内容是空的（#77 日志里 `[null]`）；
+/// - 字段整个缺失 / `data: null`——服务端这个校区没有围栏数据。
+/// - 序列化的字符串 `"[]"` / `"null"`——老客户端口径。
+///
+/// 这些都是「学校没配」，不是「解析失败」：报错只会让用户反复重试。
 #[must_use]
 pub fn geo_fences_unconfigured(v: &Value) -> bool {
-    matches!(
-        v.get("data")
-            .and_then(|d| d.get("geoFences"))
-            .or_else(|| v.get("geoFences")),
-        Some(Value::Null)
-    )
+    match geo_fences_raw(v) {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(a)) => a.is_empty() || a.iter().all(Value::is_null),
+        Some(Value::String(t)) => {
+            let t = t.trim();
+            t.is_empty() || t == "[]" || t == "null"
+        }
+        _ => false,
+    }
 }
 
 /// 从 `geoFences` 的取值里抠出围栏条目，解析不出的形状一律返回空，
@@ -349,10 +378,7 @@ fn truncate_str(s: &str, max: usize) -> String {
 /// 只用于错误信息，不参与业务逻辑。字段名一并列出——服务端若把
 /// `points` 改名成别的，光看「点数为 0」是查不出来的。
 fn fence_diag(v: &Value) -> String {
-    let data = v.get("data").unwrap_or(v);
-    let raw = data.get("geoFences").or_else(|| v.get("geoFences"));
-
-    let Some(raw) = raw else {
+    let Some(raw) = geo_fences_raw(v) else {
         return "响应里没有 geoFences 字段".into();
     };
     let items = fence_items_from(raw, 0);
@@ -419,10 +445,7 @@ fn fence_diag(v: &Value) -> String {
 /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
 /// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn parse_fences(v: &Value) -> Result<Vec<Fence>, Error> {
-    let data = v.get("data").unwrap_or(v);
-    let fences = data
-        .get("geoFences")
-        .or_else(|| v.get("geoFences"))
+    let fences = geo_fences_raw(v)
         .map(|value| fence_items_from(value, 0))
         .unwrap_or_default();
 
@@ -947,24 +970,70 @@ mod tests {
         assert!(fence_diag(&empty).contains("空数组"));
     }
 
-    /// `geoFences: null` = 服务端没配围栏，不能被当成解析失败。
+    /// 服务端「没配围栏」的各种写法都要认成未配置，不能当解析失败。
     ///
     /// issue #34（v0.1.11）：该校围栏下发 null，计分跑直接被「计分跑必须拿到
     /// 官方围栏」拦住。但 service 端判定项里没有围栏这一条。
+    ///
+    /// issue #76/#77：南华大学与另一校的围栏是空数组 / `[null]`，或整段
+    /// `data.geoFence.geoFences` 嵌套，老代码一律报「不成边界」，两校都跑不了。
     #[test]
-    fn geo_fences_null_is_unconfigured_not_error() {
+    fn geo_fences_absent_shapes_are_unconfigured_not_error() {
+        // 显式 null（#34）
         assert!(geo_fences_unconfigured(
             &json!({"data": {"geoFences": null}})
         ));
         assert!(geo_fences_unconfigured(&json!({"geoFences": null})));
-        // 空数组是「有字段但没内容」，走另一条路，不算显式 null
-        assert!(!geo_fences_unconfigured(
-            &json!({"data": {"geoFences": []}})
+        // 空数组（#76 的策略响应里就是 []）
+        assert!(geo_fences_unconfigured(&json!({"data": {"geoFences": []}})));
+        // 数组里只有一个 null（#77 日志里 [null]）
+        assert!(geo_fences_unconfigured(
+            &json!({"data": {"geoFences": [null]}})
         ));
-        assert!(!geo_fences_unconfigured(
+        // 序列化字符串
+        assert!(geo_fences_unconfigured(
             &json!({"data": {"geoFences": "[]"}})
         ));
-        assert!(!geo_fences_unconfigured(&json!({"data": {}})));
+        assert!(geo_fences_unconfigured(
+            &json!({"data": {"geoFences": "null"}})
+        ));
+        // 多包一层 geoFence（#76 的响应形态）
+        assert!(geo_fences_unconfigured(
+            &json!({"data": {"geoFence": {"updateTime": 1_561_910_400_000_i64, "geoFences": []}}})
+        ));
+        // data 整个是 null / 字段整个缺失
+        assert!(geo_fences_unconfigured(
+            &json!({"error": 10000, "data": null})
+        ));
+        assert!(geo_fences_unconfigured(&json!({"data": {}})));
+        // 真有围栏内容时不能误判成「没配」
+        assert!(!geo_fences_unconfigured(&json!({
+            "data": {"geoFences": [{"id": 1, "points": [{"lat": 1.0, "lng": 2.0}]}]}
+        })));
+        assert!(!geo_fences_unconfigured(&json!({
+            "data": {"geoFence": {"geoFences": [{"id": 7, "points": []}]}}
+        })));
+    }
+
+    /// 嵌套在 `geoFence` 里的围栏内容也要能解析出来（不只是判空）。
+    #[test]
+    fn parse_fences_reads_nested_geo_fence_wrapper() {
+        let v = json!({
+            "error": 10000,
+            "data": {"geoFence": {"updateTime": 0, "geoFences": [{
+                "id": 1668,
+                "name": "校区",
+                "points": [
+                    {"lat": 30.500, "lng": 104.000},
+                    {"lat": 30.501, "lng": 104.000},
+                    {"lat": 30.501, "lng": 104.001},
+                    {"lat": 30.500, "lng": 104.001},
+                ]
+            }]}}
+        });
+        let fs = parse_fences(&v).unwrap();
+        assert_eq!(fs.len(), 1);
+        assert_eq!(fs[0].ring.len(), 4);
     }
 
     #[test]

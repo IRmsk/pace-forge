@@ -1060,7 +1060,18 @@ fn stage_fence(client: &Client, p: &RunParams, log: &mut Log) -> Result<Option<F
             }
         }
         Ok(_) => {
-            log("· [fence] 服务端未配置围栏，按自由跑继续");
+            // 学校真没配围栏（null / 空数组 / [null]，见 fence::geo_fences_unconfigured）。
+            // 计分跑没有官方边界可用，轨迹退回「按打卡点 + 校区中心」的几何规划
+            // ——service 端判定项里本来就没有「围栏」这一条（#34 的结论），
+            // 所以这不是失败，是一次要说清楚的降级（#76 南华、#77 另一校）。
+            if p.run_mode == 1 {
+                log(
+                    "⚠ [fence] 该校未配置电子围栏（服务端返回空）：计分跑没有官方边界，\
+按打卡点和校区中心生成轨迹。提交若被拒，把这条日志和 reasonList 贴回 issue #76",
+                );
+            } else {
+                log("· [fence] 服务端未配置围栏，按自由跑继续");
+            }
             None
         }
         Err(e) => {
