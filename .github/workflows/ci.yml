@@ -23,8 +23,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: cargo test
-        run: cargo test --locked --lib
+      # --workspace, not --lib: the byte-level golden payload, the CLI exit
+      # codes and the crosscheck report are all integration tests under
+      # tests/. Running only --lib left the strongest regression guard out of
+      # the gate (the golden fixture is what makes "this was a move, not a
+      # rewrite" checkable).
+      - name: cargo test（含 tests/ 下的集成测试）
+        run: cargo test --locked --workspace
       - name: 不变量 —— 报文分桶必须等于 sim 分桶
         run: cargo test --locked --lib single_source -- --nocapture
 
