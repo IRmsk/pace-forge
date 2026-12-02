@@ -996,14 +996,15 @@ fn stage_policy(client: &Client, p: &RunParams, log: &mut Log) -> Result<PolicyI
                 v.valid_time,
                 // 冻结期是服务端唯一的硬性阻断（App 里开始按钮会变倒计时），
                 // 之前只打在 run_full 的闸里，dry 阶段看不到 ⇒ 排查「能不能跑」时瞎着。
-                if v.freeze_run_time > 0 {
-                    format!(
-                        "{}（剩余 {} 秒）",
-                        v.freeze_run_time,
-                        (v.freeze_run_time - crate::crypto::envelope::now_ms()) / 1000
-                    )
-                } else {
-                    "无".to_owned()
+                // 三态：没下发要报「未知」，不能报「无」——#73 就是被这句骗的。
+                match v.freeze_run_time {
+                    None => "未下发（未知）".to_owned(),
+                    Some(0) => "无".to_owned(),
+                    Some(t) if t > crate::crypto::envelope::now_ms() => format!(
+                        "{t}（剩余 {} 秒）",
+                        (t - crate::crypto::envelope::now_ms()) / 1000
+                    ),
+                    Some(t) => format!("{t}（已结束）"),
                 }
             ));
             v
@@ -2762,7 +2763,8 @@ pub fn run_full(
     // 这两件事一旦发生，继续提交只会往名单里再加一条：
     // - cheatlist 的 `self` 非 null = 已被标记（很多判定是事后跑批做的，
     //   「提交成功」不代表干净）
-    // - `freezeRunTime > 0` = 跑步冻结期，App 里连开始按钮都是倒计时的
+    // - `freezeRunTime` 晚于现在 = 跑步冻结期，App 里连开始按钮都是倒计时的
+    //   （字段没下发只是「未知」，不构成拦截理由，见 policy::PolicyInfo）
     //
     // 都只做「明确异常才拦」：查询失败按未知放行并打日志，不能因为一个
     // 只读接口挂了就让人跑不了步。
@@ -2863,22 +2865,23 @@ pub fn run_full(
 
     // 跑步冻结：`freezeRunTime > 现在` 就别提交，冻结期提交等于自己往名单里加条。
     {
-        let freeze = out.policy.freeze_run_time;
         let now = crate::crypto::envelope::now_ms();
-        if freeze > now {
-            let left = (freeze - now) / 1000;
-            return Err(ErrorKind::client(format!(
-                "账号处于跑步冻结期，还剩 {left} 秒（至 {}）：冻结期提交会被再记一次违规。\n    等解冻后再跑，或用 App 里的申诉通道。",
-                freeze / 1000
-            )));
-        }
-        if freeze > 0 {
-            log(&format!(
+        match out.policy.freeze_run_time {
+            Some(freeze) if freeze > now => {
+                let left = (freeze - now) / 1000;
+                return Err(ErrorKind::client(format!(
+                    "账号处于跑步冻结期，还剩 {left} 秒（至 {}）：冻结期提交会被再记一次违规。\n    等解冻后再跑，或用 App 里的申诉通道。",
+                    freeze / 1000
+                )));
+            }
+            Some(freeze) if freeze > 0 => log(&format!(
                 "√ [freeze] 无冻结（上次冻结已于 {} 结束）",
                 freeze / 1000
-            ));
-        } else {
-            log("√ [freeze] 无冻结");
+            )),
+            Some(_) => log("√ [freeze] 无冻结"),
+            None => log(
+                "! [freeze] 服务端未下发 freezeRunTime（未知，不等于没冻结）：\n    去 App 跑步页看开始按钮有没有倒计时；有就等解冻，别硬提",
+            ),
         }
     }
 

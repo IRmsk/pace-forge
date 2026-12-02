@@ -61,12 +61,17 @@ pub struct PolicyInfo {
     pub min_run_time: i64,
     /// 每日有效里程上限（米）。服务端 `runRuleModel.dayGoal`；0 = 未下发。
     pub daily_cap_m: i64,
-    /// 跑步冻结截止时间（毫秒戳）。`0` = 未冻结。
+    /// 跑步冻结截止时间（毫秒戳）；`None` = 服务端没下发这个字段。
     ///
     /// 服务端在 `runRuleModel.freezeRunTime` 里下发；> 当前时间说明账号处于
     /// 「跑步冻结」期，App 里连开始按钮都是倒计时的。冻结期提交只会往违规
     /// 名单里再加一条。依据：Nyx4 探测报告 §10.2（`runModePolicy.freezeRunTime`）。
-    pub freeze_run_time: i64,
+    ///
+    /// 三态（#73）：`None` 未下发 / `Some(0)` 明确没冻结 / `Some(t)` 冻结到 t。
+    /// 旧代码把三者折成 `0`，于是「字段没下发」也被报成「无冻结」——和
+    /// `cheatlist` 把「未知」报成「清白」是同一类错误。秒级戳（< 1e11）在
+    /// 解析时归一成毫秒：实测下发毫秒，但见过按秒下发的策略样本。
+    pub freeze_run_time: Option<i64>,
 }
 
 /// 从 policy 响应里取字段，兼容 `data` 包一层和直接平铺两种情况。
@@ -121,12 +126,28 @@ pub fn parse_policy_response(biz: &Value) -> Result<PolicyInfo, Error> {
             .and_then(serde_json::Value::as_i64)
             .unwrap_or(0),
         daily_cap_m: parse_daily_cap(&rule),
-        freeze_run_time: rule
-            .get("freezeRunTime")
-            .and_then(serde_json::Value::as_i64)
-            // 有的版本放在顶层
-            .or_else(|| get_field(biz, "freezeRunTime").and_then(serde_json::Value::as_i64))
-            .unwrap_or(0),
+        freeze_run_time: parse_freeze(&rule, biz),
+    })
+}
+
+/// 冻结截止时刻（毫秒）。`None` = 服务端没下发这个字段。
+///
+/// 三个值分开（#73）：没下发 ≠ 没冻结。`Some(0)` 才是服务端明确说「不在冻结期」。
+fn parse_freeze(rule: &Value, biz: &Value) -> Option<i64> {
+    let raw = rule
+        .get("freezeRunTime")
+        .and_then(serde_json::Value::as_i64)
+        // 有的版本放在顶层
+        .or_else(|| get_field(biz, "freezeRunTime").and_then(serde_json::Value::as_i64))?;
+    if raw <= 0 {
+        return Some(0);
+    }
+    // 秒级戳（1.7e9 量级）和毫秒级戳（1.7e12 量级）差三个数量级，1e11 足够分开。
+    // 不归一的话，秒级戳永远小于「现在」，冻结会被静默读成「已结束」。
+    Some(if raw < 100_000_000_000 {
+        raw.saturating_mul(1000)
+    } else {
+        raw
     })
 }
 
@@ -381,7 +402,8 @@ pub fn fallback_policy() -> PolicyInfo {
         step_range: Some((60, 250)),
         min_run_time: 0,
         daily_cap_m: 0,
-        freeze_run_time: 0,
+        // 兜底不代表服务端说过「没冻结」——查不到就是未知。
+        freeze_run_time: None,
     }
 }
 
@@ -498,6 +520,48 @@ mod tests {
         // 全缺 = 未知（0），由调用方决定默认
         let none = json!({ "data": { "timestamp": 1, "runRuleModel": {} } });
         assert_eq!(parse_policy_response(&none).unwrap().daily_cap_m, 0);
+    }
+
+    #[test]
+    fn freeze_is_tri_state_and_normalizes_seconds() {
+        // 没下发 = None（未知），不是 0 —— #73 的「显示无冻结」就是这里折成了 0
+        let none = json!({ "data": { "timestamp": 1, "runRuleModel": {} } });
+        assert_eq!(parse_policy_response(&none).unwrap().freeze_run_time, None);
+
+        // 服务端明确给 0 = 不在冻结期
+        let zero = json!({ "data": { "timestamp": 1, "runRuleModel": { "freezeRunTime": 0 } } });
+        assert_eq!(
+            parse_policy_response(&zero).unwrap().freeze_run_time,
+            Some(0)
+        );
+
+        // 毫秒戳原样保留
+        let ms = json!({
+            "data": { "timestamp": 1, "runRuleModel": { "freezeRunTime": 1_796_000_000_000i64 } }
+        });
+        assert_eq!(
+            parse_policy_response(&ms).unwrap().freeze_run_time,
+            Some(1_796_000_000_000)
+        );
+
+        // 秒级戳归一成毫秒：不归一会永远小于「现在」，冻结被静默读成已结束
+        let secs = json!({
+            "data": { "timestamp": 1, "runRuleModel": { "freezeRunTime": 1_796_000_000i64 } }
+        });
+        assert_eq!(
+            parse_policy_response(&secs).unwrap().freeze_run_time,
+            Some(1_796_000_000_000)
+        );
+
+        // 顶层平铺也认
+        let top = json!({ "data": { "timestamp": 1, "freezeRunTime": 0 } });
+        assert_eq!(
+            parse_policy_response(&top).unwrap().freeze_run_time,
+            Some(0)
+        );
+
+        // 兜底策略是「未知」，不是「没冻结」
+        assert_eq!(fallback_policy().freeze_run_time, None);
     }
 
     #[test]
