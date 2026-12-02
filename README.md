@@ -356,8 +356,8 @@ Web 界面走 `GET /api/cheat`。四种状态分得很清楚：
 
 | 闸门 | 查什么 | 不通过时 |
 |---|---|---|
-| **违规名单** | `v78/cheat/cheatlist` 的 `self` | 已标记就停：继续提交只会往名单里再加一条 |
-| **跑步冻结** | `policy.freezeRunTime` | 冻结期拒绝，并报剩余秒数（App 里开始按钮是倒计时的） |
+| **违规名单** | `v78/cheat/cheatlist` 的 `self` | 已标记就停：继续提交只会往名单里再加一条。确认是旧轨迹且形状已修好，才显式开 `run.ignore_cheat_flag`（`PACE_IGNORE_CHEAT_FLAG=1`） |
+| **跑步冻结** | `policy.freezeRunTime` | 冻结期拒绝，并报剩余秒数（App 里开始按钮是倒计时的）。字段没下发只报「未知」，不拦 |
 | **日上限** | 今日累计 + 本次 > 服务端 `dayGoal`（实测某校 3000m） | 直接拦。`PACE_IGNORE_DAILY_LIMIT=1` 可硬跑 |
 | **有效时段** | `getHistoryConfig` 的 `randomValidTimes` | 窗口外拒绝（服务端会回 11016） |
 

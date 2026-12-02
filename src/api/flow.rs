@@ -2900,7 +2900,7 @@ pub fn run_full(
                         ));
                     } else {
                         return Err(ErrorKind::client(format!(
-                            "服务端已把当前账号标记为违规（{}）：先处理，别继续提交。详见 [cheat] 那几行",
+                            "服务端已把当前账号标记为违规（{}）：先处理，别继续提交。\n    核对：App「我的 → 跑步记录」里看哪几条被标；名单和「冻结」是两回事，没冻结也会被这条拦住。\n    确认名单里是旧轨迹、且现在的轨迹形状已经改好，才显式打开 run.ignore_cheat_flag（PACE_IGNORE_CHEAT_FLAG=1）再试一条。详见 [cheat] 那几行",
                             rep.summary()
                         )));
                     }

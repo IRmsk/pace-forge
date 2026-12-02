@@ -109,9 +109,15 @@
 #center_lat = 30.0
 #center_lng = 104.0
 
-# CLI 默认试操场轨迹（web 不读这个，走自己的跑法选择）。
+# CLI 默认试操场轨迹（web 不读这个，走自己的跑法选择）。默认 true。
 # env: PACE_PREFER_STADIUM
-#prefer_stadium = false
+#prefer_stadium = true
+
+# 账号已在服务端违规名单里时，run 默认拒绝提交（继续提只会再记一条）。
+# 注意：这和「跑步冻结」是两回事——没冻结也会被名单拦住。
+# 确认名单里都是旧轨迹、且当前轨迹形状已经改好，才显式打开。
+# env: PACE_IGNORE_CHEAT_FLAG
+#ignore_cheat_flag = false
 
 # 超日上限也继续提交。注意：旧版「设了就算（连 =0 都生效）」已改为标准布尔，0 就是关。
 # env: PACE_IGNORE_DAILY_LIMIT

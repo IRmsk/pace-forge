@@ -12,6 +12,15 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **[行为变化]** 冻结状态改三态（#73）：`freezeRunTime` 没下发报「未知」，不再报「无冻结」。旧代码把「字段缺失」「明确 0」「已过去的时刻」折成同一个 `0`，被冻结账号只要策略里没带这个字段，CLI 就会打印「√ [freeze] 无冻结」。现在 `None` = 未下发、`Some(0)` = 明确没冻结、`Some(t) > 现在` 才拦。同时把秒级戳（`< 1e11`）归一成毫秒——秒级值对着毫秒时钟比，永远算「早已结束」，是同一处静默读错的另一条路。
+- **[仅修复]** 违规名单闸门的报错补上下一步（#84）：原来只说「先处理，别继续提交」，没说名单和「冻结」是两回事、也没提 `run.ignore_cheat_flag` 这个显式开关。现在报错里写清去哪核对、什么条件下才该打开。
+
+### 文档
+
+- `config.example.toml` 补 `run.ignore_cheat_flag`，并把 `run.prefer_stadium` 的注释默认值从 `false` 改成 `true`（0.1.12 已经改过默认值，示例还停在旧值）。README 的四道闸门表同步。
+
 ### 移除
 
 - **[仅修复]** 删掉 `gui` feature 和 `eframe`/`egui` 两个可选依赖。从来没有代码引用它们（`grep -r 'eframe::' src crates` 为空），却让 `Cargo.lock` 常年挂着 292 个 GUI 生态 crate（wgpu / winit / wayland / objc2 一整片），dependabot 的 #47/#48 就是在升这些没人用的东西。删完依赖图只剩协议层和 CLI 真正要的部分，`cargo check` 不变、测试 546 + 22 + 34 全过。
