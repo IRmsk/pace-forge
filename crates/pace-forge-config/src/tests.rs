@@ -491,8 +491,19 @@ fn explicit_missing_path_is_an_error() {
     assert!(load_from(Some("/nonexistent/pace-cfg.toml"), &|_| None).is_err());
 }
 
+/// 每个测试独占的目录后缀。
+///
+/// 只用「进程号 + 当前微秒」不够：测试并行跑，两个线程在同一微秒取时间就会
+/// 拿到同一个目录名，然后互相覆盖对方写的 `config.toml`。CI 上因此红过一次
+/// （`toml_values_reach_fields_with_toml_source` 读到了别的测试写的文件，时区
+/// 断言拿到默认的 28800）。加一个自增序号，保证同进程内必不重复。
 fn micros() -> u128 {
-    std::time::SystemTime::now()
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = u128::from(SEQ.fetch_add(1, Ordering::Relaxed));
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros())
+        .map_or(0, |d| d.as_micros());
+    // 左移 20 位给序号留位置；微秒量级下不冲突，也不溢出 u128。
+    (now << 20) | seq
 }
