@@ -145,6 +145,11 @@ pub struct Run {
     /// 之后本来值得再试一条；但「提交成功」不等于「没被标记」，所以这个
     /// 开关必须显式开、并且把开关名打进日志，留痕。
     pub ignore_cheat_flag: bool,
+    /// 调试：路线规划时打印必经点的首次经过次序（默认关）。
+    ///
+    /// 以前只有一个裸环境变量 `PACE_DEBUG_ORDER` 在读，不在注册表里——而
+    /// `config` 表尾写着「清单外的 PACE_* 不会被读取」（#21 的同一个问题）。
+    pub debug_order: bool,
     /// 策略响应落盘目录（排障用）；空 = 不落盘。
     pub dump_policy: String,
     /// 步频回归截距（`cadence = 截距 + 斜率×v`）；None = 用内置默认 34.4。
@@ -173,6 +178,7 @@ impl Default for Run {
             ignore_daily_limit: false,
             startup_dist_ratio: 0.011,
             ignore_cheat_flag: false,
+            debug_order: false,
             dump_policy: String::new(),
         }
     }
@@ -327,6 +333,7 @@ impl Config {
                 "run.ignore_cheat_flag",
                 b(self.run.ignore_cheat_flag).into(),
             ),
+            ("run.debug_order", b(self.run.debug_order).into()),
             (
                 "run.dump_policy",
                 if self.run.dump_policy.is_empty() {

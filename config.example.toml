@@ -123,6 +123,10 @@
 # env: PACE_IGNORE_DAILY_LIMIT
 #ignore_daily_limit = false
 
+# 调试：路线规划时把必经点的首次经过次序打到日志（默认关，正常不用开）。
+# env: PACE_DEBUG_ORDER
+#debug_order = false
+
 # 策略响应落盘目录（排障用）。策略响应里有考生身份字段，默认不落盘。
 # env: PACE_DUMP_POLICY
 #dump_policy = ""

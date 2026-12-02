@@ -1196,7 +1196,7 @@ pub fn route_through_in_order(
     }
 
     let length_m = path_len(&points);
-    if std::env::var("PACE_DEBUG_ORDER").is_ok() {
+    if crate::config::global().run.debug_order {
         eprintln!("[debug] 路线点数 {} 长 {:.0}m", points.len(), length_m);
         for (i, m) in must.iter().enumerate() {
             let hits: Vec<usize> = points
