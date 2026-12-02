@@ -162,7 +162,7 @@ pub fn seal_full(
     // 3. h = MD5(内层字节)
     let mut hasher = Md5::new();
     hasher.update(inner_bytes);
-    let h = format!("{:x}", hasher.finalize());
+    let h = super::hex_lower(&hasher.finalize());
 
     // 4. 随机 AES-128 key
     let mut rng = rand::rng();

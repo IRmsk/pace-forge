@@ -76,7 +76,7 @@ pub fn url_sign(url: &str) -> String {
     let mut hasher = md5::Md5::new();
     use md5::Digest;
     hasher.update(format!("{http_url}{SIGN_SALT}").as_bytes());
-    format!("{:x}", hasher.finalize())
+    crate::crypto::hex_lower(&hasher.finalize())
 }
 
 /// 构造 `runec` 载荷。

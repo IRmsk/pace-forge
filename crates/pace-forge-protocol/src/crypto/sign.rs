@@ -46,7 +46,7 @@ pub fn sign_with_salt(fields: &SignFields, salt: &str) -> String {
     let mut hasher = Md5::new();
     hasher.update(canonical.as_bytes());
     hasher.update(salt.as_bytes());
-    format!("{:x}", hasher.finalize())
+    super::hex_lower(&hasher.finalize())
 }
 
 /// 不带盐的原始拼接串（用于排查问题、比对服务端日志）。
