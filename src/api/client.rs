@@ -253,7 +253,7 @@ impl Default for DeviceProfile {
 /// 早先误用 32 位裸 hex，导致 `checkGeeUse` 返回 HTTP 200 + 空 body。
 #[must_use]
 pub fn uuid_v4() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     let mut rng = rand::rng();
     let mut b = [0u8; 16];
     rng.fill(&mut b);
@@ -397,7 +397,7 @@ fn short_hash(s: &str) -> String {
 }
 
 fn random_hex32() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     let mut rng = rand::rng();
     (0..32)
         .map(|_| format!("{:x}", rng.random_range(0..16u8)))

@@ -35,7 +35,7 @@
 //! 注意：这条链路直连 `gcaptcha4.geetest.com`，**不经过**运动世界的加密信封。
 
 use crate::error::{Error, ErrorKind};
-use rand::Rng;
+use rand::RngExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -115,7 +115,7 @@ fn gee_rsa_public_key() -> rsa::RsaPublicKey {
 }
 
 /// 4 个随机 hex 字符。
-fn four_random_chart(rng: &mut impl Rng) -> String {
+fn four_random_chart(rng: &mut impl RngExt) -> String {
     let v = crate::number::f64_to_i64((65536.0 * (1.0 + rng.random::<f64>())).trunc())
         .and_then(crate::number::i64_to_u32)
         .unwrap_or(65_536);
@@ -124,7 +124,7 @@ fn four_random_chart(rng: &mut impl Rng) -> String {
 }
 
 /// 16 个随机 hex 字符。
-fn get_str_16(rng: &mut impl Rng) -> String {
+fn get_str_16(rng: &mut impl RngExt) -> String {
     (0..4).map(|_| four_random_chart(rng)).collect()
 }
 

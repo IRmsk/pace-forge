@@ -306,7 +306,7 @@ pub fn seal_password(plain: &str) -> Result<String, Error> {
     use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
     type Enc = cbc::Encryptor<aes::Aes128>;
 
-    use rand::Rng;
+    use rand::RngExt;
     let mut rng = rand::rng();
     let mut salt = [0u8; 16];
     let mut iv = [0u8; 16];

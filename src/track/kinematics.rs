@@ -37,14 +37,14 @@
 //! 曲率由三点法现场计算，速度剖面基于 OU 过程。
 
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 use super::geo::{M_PER_DEG_LAT, distance, m_per_deg_lng};
 
 /// 标准正态抽样（Box-Muller）。
 ///
 /// 不引 `rand_distr`：它要额外拉依赖，而这里只需要一个标准正态。
-fn normal_sample(rng: &mut impl rand::Rng) -> f64 {
+fn normal_sample(rng: &mut impl rand::RngExt) -> f64 {
     let u1 = rng.random::<f64>().max(1e-12);
     let u2 = rng.random::<f64>();
     (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
@@ -607,7 +607,7 @@ mod tests {
     #[test]
     fn white_noise_is_not_autocorrelated() {
         use rand::rngs::StdRng;
-        use rand::{Rng, SeedableRng};
+        use rand::{RngExt, SeedableRng};
         let mut rng = StdRng::seed_from_u64(42);
         let noise: Vec<f64> = (0..500).map(|_| rng.random_range(-1.0..1.0)).collect();
         let r1 = lag1_autocorr(&noise);

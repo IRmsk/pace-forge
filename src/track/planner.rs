@@ -42,7 +42,7 @@
 //! 4. 每 10 秒桶必须有自然抖动，不能等距
 
 use crate::error::{Error, ErrorKind};
-use rand::Rng;
+use rand::RngExt;
 
 use super::geo::{distance, nearest_index, nudge_to, sample_along, scale_to_length};
 
@@ -183,7 +183,7 @@ fn catmull_point(
 ///
 /// 只在内部不变量被破坏时 panic（下标依赖调用方已校验的长度）；
 /// 通过公开入口的正常输入不会走到。
-pub fn plan(req: &PlanRequest, rng: &mut impl Rng) -> Result<PlanResult, Error> {
+pub fn plan(req: &PlanRequest, rng: &mut impl RngExt) -> Result<PlanResult, Error> {
     if req.total_distance_m <= 0.0 {
         return Err(ErrorKind::fence("目标里程必须为正".into()));
     }
@@ -404,7 +404,10 @@ enum CheckpointKind {
     None,
 }
 
-fn resolve_checkpoints(req: &PlanRequest, rng: &mut impl Rng) -> (Vec<Checkpoint>, CheckpointKind) {
+fn resolve_checkpoints(
+    req: &PlanRequest,
+    rng: &mut impl RngExt,
+) -> (Vec<Checkpoint>, CheckpointKind) {
     if !req.checkpoints.is_empty() {
         return (req.checkpoints.clone(), CheckpointKind::Official);
     }

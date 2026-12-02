@@ -82,7 +82,7 @@ base64 = "0.22"
 webpki-roots = "0.26"
 # OBS 明细要 gzip+base64
 flate2 = "1"
-rand = "0.9"
+rand = "0.10"
 
 [profile.release]
 opt-level = "z"

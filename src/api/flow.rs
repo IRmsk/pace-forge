@@ -2338,7 +2338,7 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
         // 时，补跑记录会原样落到服务器未来轴，同样被「开始 + 时长 ≤ 现在」
         // 驳回。`skew = 服务器 - 本机`，所以是加。
         Some(t) => {
-            use rand::Rng;
+            use rand::RngExt;
             let mut r = rand::rng();
             rerun_start_ms(t, skew) + r.random_range(0..4_000i64)
         }
@@ -2350,7 +2350,7 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
         // 服务器现在之前的 5~9 秒（留余量吸收往返延迟与毫秒抖动），
         // 起跑时刻随之倒推一整个时长。
         None => {
-            use rand::Rng;
+            use rand::RngExt;
             let mut r = rand::rng();
             // 5~9 秒余量：吸收提交往返延迟与服务端毫秒级抖动
             start_for_immediate_run(

@@ -1551,7 +1551,7 @@ fn do_ago(mins: i64, dist_km: f64, dur_min: f64, yes: bool) {
 
 fn do_rand(days: i64, dist_km: f64, dur_min: f64, yes: bool) {
     use pace_forge::api::start_time as st_mod;
-    use rand::Rng;
+    use rand::RngExt;
     let now = pace_forge::crypto::envelope::now_ms();
     let dur_s = (dur_min * 60.0).round() as i64;
     let r: f64 = rand::rng().random();
@@ -1636,7 +1636,7 @@ fn do_ai(sport: i64, score: i64, minutes: bool, days: Option<i64>, yes: bool) {
     let at = match days {
         Some(d) => {
             use pace_forge::api::start_time as st_mod;
-            use rand::Rng;
+            use rand::RngExt;
             let now = pace_forge::crypto::envelope::now_ms();
             let dur_s = if minutes {
                 score * 60

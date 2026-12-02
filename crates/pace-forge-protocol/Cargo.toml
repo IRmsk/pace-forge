@@ -17,7 +17,7 @@ rsa = { version = "0.9", features = ["sha2"] }
 md-5 = "0.11"
 sha2 = "0.11"
 base64 = "0.22"
-rand = "0.9"
+rand = "0.10"
 
 [lints]
 workspace = true

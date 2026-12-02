@@ -203,7 +203,7 @@ pub struct OvalSpec {
 /// 15% 取大操场，尺寸/朝向在实测区间内抖动。
 #[must_use]
 pub fn random_oval(distance_m: f64, seed: u64) -> OvalSpec {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
     let big = rng.random_bool(0.15);
     let (straight, radius) = if big {
@@ -234,7 +234,7 @@ pub fn campus_oval_track(
     sample_step_m: f64,
     seed: u64,
 ) -> Vec<(f64, f64)> {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
     let OvalSpec {
         straight,
         radius,

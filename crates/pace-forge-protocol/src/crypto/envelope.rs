@@ -27,7 +27,7 @@ use crate::error::{Error, ErrorKind};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
 use md5::{Digest, Md5};
-use rand::Rng;
+use rand::RngExt;
 use rsa::RsaPublicKey;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs1v15::Pkcs1v15Encrypt;

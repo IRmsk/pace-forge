@@ -48,7 +48,7 @@ pub(crate) fn handle_starttimes(request: tiny_http::Request) -> Result<(), Error
             st::ago(now, mins, dur_s)
         }
         "rand" => {
-            use rand::Rng;
+            use rand::RngExt;
             let r: f64 = rand::rng().random();
             st::random_in_day(now, days, dur_s, r)
         }

@@ -363,7 +363,7 @@ pub fn lap_track_through_with(
 /// 的原值就是在那个间距下标定的）：θ ∝ spacing/14.9（相关长度按米恒定
 /// ≈100m）、σ ∝ √(spacing/14.9)（慢速漂移的带宽按米恒定 ≈2m）。
 fn add_gps_noise(pts: &mut [(f64, f64)], step_m: f64, seed: u64) {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
     let theta = 0.15 * (step_m / 14.9);
     let sigma = 1.1 * (step_m / 14.9).sqrt();

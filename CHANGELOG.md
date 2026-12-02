@@ -24,7 +24,8 @@
 ### 依赖
 
 - `md-5` 0.10 → 0.11（dependabot #83）。`digest` 0.11 的 `finalize()` 不再实现 `LowerHex`，改成显式的 `hex_lower`，和 sha2 0.11 迁移时同一种改法；签名与 URL 签名字节不变（黄金报文 + 签名测试全过）。
-- **没跟的三个**：`webpki-roots` 1.0 会和 `ureq 2.12` 自己钉的 0.26 并存，变成两份 CA 根，等 ureq 3 一起升；`aes` 0.9 / `cbc` 0.2 是 `cipher` 0.5 的 trait 改名（`BlockEncryptMut` → 新 API），要单独一轮迁移 + 真机提交复验，不混在这次里。
+- `rand` 0.9 → 0.10（dependabot #79）。0.10 把 trait 拆了：`RngCore` 改名 `Rng`（只留 `next_u32`/`fill_bytes`），扩展方法 `random`/`random_range`/`fill` 挪到新 trait `RngExt`。改动是纯机械替换（15 处导入与 `impl Rng` 约束），随机数取值语义不变，全量测试与黄金报文全过。
+- **没跟的两个**：`webpki-roots` 1.0 会和 `ureq 2.12` 自己钉的 0.26 并存，变成两份 CA 根，等 ureq 3 一起升；`aes` 0.9 / `cbc` 0.2 是 `cipher` 0.5 的 trait 改名（`BlockEncryptMut` → 新 API），要单独一轮迁移 + 真机提交复验，不混在这次里。
 
 ### 文档
 

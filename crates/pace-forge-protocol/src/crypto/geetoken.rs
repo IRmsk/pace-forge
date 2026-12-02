@@ -124,7 +124,7 @@ pub const SCENE_RUN: u32 = 7;
 /// 随机 4 字节。
 #[must_use]
 pub fn random4() -> [u8; 4] {
-    use rand::RngCore;
+    use rand::Rng;
     let mut b = [0u8; 4];
     rand::rng().fill_bytes(&mut b);
     b

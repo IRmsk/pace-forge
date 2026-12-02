@@ -189,7 +189,7 @@ pub fn upload(
     mode: AiMode,
     at: Option<i64>,
 ) -> Result<Value, Error> {
-    use rand::Rng;
+    use rand::RngExt;
     let info = fetch_info(client, sport_id);
     let now = crate::crypto::envelope::now_ms();
     let jitter = 0.9 + rand::rng().random::<f64>() * 0.2;
