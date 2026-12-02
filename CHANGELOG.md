@@ -23,6 +23,9 @@
 
 ### 文档
 
+- 新增 `docs/STATUS.md`：结论索引（现行结论 / 证据级 / 最后核对日期），`docs/README.md` 指向它。过程文档只记当时的排查，结论变了它不改口，冲突时以索引和代码为准。
+- `notes/TYPE9-NOTES.md` 顶部标「已解决（#75）」，`下一步` 段标作废——原文还写着「type=9 一直是 false」，和 v0.1.12 的实机结论直接矛盾。
+
 - `config.example.toml` 补 `run.ignore_cheat_flag`，并把 `run.prefer_stadium` 的注释默认值从 `false` 改成 `true`（0.1.12 已经改过默认值，示例还停在旧值）。README 的四道闸门表同步。
 
 ### 移除
