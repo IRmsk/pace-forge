@@ -10,7 +10,7 @@ license = "MIT"
 thiserror = "2"
 serde_json.workspace = true
 # 加密：NetSecKit 4.2.4 请求封包与响应解密
-aes = "0.8"
+aes = "0.9"
 cbc = { version = "0.1", features = ["alloc", "block-padding"] }
 rsa = { version = "0.9", features = ["sha2"] }
 # md-5 为协议强制（厂商报文摘要口径），非安全用途；安全哈希走 sha2。
