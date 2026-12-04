@@ -23,3 +23,12 @@
 本仓库免费分发、不做商业用途，符合 CC BY-NC 4.0 的非商业条款。若原作者认为上述
 模块仍构成演绎作品，请指出具体文件与函数：我们会按 CC BY-NC 4.0 补全署名，或者
 把这些模块按原设计重写一遍——两种处理都接受。
+
+## Leaflet
+
+- 项目：https://leafletjs.com
+- 版本：1.9.4
+- 许可：BSD-2-Clause（许可证全文 `src/web/frontend/vendor/leaflet/LICENSE`）
+
+随二进制分发（`/vendor/leaflet/…` 静态路由），不再从 CDN 拉取——外链被拦时
+控制台会整页静默失效（#86）。
