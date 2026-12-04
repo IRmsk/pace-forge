@@ -158,10 +158,11 @@ pub(super) fn json_err_code(
 
 pub(super) fn respond_static(
     request: tiny_http::Request,
-    body: &str,
+    body: &[u8],
     content_type: &str,
 ) -> Result<(), Error> {
-    let resp = Response::from_string(body)
+    // 按字节回：前端资源里有 png（Leaflet 默认图标），&str 装不下。
+    let resp = Response::from_data(body.to_vec())
         .with_header(header("Content-Type", content_type))
         .with_header(header("Referrer-Policy", "no-referrer"))
         // 不设这个头，浏览器会一直用缓存的旧页面：改了按钮逻辑用户也看不到，

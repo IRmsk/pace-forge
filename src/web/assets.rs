@@ -10,51 +10,93 @@
 //! 控制台前端静态资源表：骨架页、css 与按序引入的 js，经 `respond_static` 下发。
 
 /// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用
-/// `STATIC_ASSETS` 里的本地静态路由（与骨架外链 unpkg 的 Leaflet 同一模式），
-/// 引用与路由的双向一致性由 `skeleton_asset_references_and_routes_agree` 钉住。
+/// `STATIC_ASSETS` 里的本地静态路由，引用与路由的双向一致性由
+/// `skeleton_asset_references_and_routes_agree` 钉住。
+///
+/// 所有资源都随二进制走，**没有外链**：早先 Leaflet 从 unpkg 拉，校园网或
+/// 浏览器策略一旦拦掉，地图脚本不执行、整页交互跟着静默失效（#86 的现场）
+/// ——即使那次真因是 boot.js 的语法错误，外链本身也是同一类风险。
 pub(super) const INDEX_HTML: &str = include_str!("frontend/index.html");
 
 /// 本地静态资源表 `(路由路径, 内容, Content-Type)`，是前端拆分文件的唯一清单。
+///
+/// 内容一律按字节存：png（Leaflet 的默认图标）没法用 `&str`。
 ///
 /// 浏览器按骨架里的引用逐个拉取；js 文件之间的执行顺序由 index.html 骨架里
 /// `<script src>` 的出现顺序决定——顶层 const/let 不提升，generate.js 等
 /// 后面文件的顶层语句直接引用 core.js 的绑定（如 `$('runBtn')`），骨架顺序
 /// 不能乱。本表的行序无关紧要。
-pub(super) const STATIC_ASSETS: &[(&str, &str, &str)] = &[
+pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
     (
         "/console.css",
-        include_str!("frontend/console.css"),
+        include_str!("frontend/console.css").as_bytes(),
         "text/css; charset=utf-8",
     ),
     (
         "/js/core.js",
-        include_str!("frontend/js/core.js"),
+        include_str!("frontend/js/core.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     (
         "/js/generate.js",
-        include_str!("frontend/js/generate.js"),
+        include_str!("frontend/js/generate.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     (
         "/js/map.js",
-        include_str!("frontend/js/map.js"),
+        include_str!("frontend/js/map.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     (
         "/js/draw.js",
-        include_str!("frontend/js/draw.js"),
+        include_str!("frontend/js/draw.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     (
         "/js/records.js",
-        include_str!("frontend/js/records.js"),
+        include_str!("frontend/js/records.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     (
         "/js/boot.js",
-        include_str!("frontend/js/boot.js"),
+        include_str!("frontend/js/boot.js").as_bytes(),
         "application/javascript; charset=utf-8",
+    ),
+    // Leaflet 1.9.4，BSD-2-Clause，许可证见 vendor/leaflet/LICENSE。
+    (
+        "/vendor/leaflet/leaflet.js",
+        include_bytes!("frontend/vendor/leaflet/leaflet.js"),
+        "application/javascript; charset=utf-8",
+    ),
+    (
+        "/vendor/leaflet/leaflet.css",
+        include_bytes!("frontend/vendor/leaflet/leaflet.css"),
+        "text/css; charset=utf-8",
+    ),
+    (
+        "/vendor/leaflet/images/marker-icon.png",
+        include_bytes!("frontend/vendor/leaflet/images/marker-icon.png"),
+        "image/png",
+    ),
+    (
+        "/vendor/leaflet/images/marker-icon-2x.png",
+        include_bytes!("frontend/vendor/leaflet/images/marker-icon-2x.png"),
+        "image/png",
+    ),
+    (
+        "/vendor/leaflet/images/marker-shadow.png",
+        include_bytes!("frontend/vendor/leaflet/images/marker-shadow.png"),
+        "image/png",
+    ),
+    (
+        "/vendor/leaflet/images/layers.png",
+        include_bytes!("frontend/vendor/leaflet/images/layers.png"),
+        "image/png",
+    ),
+    (
+        "/vendor/leaflet/images/layers-2x.png",
+        include_bytes!("frontend/vendor/leaflet/images/layers-2x.png"),
+        "image/png",
     ),
 ];
 
@@ -68,8 +110,10 @@ mod tests {
     fn console_js() -> String {
         STATIC_ASSETS
             .iter()
-            .filter(|(p, _, _)| p.ends_with(".js"))
-            .map(|(_, s, _)| *s)
+            // 只拼控制台自己的脚本：vendor 里的 Leaflet 不属于被测代码，
+            // 混进来会让「某段逻辑存在」这类包含断言在库代码里误命中。
+            .filter(|(p, _, _)| p.starts_with("/js/") && p.ends_with(".js"))
+            .map(|(_, s, _)| String::from_utf8_lossy(s).into_owned())
             .collect::<Vec<_>>()
             .concat()
     }
@@ -97,18 +141,66 @@ mod tests {
                 "骨架引用 {p} 没有对应静态路由，浏览器会拿到 404"
             );
         }
+        // vendor 里的图片由 leaflet.css 的 `url(images/…)` 拉取，骨架里不出现；
+        // 其余路由必须被骨架引用，否则是永远不会被拉取的死路由。
+        let from_css = css_referenced_vendor_paths();
+        for p in &from_css {
+            assert!(
+                STATIC_ASSETS.iter().any(|(route, ..)| route == p),
+                "leaflet.css 引用了 {p}，但静态路由表里没有它（图标会 404）"
+            );
+        }
+        // 图标有两个来源：`leaflet.css` 里的 `url(images/…)`（marker-icon.png），
+        // 以及 Leaflet JS 运行时自己拼的 `imagePath + shadowUrl/iconRetinaUrl`
+        // （shadow、marker-icon-2x）——后者在 JS 里只有文件名，静态扫不到。
+        let runtime_icon = |route: &str| route.starts_with("/vendor/leaflet/images/");
+        let referenced_routes = referenced
+            .iter()
+            .map(String::as_str)
+            .chain(from_css.iter().map(String::as_str))
+            .chain(
+                STATIC_ASSETS
+                    .iter()
+                    .map(|(route, ..)| *route)
+                    .filter(|route| runtime_icon(route)),
+            );
+        let referenced_routes: Vec<&str> = referenced_routes.collect();
         for (route, ..) in STATIC_ASSETS {
             assert!(
-                referenced.iter().any(|p| p == route),
+                referenced_routes.contains(route),
                 "静态路由 {route} 骨架里没有引用，是永远不会被拉取的死路由"
             );
         }
-        // 数量也要相等：同一资源重复引用会掩盖另一条路由的缺失
-        assert_eq!(
-            referenced.len(),
-            STATIC_ASSETS.len(),
-            "骨架引用数与路由表条目数不一致"
-        );
+    }
+
+    /// 骨架里不能再出现外链。
+    ///
+    /// 早先 Leaflet 走 unpkg：脚本被拦或不稳时，地图不初始化、后续交互跟着
+    /// 静默失效（#86 的现场，虽然那次真因是 boot.js 的语法错误）。前端资源
+    /// 全部随二进制走，这条钉住「没人再把外链加回来」。
+    #[test]
+    fn skeleton_has_no_external_references() {
+        for needle in ["src=\"http", "href=\"http", "url(http"] {
+            assert!(!INDEX_HTML.contains(needle), "骨架里还有外链: {needle}");
+        }
+    }
+
+    /// `leaflet.css` 里 `url(images/…)` 的相对路径，换算成静态路由。
+    fn css_referenced_vendor_paths() -> Vec<String> {
+        let css = STATIC_ASSETS
+            .iter()
+            .find(|(p, ..)| *p == "/vendor/leaflet/leaflet.css")
+            .map(|(_, body, _)| String::from_utf8_lossy(body).into_owned())
+            .expect("leaflet.css 必须在静态资源表里");
+        let mut out = Vec::new();
+        let mut rest = css.as_str();
+        while let Some(i) = rest.find("url(images/") {
+            let start = i + "url(".len();
+            let end = rest[start..].find(')').expect("url() 缺右括号");
+            out.push(format!("/vendor/leaflet/{}", &rest[start..start + end]));
+            rest = &rest[start + end..];
+        }
+        out
     }
 
     /// 与前端 esc() 同一套实体表的镜像，用来跑注射样例回归：

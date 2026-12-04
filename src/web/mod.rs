@@ -168,7 +168,9 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
     }
 
     match (method.clone(), path.as_str()) {
-        (Method::Get, "/") => respond_static(request, INDEX_HTML, "text/html; charset=utf-8"),
+        (Method::Get, "/") => {
+            respond_static(request, INDEX_HTML.as_bytes(), "text/html; charset=utf-8")
+        }
         (Method::Post, "/api/login") => {
             // body 坏掉是客户端问题，必须回 400 + 具体原因；早先经 `?` 上抛
             // 到 serve 只写 stderr，tiny_http 兜底回空体 500，调用方无法区分
