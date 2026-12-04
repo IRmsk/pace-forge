@@ -220,8 +220,10 @@ pub fn plan(req: &PlanRequest, rng: &mut impl RngExt) -> Result<PlanResult, Erro
     // 缩放即可。只有明显超出（超过容差上限）才是真的装不下。
     if ring_len > slack {
         return Err(ErrorKind::fence(format!(
-            "目标里程 {:.0}m 装不下这 {n} 个打卡点（最短闭环 {ring_len:.0}m）",
+            "目标里程 {:.0}m 装不下这 {n} 个打卡点（最短闭环 {ring_len:.0}m，锚点 {:.4},{:.4}）",
             req.total_distance_m,
+            req.center_lat,
+            req.center_lng,
             n = cps.len()
         )));
     }
@@ -907,5 +909,37 @@ mod tests {
             let d = super::super::geo::distance(*cp, q);
             assert!(d < 0.01, "控制点 {i} 偏离样条 {d:.4}m，插值没穿过它");
         }
+    }
+
+    /// 锚点离打卡点上千公里时，错误信息必须把锚点带出来。
+    ///
+    /// 实盘（#85）：批量跑的请求体没带坐标，用了默认兜底 (30.5, 104.0)，
+    /// 湖南的五个点绕出一个 2109751m 的闭环，报错只说「目标 3000m 装不下」，
+    /// 用户完全看不出问题在锚点。锚点是这条报错里唯一能自证的信息。
+    #[test]
+    fn too_long_ring_names_the_anchor() {
+        let mut req = base_req();
+        req.checkpoints = [
+            (27.952_904, 112.984_696),
+            (27.953_010, 112.984_700),
+            (27.953_120, 112.984_710),
+            (27.953_230, 112.984_720),
+            (27.953_340, 112.984_730),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (lat, lng))| Checkpoint {
+            lat,
+            lng,
+            glat: lat,
+            glon: lng,
+            name: format!("P{i}"),
+        })
+        .collect();
+        req.total_distance_m = 3000.0;
+        let mut rng = rand::rngs::StdRng::seed_from_u64(11);
+        let err = plan(&req, &mut rng).unwrap_err().to_string();
+        assert!(err.contains("装不下"), "{err}");
+        assert!(err.contains("锚点 30.5000,104.0000"), "报错没带锚点: {err}");
     }
 }

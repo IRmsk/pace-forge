@@ -388,7 +388,41 @@ pub(crate) fn handle_batch(
             continue;
         }
 
+        // 中心点必须逐个账号自己解，不能用 `RunParams::default()` 的兜底值。
+        //
+        // 那条兜底是 (30.5, 104.0)（成都）。批量的请求体里根本没有坐标时，
+        // 五个湖南的打卡点会围着成都绕一圈，规划器报「最短闭环 2109751m」
+        // （issue #85）——用户看到的是「目标 3000m 装不下」，完全联想不到
+        // 锚点在 900 公里外。这里和单跑 `handle_run` 同一套规则：请求里给了
+        // 坐标就用它，没给就按该校围栏反推；反推不出来就明确报错，别硬算。
+        let (clat, clng) = match plan.center() {
+            Some((la, ln)) => {
+                match crate::web::routes::run::input_to_bd09(la, ln, plan.coord_sys()) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        results.push(json!({"id": id, "ok": false, "error": e.to_string()}));
+                        continue;
+                    }
+                }
+            }
+            None => match crate::api::fence::fetch_center(&client) {
+                Ok(c) => c,
+                Err(e) => {
+                    results.push(json!({
+                        "id": id, "ok": false,
+                        "error": format!(
+                            "拿不到该校的围栏中心点：{e}\n批量跑必须知道往哪儿规划——\
+                    在「中心点」里点地图选点（或填经纬度）后重试；学校没配围栏时只能在表单里给坐标"
+                        )
+                    }));
+                    continue;
+                }
+            },
+        };
+
         let p = crate::api::flow::RunParams {
+            center_lat: clat,
+            center_lng: clng,
             distance_m: distance_km * 1000.0,
             duration_sec: crate::number::round_to_i64(duration_min * 60.0).unwrap_or(0),
             sport_type,

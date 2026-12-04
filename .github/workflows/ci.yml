@@ -21,6 +21,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # 前端脚本没有编译期检查，`node --check` 是唯一能在合并前抓住语法错误的门。
+      # 代价是一次真实的翻车：boot.js 里一个多余的 `{` 让整个文件解析失败，
+      # 控制台所有按钮静默失灵（#86），而 CI 当时只看 Rust。
+      - name: 前端脚本语法（node --check）
+        run: |
+          set -e
+          for f in src/web/frontend/js/*.js; do
+            node --check "$f"
+          done
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # --workspace, not --lib: the byte-level golden payload, the CLI exit

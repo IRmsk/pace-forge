@@ -520,6 +520,9 @@ $('accBatch').onclick = async () => {
         // 跑法选什么就发什么：1 记分跑 / 4 户外跑（自由跑，实测同一类）。
         sportType: mode, gapMs: 8000,
         ...altBody(),
+        // 批量跑同样要带中心点：不带的话后端只能用默认兜底坐标（成都），
+        // 外地的打卡点会围出一个上千公里的闭环（#85）。
+        ...locBody(),
         startAtMs: (st ? st.startMs : undefined)
       })
     });
