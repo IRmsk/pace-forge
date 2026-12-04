@@ -25,7 +25,7 @@
 
 use crate::error::{Error, ErrorKind};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
-use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+use cbc::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use md5::{Digest, Md5};
 use rand::RngExt;
 use rsa::RsaPublicKey;
@@ -173,7 +173,7 @@ pub fn seal_full(
     // 5. AES-128-CBC，IV 全零
     let ciphertext = Aes128CbcEnc::new_from_slices(&req_key, &[0u8; 16])
         .map_err(|e| ErrorKind::client(format!("AES 初始化失败: {e}")))?
-        .encrypt_padded_vec_mut::<Pkcs7>(inner_bytes);
+        .encrypt_padded_vec::<Pkcs7>(inner_bytes);
     let d = B64.encode(&ciphertext);
 
     // 6. RSA PKCS#1 v1.5 加密 AES key
@@ -220,7 +220,7 @@ pub fn now_ms() -> i64 {
 pub fn aes128_cbc_encrypt_iv(key: &[u8], iv: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
     Aes128CbcEnc::new_from_slices(key, iv)
         .map_err(|e| ErrorKind::client(format!("AES 初始化失败: {e}")))
-        .map(|c| c.encrypt_padded_vec_mut::<Pkcs7>(plaintext))
+        .map(|c| c.encrypt_padded_vec::<Pkcs7>(plaintext))
 }
 
 #[cfg(test)]

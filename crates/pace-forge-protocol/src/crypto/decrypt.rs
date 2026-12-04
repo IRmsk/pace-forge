@@ -17,7 +17,7 @@
 
 use crate::error::{Error, ErrorKind};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
-use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+use cbc::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
 use md5::{Digest, Md5};
 use rsa::RsaPublicKey;
 use rsa::pkcs8::DecodePublicKey;
@@ -71,7 +71,7 @@ pub fn open(
         .map_err(|e| ErrorKind::protocol(format!("r 不是合法 base64: {e}")))?;
     let plain_padded = Aes128CbcDec::new_from_slices(&session.response_key, &[0u8; 16])
         .map_err(|e| ErrorKind::protocol(format!("AES 初始化失败: {e}")))?
-        .decrypt_padded_vec_mut::<Pkcs7>(&cipher)
+        .decrypt_padded_vec::<Pkcs7>(&cipher)
         .map_err(|_| ErrorKind::protocol("PKCS#7 去填充失败（响应 key 不匹配？）".into()))?;
 
     // 3. 验签

@@ -67,8 +67,8 @@ serde_json.workspace = true
 tiny_http = "0.12"
 ureq = { version = "2", default-features = false, features = ["json", "tls", "gzip", "native-certs"] }
 # 加密
-aes = "0.8"
-cbc = { version = "0.1", features = ["alloc", "block-padding"] }
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 rsa = { version = "0.9", features = ["sha2"] }
 # md-5 / sha1 为协议强制（厂商报文签名/摘要口径），非安全用途；
 # 安全哈希走 sha2。审计时勿将这两个依赖误判为安全弱点。
@@ -79,7 +79,7 @@ sha2 = "0.11"
 image = { version = "0.25", default-features = false, features = ["png"] }
 base64 = "0.22"
 # PACE_EXTRA_CA 追加信任根时，仍要带上公共 CA 根（ureq 默认就是这套）
-webpki-roots = "0.26"
+webpki-roots = "1.0"
 # OBS 明细要 gzip+base64
 flate2 = "1"
 rand = "0.10"

@@ -303,7 +303,7 @@ const PW_V2_PREFIX: &str = "v2:";
 /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
 /// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn seal_password(plain: &str) -> Result<String, Error> {
-    use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+    use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
     type Enc = cbc::Encryptor<aes::Aes128>;
 
     use rand::RngExt;
@@ -313,7 +313,7 @@ pub fn seal_password(plain: &str) -> Result<String, Error> {
     rng.fill(&mut salt);
     rng.fill(&mut iv);
     let key = derive_key_v2(&salt);
-    let ct = Enc::new(&key.into(), &iv.into()).encrypt_padded_vec_mut::<Pkcs7>(plain.as_bytes());
+    let ct = Enc::new(&key.into(), &iv.into()).encrypt_padded_vec::<Pkcs7>(plain.as_bytes());
 
     let mut blob = Vec::with_capacity(32 + ct.len());
     blob.extend_from_slice(&salt);
@@ -336,7 +336,7 @@ pub fn seal_password(plain: &str) -> Result<String, Error> {
 /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
 /// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn open_password(enc: &str) -> Result<String, Error> {
-    use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
+    use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
     type Dec = cbc::Decryptor<aes::Aes128>;
 
     use base64::Engine;
@@ -360,7 +360,7 @@ pub fn open_password(enc: &str) -> Result<String, Error> {
         let ct = &raw[32..];
         let key = derive_key_v2(salt);
         let dec = Dec::new(&key.into(), &iv.into());
-        return match dec.decrypt_padded_vec_mut::<Pkcs7>(ct) {
+        return match dec.decrypt_padded_vec::<Pkcs7>(ct) {
             Ok(pt) => {
                 String::from_utf8(pt).map_err(|e| ErrorKind::client(format!("密码不是 UTF-8: {e}")))
             }
@@ -375,7 +375,7 @@ pub fn open_password(enc: &str) -> Result<String, Error> {
     let mut last = String::new();
     for key in [machine_key(), legacy_machine_key()] {
         let dec = Dec::new(&key.into(), &iv.into());
-        match dec.decrypt_padded_vec_mut::<Pkcs7>(&raw) {
+        match dec.decrypt_padded_vec::<Pkcs7>(&raw) {
             Ok(pt) => match String::from_utf8(pt) {
                 Ok(s) => return Ok(s),
                 Err(e) => last = format!("密码不是 UTF-8: {e}"),
@@ -663,13 +663,13 @@ mod tests {
     /// 用旧派生方式加密的库必须还能读：老用户盘上就是这种密文。
     #[test]
     fn still_opens_ciphertext_sealed_with_legacy_key() {
-        use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+        use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
         type Enc = cbc::Encryptor<aes::Aes128>;
         use base64::Engine;
 
         let key = legacy_machine_key();
         let enc = Enc::new(&key.into(), &[0u8; 16].into());
-        let ct = enc.encrypt_padded_vec_mut::<Pkcs7>(b"pw");
+        let ct = enc.encrypt_padded_vec::<Pkcs7>(b"pw");
         let b64 = base64::engine::general_purpose::STANDARD.encode(ct);
 
         assert_eq!(open_password(&b64).unwrap(), "pw");

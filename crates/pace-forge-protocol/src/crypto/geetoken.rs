@@ -60,7 +60,7 @@
 
 use aes::Aes256;
 use base64::Engine;
-use cbc::cipher::{BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+use cbc::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use sha2::{Digest, Sha256};
 
 /// AES-256 固定密钥。
@@ -96,7 +96,7 @@ fn make_iv(random4: [u8; 4], plain: &[u8]) -> [u8; 16] {
 #[must_use]
 pub fn encrypt_token(plain: &[u8], random4: [u8; 4]) -> String {
     let iv = make_iv(random4, plain);
-    let cipher = Enc::new(GT_KEY.into(), &iv.into()).encrypt_padded_vec_mut::<Pkcs7>(plain);
+    let cipher = Enc::new(GT_KEY.into(), &iv.into()).encrypt_padded_vec::<Pkcs7>(plain);
 
     let mut out = Vec::with_capacity(25 + cipher.len());
     out.extend_from_slice(MAGIC);
