@@ -54,7 +54,7 @@ pace-forge run-free 2 12        # 命令行：跑 2 公里 / 12 分钟，按户�
   移除不影响签名；OBS 明细的 `fixed_point_json` 仍发 envelope（内层空数组）
 - 轨迹绕锚点自由生成，不做围栏内缩、不吸附打卡点
 
-依据是 neko（NekoSportsWorldTool）的实测：`sportType=4` 是自由跑、`6` 是户外跑，
+依据是 neko（NekoSportsWorldTool，署名与许可见 [THIRD-PARTY.md](THIRD-PARTY.md)）的实测：`sportType=4` 是自由跑、`6` 是户外跑，
 策略走 `runMode=2`（无时段限制、`geoFence=null`）；`2`/`5` 服务端拒「uid 不存在」，
 `3` 有特殊的 `roomId` 签名规则。
 
