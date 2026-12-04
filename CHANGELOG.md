@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### 文档
+
+- **[仅文档]** 许可边界写清楚（#87）：`THIRD-PARTY.md` 从「结构参照」改为按文件列出真实重合——`gt4.rs` / `gt4image.rs` 复制并改写（首提交 242 行连续相同，现存 61 行），`cheat.rs` / `guard.rs` 复用片段，`biomech.rs` / `kinematics.rs` / `ai.rs` 仅参考思路。这四个文件按 CC BY-NC 4.0 分发，其余仍为 MIT；CC BY-NC 4.0 全文放进 `THIRD-PARTY-LICENSES/`，README 的「许可」一节同步划出边界。
+
 ### 修复
 
 - **[仅修复]** 控制台所有按钮失灵（#86）：`boot.js` 里一个多余的 `{` 让整个文件解析失败，`boot()` 从没执行过——按钮没绑事件、记录列表不加载、地图空白。前端脚本没有编译期检查，CI 补 `node --check`。

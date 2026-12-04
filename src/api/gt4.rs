@@ -20,6 +20,7 @@
 )]
 
 //! GT4 滑块验证（极验 v4，全程本地）。
+//! 本文件包含衍生自 `NekoSportsWorldTool`（CC BY-NC 4.0）的代码，见 `THIRD-PARTY.md`。
 //!
 //! 流程：
 //! ```text

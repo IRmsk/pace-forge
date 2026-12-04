@@ -841,7 +841,14 @@ cargo test
 
 ## 许可
 
-MIT
+本仓库整体以 MIT 发布，**例外**是下面四个文件——它们衍生自 NekoSportsWorldTool（CC BY-NC 4.0），按该许可分发，禁止商业使用：
+
+- `src/api/gt4.rs`
+- `src/api/gt4image.rs`
+- `src/api/cheat.rs`
+- `src/api/guard.rs`
+
+含这些文件的二进制包同样受非商业约束。参考范围与许可全文见 [THIRD-PARTY.md](THIRD-PARTY.md) 与 `THIRD-PARTY-LICENSES/`。若要纯 MIT 分发，需要先把这四个文件重写。
 
 ## 免责声明
 

@@ -1,4 +1,5 @@
 //! 违规/作弊名单自查。
+//! 本文件包含衍生自 `NekoSportsWorldTool`（CC BY-NC 4.0）的代码，见 `THIRD-PARTY.md`。
 //!
 //! 服务端有一条 `POST /api/v78/cheat/cheatlist`，返回里带 `self`（自己）和
 //! `list`（本页通报）。这是**唯一**能让用户自己确认「有没有被标记」的入口
