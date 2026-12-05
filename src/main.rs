@@ -587,6 +587,12 @@ fn do_relogin() {
     use pace_forge::api::{accounts, client, login as login_api, session};
 
     let mut book = accounts::load();
+    // 读时迁移：旧 v1 密文（零 IV、确定性）升级成 v2 随机 salt+IV，落盘一次。
+    if accounts::upgrade_legacy_passwords(&mut book) > 0
+        && let Err(e) = accounts::save(&book)
+    {
+        eprintln!("旧密码升级落盘失败（不影响本次登录）: {e}");
+    }
     let acc = if let Some(a) = book.accounts.first().cloned() {
         a
     } else {

@@ -208,6 +208,10 @@ impl State {
 
 pub(super) fn restore_account_book(dir: &Path) -> accounts::Book {
     let mut book = accounts::load_in_dir(dir);
+    // 读时迁移：旧 v1 密文升级成 v2（随机 salt+IV），有升级才落盘一次。
+    if accounts::upgrade_legacy_passwords(&mut book) > 0 {
+        let _ = accounts::save_in_dir(dir, &book);
+    }
     let cached = session::load_session_below(dir);
     if !cached.is_valid() {
         return book;

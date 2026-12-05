@@ -136,6 +136,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      # provenance attestation 需要 OIDC 与 attestations 写权限。
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -152,6 +155,12 @@ jobs:
           pattern: pace-forge-*-${{ github.sha }}
           merge-multiple: true
           path: dist
+      # 供应链出处证明：把「资产由本仓库本 workflow 本 sha 构建」签进 attestation，
+      # 用户可用 gh attestation verify 校验下载包未被中途替换。
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
       - name: Verify all packages and publish release
         run: |
           $archives = @(Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(zip|tar\.gz)$' } | Sort-Object Name)

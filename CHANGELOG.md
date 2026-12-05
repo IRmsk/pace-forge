@@ -16,9 +16,16 @@
 
 - **[行为变化]** 控制台前端改走 bun + vite 构建（#86，应 @AptS-1547 建议）：六个经典 script 按原骨架顺序拼成单个 `/js/bundle.js`（构建期 esbuild 解析兼作语法门），console.css 由 vite 压缩，Leaflet 原样拷贝；产物 `web/dist` 随仓库提交并由 `include_bytes!` 嵌入二进制，本地没装 bun 也能编。CI 新增 frontend 门（重新构建并 diff dist），release 在打包前新鲜构建前端。页面路由与交互不变，610 个测试全过。
 - **[仅重构]** 全仓许可审计后消除残余表达重合（#87，应 @AptS-1547 要求）：`biomech.rs` / `kinematics.rs` / `ai.rs` / `sign.rs` / `submit.rs` 里与上游同构的少量片段按原语义重写（注释、钳位分支、函数签名、局部名、拼接循环），数值与报文字节不变，610 个测试含 golden 全过。审计后除 4 个已署名的 CC BY-NC 文件外，仅剩 27 行协议字段名枚举（协议事实，源码就地注明）。`THIRD-PARTY.md` 增「全仓许可审计记录」。
+- **[仅修复]** CI/release 工作流加固（全仓审查 P3 项）：CI 补 `permissions: read`、concurrency 取消旧 run、各 job timeout、bun 缓存，删重复的 single_source 子集跑，发布链脚本加编译门并接上扫描器自测；release 的 Windows 矩阵改跑 `--workspace`（补主平台集成测试缺口），PR 只构建 linux、main/tag 保留全矩阵（github 上下文动态选矩阵）；publish 增加 build provenance attestation。
+- **[仅测试]** GT4 求解全链路 golden（`tests/gt4_golden.rs` + `tests/golden/gt4/`）：合成但走完整 PNG 解码→灰度→高斯→Canny→ZNCC 管线的 bg/slice 夹具，期望横坐标由构造给定而非求解器自证，钉住核心链路数值口径。
+
+### 安全
+
+- **[行为变化]** 账号库旧版 v1 密文（全零 IV + 机器密钥、确定性）读时迁移：登录 / 启动控制台时自动重加密为 v2（随机 salt+IV）并落盘一次；解密失败的条目原样保留、不阻断登录。消除「同密码同密文」与零 IV 首块确定性。
 
 ### 文档
 
+- **[仅文档]** README 绑定示例与安全默认对齐：默认 `127.0.0.1:9999`，`0.0.0.0` 须配 `PACE_FORGE_TOKEN`；补账号库 at-rest 加密威胁模型（密钥为机器绑定、非对抗本机攻击者的保密手段，真边界是权限 600 + 仅本机控制台）。
 - **[仅文档]** 许可边界写清楚（#87）：`THIRD-PARTY.md` 从「结构参照」改为按文件列出真实重合——`gt4.rs` / `gt4image.rs` 复制并改写（首提交 242 行连续相同，现存 61 行），`cheat.rs` / `guard.rs` 复用片段，`biomech.rs` / `kinematics.rs` / `ai.rs` 仅参考思路。这四个文件按 CC BY-NC 4.0 分发，其余仍为 MIT；CC BY-NC 4.0 全文放进 `THIRD-PARTY-LICENSES/`，README 的「许可」一节同步划出边界。
 
 ### 修复

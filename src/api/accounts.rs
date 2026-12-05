@@ -386,6 +386,26 @@ pub fn open_password(enc: &str) -> Result<String, Error> {
     Err(ErrorKind::client(last))
 }
 
+/// 读时迁移：把仍停在 v1（全零 IV + 机器密钥、确定性密文）的条目重加密成 v2。
+///
+/// 返回升级条数。解密失败的条目原样保留（换机等场景），不阻断登录；
+/// 调用方在返回 >0 时落盘一次。v2 条目不动，因此迁移完成后不再产生写入。
+pub fn upgrade_legacy_passwords(book: &mut Book) -> usize {
+    let mut upgraded = 0;
+    for a in &mut book.accounts {
+        if a.password_enc.is_empty() || a.password_enc.starts_with(PW_V2_PREFIX) {
+            continue;
+        }
+        if let Ok(plain) = open_password(&a.password_enc)
+            && let Ok(enc) = seal_password(&plain)
+        {
+            a.password_enc = enc;
+            upgraded += 1;
+        }
+    }
+    upgraded
+}
+
 /// 读账号库。文件不存在返回空库（不是错误）。
 ///
 /// 读路径**不建目录**：目录不存在就是「没存过账号」，直接返回空库。
@@ -673,6 +693,50 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(ct);
 
         assert_eq!(open_password(&b64).unwrap(), "pw");
+    }
+
+    /// 读时迁移：v1 条目升级成 v2 且仍可解；v2 与空密码不动；二次调用零写入。
+    #[test]
+    fn upgrade_legacy_passwords_reseals_v1_only() {
+        use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
+        type Enc = cbc::Encryptor<aes::Aes128>;
+        use base64::Engine;
+
+        let enc = Enc::new(&machine_key().into(), &[0u8; 16].into());
+        let v1 = base64::engine::general_purpose::STANDARD
+            .encode(enc.encrypt_padded_vec::<Pkcs7>(b"old-pw"));
+        let v2 = seal_password("kept-pw").unwrap();
+
+        let mut book = Book::default();
+        book.accounts.push(Account {
+            id: "a".into(),
+            username: "u1".into(),
+            password_enc: v1,
+            ..Default::default()
+        });
+        book.accounts.push(Account {
+            id: "b".into(),
+            username: "u2".into(),
+            password_enc: v2.clone(),
+            ..Default::default()
+        });
+        book.accounts.push(Account {
+            id: "c".into(),
+            username: "u3".into(),
+            password_enc: String::new(),
+            ..Default::default()
+        });
+
+        assert_eq!(upgrade_legacy_passwords(&mut book), 1);
+        assert!(book.accounts[0].password_enc.starts_with(PW_V2_PREFIX));
+        assert_eq!(
+            open_password(&book.accounts[0].password_enc).unwrap(),
+            "old-pw"
+        );
+        assert_eq!(book.accounts[1].password_enc, v2);
+        assert_eq!(book.accounts[2].password_enc, "");
+        // 迁移完成后不再产生写入。
+        assert_eq!(upgrade_legacy_passwords(&mut book), 0);
     }
 
     /// Windows 上没有 /etc/hostname、也没有 USER，两个取源都会失败。
