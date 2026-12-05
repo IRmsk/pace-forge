@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **[仅修复]** TLS 信任根改回「内置根 ∪ 系统存储 ∪ `PACE_EXTRA_CA`」并集（#76）：v0.1.12 起 ureq 打开 `native-certs`，根库只剩系统证书存储，rustls 不像 Windows CryptoAPI 会自动按 AIA 补链，国内 CA（如 TrustAsia）的链当场 `UnknownIssuer`，登录、提交、自检全线 HTTPS 失败，v0.1.11 正常。现在无论是否配置额外 CA 都自建根库、三份并集，任何一份读取或解析失败只打一行 `[egress]` 日志，不会退化成空根库。新增两个单测（内置根必在、坏证书不拖垮整库）。
+
 ## [0.1.14] - 2026-12-05
 
 ### 变更

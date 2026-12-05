@@ -139,20 +139,16 @@ pub fn parse_proxy(spec: &str) -> Result<String, Error> {
     }
 }
 
-/// 给 agent 追加信任根：配置 `network.extra_ca`（env `PACE_EXTRA_CA`）指向
-/// 一个 PEM 文件时，把里面的证书加到公共 CA 根之上（沙箱/企业出口网关自签
-/// CA 的场景）。没设时与原来逐字节等价，不动 TLS。
-pub fn with_extra_ca(builder: ureq::AgentBuilder) -> ureq::AgentBuilder {
-    let cfg = crate::config::global();
-    let path = cfg.network.extra_ca.trim();
-    if path.is_empty() {
-        return builder;
-    }
+/// 从 `network.extra_ca`（env `PACE_EXTRA_CA`）指向的 PEM 文件里读出证书 DER。
+///
+/// 读不到或一张都解析不出来时返回空——调用方按「没有额外根」处理，不因此
+/// 放弃其余信任根。
+fn read_extra_ca(path: &str) -> Vec<Vec<u8>> {
     let pem = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
-            report_once(&format!("PACE_EXTRA_CA 读不到（{e}），本次按默认 CA 走"));
-            return builder;
+            report_once(&format!("PACE_EXTRA_CA 读不到（{e}），本次不含额外根"));
+            return Vec::new();
         }
     };
     // 手工拆 PEM：-----BEGIN/END CERTIFICATE----- 之间 base64 → DER
@@ -168,16 +164,70 @@ pub fn with_extra_ca(builder: ureq::AgentBuilder) -> ureq::AgentBuilder {
         }
     }
     if ders.is_empty() {
-        report_once("PACE_EXTRA_CA 里没有可解析的证书，本次按默认 CA 走");
-        return builder;
+        report_once("PACE_EXTRA_CA 里没有可解析的证书，本次不含额外根");
     }
+    ders
+}
+
+/// TLS 信任根：内置 Mozilla 根 ∪ 系统证书存储 ∪ `PACE_EXTRA_CA`。
+///
+/// 单取系统存储不够：rustls 不会像 Windows `CryptoAPI` 那样按 AIA 自动补链，
+/// 国内 CA 的根常常不在系统存储里——v0.1.12 打开 ureq 的 `native-certs`
+/// 之后根库从内置换成系统存储，TrustAsia 那条链当场 `UnknownIssuer`，全线
+/// HTTPS 挂掉（#76）。单取内置根又会丢掉企业出口网关 / 自签 CA 的场景。
+///
+/// 任何一份加载失败都只打一行日志，绝不让根库退化成空——空根库的表现是
+/// 「所有 HTTPS 都 UnknownIssuer」，最难排查。
+fn merged_roots(extra: &[Vec<u8>]) -> ureq::rustls::RootCertStore {
     let mut roots = ureq::rustls::RootCertStore::empty();
-    let certs: Vec<ureq::rustls::pki_types::CertificateDer<'static>> = ders
-        .into_iter()
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+    let native = rustls_native_certs::load_native_certs().unwrap_or_else(|e| {
+        report_once(&format!("系统证书存储读取失败（{e}），本次只用内置根"));
+        Vec::new()
+    });
+    let native_total = native.len();
+    let (parsed, broken) = roots.add_parsable_certificates(native);
+    if parsed == 0 && native_total > 0 {
+        report_once(&format!(
+            "系统证书存储 {native_total} 张证书全部解析失败，本次只用内置根"
+        ));
+    } else if broken > 0 {
+        report_once(&format!(
+            "系统证书存储 {native_total} 张里有 {broken} 张解析失败，已跳过"
+        ));
+    }
+
+    let extra: Vec<ureq::rustls::pki_types::CertificateDer<'static>> = extra
+        .iter()
+        .cloned()
         .map(ureq::rustls::pki_types::CertificateDer::from)
         .collect();
-    roots.add_parsable_certificates(certs);
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let extra_total = extra.len();
+    let (parsed, _) = roots.add_parsable_certificates(extra);
+    if parsed < extra_total {
+        report_once(&format!(
+            "PACE_EXTRA_CA 有 {} 张证书解析失败，已跳过",
+            extra_total - parsed
+        ));
+    }
+    roots
+}
+
+/// 给 agent 装上统一信任根（见 [`merged_roots`]）。
+///
+/// 以前只在设了 `PACE_EXTRA_CA` 时才自建根库，等价于「默认走 ureq 的
+/// `native-certs` 系统存储」；现在无论是否配置额外 CA 都自建，根库恒定是
+/// 三份并集，行为不再随 feature 或配置漂移。
+#[must_use]
+pub fn with_extra_ca(builder: ureq::AgentBuilder) -> ureq::AgentBuilder {
+    let path = crate::config::global().network.extra_ca.trim().to_string();
+    let extra = if path.is_empty() {
+        Vec::new()
+    } else {
+        read_extra_ca(&path)
+    };
+    let roots = merged_roots(&extra);
     let versions = ureq::rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
         ureq::rustls::crypto::ring::default_provider(),
     ))
@@ -319,6 +369,29 @@ pub fn cached_json() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 内置根一定要在里面：v0.1.12 把它们换掉之后国内 CA 全线 UnknownIssuer（#76）。
+    ///
+    /// 断言只写「不少于内置根数」——系统存储读成什么样各机器不同，钉死数字
+    /// 会在别人的机器上假红；但少了内置根这一份就是真的回归。
+    #[test]
+    fn merged_roots_always_include_bundled_cas() {
+        let roots = merged_roots(&[]);
+        assert!(
+            roots.len() >= webpki_roots::TLS_SERVER_ROOTS.len(),
+            "内置根被丢了：{} < {}",
+            roots.len(),
+            webpki_roots::TLS_SERVER_ROOTS.len()
+        );
+    }
+
+    /// 额外 CA 会被并进去；坏证书只跳过、不拖垮整库。
+    #[test]
+    fn merged_roots_tolerates_unparsable_extra_ca() {
+        let baseline = merged_roots(&[]).len();
+        let roots = merged_roots(&[vec![0u8, 1, 2, 3]]);
+        assert_eq!(roots.len(), baseline, "坏证书不该改变根库规模");
+    }
 
     /// 只认 http:// 且必须带端口；账号密码不能出现在脱敏描述里。
     #[test]

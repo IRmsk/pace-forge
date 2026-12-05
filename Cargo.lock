@@ -658,6 +658,7 @@ dependencies = [
  "pace-forge-protocol",
  "rand 0.10.4",
  "rsa",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha1",

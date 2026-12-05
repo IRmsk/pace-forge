@@ -79,6 +79,9 @@ sha2 = "0.11"
 image = { version = "0.25", default-features = false, features = ["png"] }
 base64 = "0.22"
 # PACE_EXTRA_CA 追加信任根时，仍要带上公共 CA 根（ureq 默认就是这套）
+# 系统证书存储（Windows cert store / macOS / Linux ca-bundle）。根库取
+# webpki-roots ∪ 系统存储 ∪ PACE_EXTRA_CA 的并集，见 src/api/egress.rs（#76）。
+rustls-native-certs = "0.7"
 webpki-roots = "1.0"
 # OBS 明细要 gzip+base64
 flate2 = "1"
