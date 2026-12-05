@@ -45,12 +45,13 @@ function classicBundle() {
         return html
           .replace(CSS_TAG, '<!--PACE_LEAFLET_CSS-->')
           .replace(JS_TAG, '<!--PACE_LEAFLET_JS-->')
-          .replace(/[ \t]*<script src="\/js\/[a-z]+\.js"><\/script>\n/g, '');
+          .replace(/[ \t]*<script src="\/js\/[a-z]+\.js"><\/script>\r?\n/g, '');
       },
     },
     async generateBundle() {
+      // Windows 检出可能是 CRLF；统一成 LF，保证各平台产物逐字节一致。
       const parts = ORDER.map((n) =>
-        readFileSync(resolve(FRONTEND, `js/${n}.js`), 'utf8'),
+        readFileSync(resolve(FRONTEND, `js/${n}.js`), 'utf8').replace(/\r\n/g, '\n'),
       );
       const source = parts.join('\n;\n');
       // 只解析不取输出：语法门，同时保持产物字节与源拼接一致（测试对着源断言）。
@@ -77,7 +78,8 @@ function restoreLeaflet() {
         return html
           .replace('<!--PACE_LEAFLET_CSS-->', CSS_TAG)
           .replace('<!--PACE_LEAFLET_JS-->', JS_TAG)
-          .replace('</body>', '<script src="/js/bundle.js"></script>\n</body>');
+          .replace('</body>', '<script src="/js/bundle.js"></script>\n</body>')
+          .replace(/\r\n/g, '\n');
       },
     },
   };
