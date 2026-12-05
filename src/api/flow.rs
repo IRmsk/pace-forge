@@ -3704,6 +3704,7 @@ mod tests {
         // 没有 extension_json——早先按两处参考实现多发了第 11 个键。
         assert_eq!(keys.len(), 10, "必须是 10 个键，实际 {keys:?}");
         assert!(v.get("extension_json").is_none(), "真机没有 extension_json");
+        // 键名清单来自真机抓包（协议事实）。
         for k in [
             "rrid",
             "uuid",

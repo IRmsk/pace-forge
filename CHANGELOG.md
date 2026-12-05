@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- **[仅重构]** 全仓许可审计后消除残余表达重合（#87，应 @AptS-1547 要求）：`biomech.rs` / `kinematics.rs` / `ai.rs` / `sign.rs` / `submit.rs` 里与上游同构的少量片段按原语义重写（注释、钳位分支、函数签名、局部名、拼接循环），数值与报文字节不变，610 个测试含 golden 全过。审计后除 4 个已署名的 CC BY-NC 文件外，仅剩 27 行协议字段名枚举（协议事实，源码就地注明）。`THIRD-PARTY.md` 增「全仓许可审计记录」。
+
 ### 文档
 
 - **[仅文档]** 许可边界写清楚（#87）：`THIRD-PARTY.md` 从「结构参照」改为按文件列出真实重合——`gt4.rs` / `gt4image.rs` 复制并改写（首提交 242 行连续相同，现存 61 行），`cheat.rs` / `guard.rs` 复用片段，`biomech.rs` / `kinematics.rs` / `ai.rs` 仅参考思路。这四个文件按 CC BY-NC 4.0 分发，其余仍为 MIT；CC BY-NC 4.0 全文放进 `THIRD-PARTY-LICENSES/`，README 的「许可」一节同步划出边界。

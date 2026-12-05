@@ -53,17 +53,17 @@ fn normal_sample(rng: &mut impl rand::RngExt) -> f64 {
 /// 运动学参数。
 #[derive(Clone, Copy, Debug)]
 pub struct KinParams {
-    /// 最大向心加速度 m/s²（决定弯道限速上限）。
+    /// 弯道向心加速度上限（m/s²），压住入弯速度。
     pub a_c_max: f64,
-    /// 最大制动减速度 m/s²（人体可接受的收速斜率）。
+    /// 收速时的最大制动减速度（m/s²），取人体舒适斜率。
     pub brake_max: f64,
-    /// 弯道预判前瞻距离（米）。
+    /// 入弯前向远处探多少米来预判限速。
     pub lookahead_m: f64,
-    /// 热身时长（秒）：起点从 0.85× 匀速 ramp 到 1.0×。
+    /// 起步热身秒数：速度从 0.85× 匀加速爬到巡航。
     pub warmup_s: f64,
-    /// OU 均值回归速率 θ（越小越持久）。
+    /// OU 回归速率 θ，数值越小惯性越长。
     pub theta: f64,
-    /// OU 波动率 σ（m/s / √s）。
+    /// OU 噪声强度 σ（m/s/√s）。
     pub sigma: f64,
     /// 终点冲刺：最后这一段距离（米）开始提速，0 表示不冲刺。
     ///
@@ -194,7 +194,7 @@ pub fn speed_limit_ahead(s_list: &[f64], k_list: &[f64], s0: f64, p: &KinParams)
 
 /// 生成速度序列：OU 均值回归 + 热身 ramp + 弯道预判限速 + 精确命中总里程。
 ///
-/// 返回逐点速度（m/s），总里程精确等于 `target_dist`。
+/// 返回逐点速度（m/s），总里程精确等于 `dist_goal`。
 #[expect(
     clippy::too_many_arguments,
     reason = "the pace profile is a function of several independent physical
@@ -205,7 +205,7 @@ pub fn pace_profile(
     points: &[(f64, f64)],
     v0: f64,
     dts: &[f64],
-    target_dist: f64,
+    dist_goal: f64,
     seed: u64,
     p: &KinParams,
     floor: f64,
@@ -250,12 +250,12 @@ pub fn pace_profile(
     let mut v = v0;
     let mut t = 0.0f64;
     for &dt in dts {
-        let ramp = if t < p.warmup_s {
-            0.85 + 0.15 * (t / p.warmup_s.max(1.0))
+        let warm = p.warmup_s.max(1.0);
+        let mu = if t < p.warmup_s {
+            v0 * (0.85 + 0.15 * (t / warm))
         } else {
-            1.0
+            v0
         };
-        let mu = v0 * ramp;
         v += p.theta * (mu - v) * dt + sigma * dt.sqrt() * normal_sample(&mut rng);
         v = v.clamp(floor, ceil);
         w.push(v);
@@ -299,7 +299,7 @@ pub fn pace_profile(
     }
 
     // ③ 精确命中目标里程（尊重逐点 cap）
-    fit_capped(&mut w, dts, target_dist, floor, &caps);
+    fit_capped(&mut w, dts, dist_goal, floor, &caps);
 
     // ④ 中途停顿点——这一条决定 App 配速图长什么样
     //
@@ -334,7 +334,7 @@ pub fn pace_profile(
             // 差额摊给其余点。不能回头再跑一次 `fit_capped`——它会把停顿点
             // 抬回 floor，等于白做，所以这里绕开被停顿的点逐个补。
             let cur: f64 = w.iter().zip(dts).map(|(a, b)| a * b).sum();
-            let deficit = target_dist - cur;
+            let deficit = dist_goal - cur;
             if deficit > 0.0 {
                 let free: Vec<usize> = (0..w.len()).filter(|i| !stalled.contains(i)).collect();
                 if !free.is_empty() {
@@ -353,15 +353,16 @@ pub fn pace_profile(
 
 /// 等比分摊使 `Σ v·dt` 精确等于 `target`，越界点钳在自己的 cap 上。
 fn fit_capped(w: &mut [f64], dts: &[f64], target: f64, floor: f64, caps: &[f64]) {
-    for _ in 0..64 {
-        let cur: f64 = w.iter().zip(dts).map(|(x, dt)| x * dt).sum();
-        if (cur - target).abs() <= 0.5 {
+    const TOL_M: f64 = 0.5;
+    for _pass in 0..64 {
+        let dist: f64 = w.iter().zip(dts).map(|(v, dt)| v * dt).sum();
+        if (dist - target).abs() <= TOL_M {
             break;
         }
-        let k = target / cur;
+        let ratio = target / dist;
         for (i, wi) in w.iter_mut().enumerate() {
             let cap = caps.get(i).copied().unwrap_or(f64::INFINITY);
-            *wi = (*wi * k).clamp(floor, cap);
+            *wi = (*wi * ratio).clamp(floor, cap);
         }
     }
     for (i, wi) in w.iter_mut().enumerate() {

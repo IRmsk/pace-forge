@@ -247,6 +247,7 @@ fn num_of(v: &Value) -> Option<f64> {
 /// `glat/glon`（GCJ-02）——两端点都实测出现过「只填 GCJ、BD 置 0」的情况。
 pub fn extract_must_points(v: &Value) -> Vec<(f64, f64)> {
     let data = v.get("data").unwrap_or(v);
+    // 候选键名全部来自服务端围栏报文的实测字段（协议事实，非任何上游的表达）。
     for name in [
         "pointList",
         "runPointList",

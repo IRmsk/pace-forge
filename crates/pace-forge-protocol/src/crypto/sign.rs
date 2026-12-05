@@ -98,11 +98,16 @@ pub fn original_sign(fields: &SignFields) -> String {
         })
         .collect();
     items.sort_by(|a, b| a.0.cmp(&b.0));
-    items
-        .iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join("&")
+    let mut canonical = String::new();
+    for (i, (k, v)) in items.iter().enumerate() {
+        if i > 0 {
+            canonical.push('&');
+        }
+        canonical.push_str(k);
+        canonical.push('=');
+        canonical.push_str(v);
+    }
+    canonical
 }
 
 /// 给运动接口的请求字段签名（固定盐）。

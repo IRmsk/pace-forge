@@ -897,7 +897,7 @@ pub struct PointCursor {
     /// 累计 `(位移 m, 时长 s, 步数)`。
     pub cum: (f64, i64, i64),
     /// 上一个采样点的时间戳（毫秒）。
-    pub prev_time: i64,
+    pub last_time: i64,
     /// 到上一点的速度（m/s）。
     pub prev_v: f64,
 }
@@ -934,15 +934,15 @@ pub fn point_json_full(
     let PointCursor {
         prev,
         cum,
-        prev_time,
+        last_time,
         prev_v,
     } = cur;
-    let (prev, cum, prev_time, prev_v): (
+    let (prev, cum, last_time, prev_v): (
         &mut (f64, f64),
         &mut (f64, i64, i64),
         &mut i64,
         &mut f64,
-    ) = (prev, cum, prev_time, prev_v);
+    ) = (prev, cum, last_time, prev_v);
     // BD-09 → GCJ-02（原点是 BD-09，服务端要 gcj02）
     let (glat, glng) = crate::api::coord::bd09_to_gcj02(p.lat, p.lon);
 
@@ -961,9 +961,9 @@ pub fn point_json_full(
     let gap_sec = if idx == 0 {
         0.0
     } else {
-        ((p.time_ms - *prev_time) as f64 / 1000.0).max(0.1)
+        ((p.time_ms - *last_time) as f64 / 1000.0).max(0.1)
     };
-    *prev_time = p.time_ms;
+    *last_time = p.time_ms;
 
     // 起步窗口（GPS 刚锁定、位移被过滤的那 15%）。
     //
@@ -1651,12 +1651,12 @@ pub fn build_laps_from_points(pts: &[Value], start_ms: i64, total_steps: i64) ->
     let steps_at =
         |d: f64| -> i64 { ((total_steps as f64) * (d / last_dis).clamp(0.0, 1.0)).round() as i64 };
 
-    let (mut prev_d, mut prev_t, mut prev_steps, mut prev_gain) = (0.0f64, 0i64, 0i64, 0.0f64);
+    let (mut last_d, mut last_t, mut last_steps, mut last_gain) = (0.0f64, 0i64, 0i64, 0.0f64);
     // 上限防止异常数据把循环卡死（每圈至少 1m 才继续）
     let mut guard = 0usize;
-    while prev_d < last_dis && guard < 10_000 {
+    while last_d < last_dis && guard < 10_000 {
         guard += 1;
-        let d_now = (prev_d + 1000.0).min(last_dis);
+        let d_now = (last_d + 1000.0).min(last_dis);
         let (mut t_now, mut altitude) = (num(last, "totalTime") as i64, num(last, "bdA"));
         let mut gain = 0.0f64;
         for pair in pts.windows(2) {
@@ -1674,9 +1674,9 @@ pub fn build_laps_from_points(pts: &[Value], start_ms: i64, total_steps: i64) ->
             gain += climb;
         }
         let steps = steps_at(d_now);
-        let lap_d = d_now - prev_d;
-        let lap_t = t_now - prev_t;
-        let lap_steps = steps - prev_steps;
+        let lap_d = d_now - last_d;
+        let lap_t = t_now - last_t;
+        let lap_steps = steps - last_steps;
         let idx = laps.len() as i64 + 1;
         laps.push(json!({
             "avgCadence": if lap_t > 0 { json!(r2(lap_steps as f64 / (lap_t as f64 / 60.0))) } else { Value::Null },
@@ -1685,7 +1685,7 @@ pub fn build_laps_from_points(pts: &[Value], start_ms: i64, total_steps: i64) ->
             "cumulativeDuration": t_now,
             "distance": r4(lap_d),
             "duration": lap_t,
-            "elevationGain": r2(gain - prev_gain),
+            "elevationGain": r2(gain - last_gain),
             "endAltAbs": r2(altitude),
             "endAltRel": r2(altitude - alt0),
             "flag": start_ms,
@@ -1694,10 +1694,10 @@ pub fn build_laps_from_points(pts: &[Value], start_ms: i64, total_steps: i64) ->
             "lapIndex": idx,
             "step": lap_steps,
         }));
-        prev_d = d_now;
-        prev_t = t_now;
-        prev_steps = steps;
-        prev_gain = gain;
+        last_d = d_now;
+        last_t = t_now;
+        last_steps = steps;
+        last_gain = gain;
         // 末圈已到终点，避免 last_dis 恰好是整数倍时再切一个 0 长度圈
         if d_now >= last_dis {
             break;
@@ -2040,10 +2040,10 @@ pub fn build_points(
         return Err(ErrorKind::client("轨迹为空，无法组装点位".into()));
     }
     // 逐点生成，累计量必须顺序推进。游标状态收成一个 `PointCursor`（#38）：
-    // 首点坐标进 prev，prev_time 取首点时间戳，bdS 的上一拍速度从 0 起。
+    // 首点坐标进 prev，last_time 取首点时间戳，bdS 的上一拍速度从 0 起。
     let mut cursor = PointCursor {
         prev: (track[0].lat, track[0].lon),
-        prev_time: track[0].time_ms,
+        last_time: track[0].time_ms,
         ..Default::default()
     };
     let seed = start_ms as u64 ^ 0x9E37_79B9_7F4A_7C15;

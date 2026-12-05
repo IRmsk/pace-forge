@@ -74,13 +74,13 @@ fn cad_coeffs() -> (f64, f64) {
 /// 步态：步频与步幅。
 #[derive(Clone, Copy, Debug)]
 pub struct Gait {
-    /// 步频（步/分）。
+    /// 每分钟落步次数。
     pub cadence: f64,
-    /// 步幅（米）。
+    /// 一步跨出的长度（米）。
     pub stride: f64,
 }
 
-/// 由速度与疲劳度计算步态，严格满足 `v = cadence/60 * stride`。
+/// 按当前速度与疲劳系数推出步态组合，恒等式 `v = cadence/60 * stride` 必须成立。
 ///
 /// 步频公式来自 4 条真实跑步记录的线性回归：`cadence = 34.4 + 44.5 * v`，
 /// 拟合误差 ≤2 步/分。
@@ -119,11 +119,8 @@ pub fn gait(v: f64, fatigue: f64) -> Gait {
         };
 
         // 步幅越界时反解步频，保持等式成立
-        if stride > 1.7 {
-            stride = 1.7;
-            cadence = v * 60.0 / stride;
-        } else if stride < 0.5 {
-            stride = 0.5;
+        if stride > 1.7 || stride < 0.5 {
+            stride = stride.clamp(0.5, 1.7);
             cadence = v * 60.0 / stride;
         }
         Gait { cadence, stride }
@@ -203,11 +200,11 @@ pub fn fatigue_from_km(km: f64) -> f64 {
 /// 均匀随机数做不到（相邻点独立，序列看起来像白噪声）。
 #[must_use]
 pub fn ou_cadence_series(
-    targets: &[f64],
+    cad_targets: &[f64],
     dts: &[f64],
     seed: u64,
-    theta: f64,
-    sigma: f64,
+    reversion: f64,
+    volatility: f64,
     floor: f64,
     ceil: f64,
 ) -> Vec<f64> {
@@ -215,16 +212,16 @@ pub fn ou_cadence_series(
     use rand::rngs::StdRng;
 
     let mut rng = StdRng::seed_from_u64(seed);
-    let mut out = Vec::with_capacity(targets.len());
-    let mut c = targets.first().copied().unwrap_or(150.0);
+    let mut series = Vec::with_capacity(cad_targets.len());
+    let mut c = cad_targets.first().copied().unwrap_or(150.0);
 
-    for (i, &target) in targets.iter().enumerate() {
+    for (i, &target) in cad_targets.iter().enumerate() {
         let dt = dts.get(i).copied().unwrap_or(1.0);
-        c += theta * (target - c) * dt + sigma * dt.sqrt() * normal_sample(&mut rng);
+        c += reversion * (target - c) * dt + volatility * dt.sqrt() * normal_sample(&mut rng);
         c = c.clamp(floor, ceil);
-        out.push(c);
+        series.push(c);
     }
-    out
+    series
 }
 
 #[cfg(test)]

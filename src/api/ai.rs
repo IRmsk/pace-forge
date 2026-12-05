@@ -78,19 +78,19 @@ pub fn fetch_list(client: &Client) -> Result<Vec<AiSport>, Error> {
         .and_then(|x| x.as_array())
         .cloned()
         .unwrap_or_default();
-    Ok(arr
-        .iter()
-        .filter_map(|it| {
-            Some(AiSport {
-                id: it.get("id")?.as_i64()?,
-                name: it
-                    .get("name")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or("")
-                    .to_string(),
-            })
-        })
-        .collect())
+    let mut sports = Vec::new();
+    for it in &arr {
+        let Some(id) = it.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        let name = it
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        sports.push(AiSport { id, name });
+    }
+    Ok(sports)
 }
 
 /// 查项目详情；失败按计次类处理（与 neko 一致）。
@@ -164,6 +164,7 @@ pub fn record_fields(
         format!("{consume:.1}")
     };
     let score_date = at.unwrap_or(now_ms - time_consume);
+    // 键名与厂商报文逐字一致（协议事实，见 THIRD-PARTY.md「其它」）。
     json!({
         "sportId": sport_id,
         "type": body_type,
