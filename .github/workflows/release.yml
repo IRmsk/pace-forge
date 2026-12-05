@@ -48,19 +48,13 @@ jobs:
     needs: version
     strategy:
       fail-fast: false
+      # PR 阶段只跑 linux 单平台（CI 已覆盖语法/测试/许可）；main 与 tag 保留
+      # 全矩阵（main 全矩阵曾抓住 Windows CRLF 导致的 release 红，不能砍）。
+      # matrix 上下文不允许出现在 job 级 if，故用 github 上下文动态选矩阵。
       matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            platform: windows-x86_64
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            platform: linux-x86_64
+        include: ${{ fromJson(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","platform":"linux-x86_64"}]' || '[{"os":"windows-latest","target":"x86_64-pc-windows-msvc","platform":"windows-x86_64"},{"os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","platform":"linux-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    # PR 阶段 CI 已覆盖语法/测试/许可；双平台完整构建+打包只留给 main 与 tag
-    # （main 全矩阵曾抓住 Windows CRLF 导致的 release 红，不能砍）。
-    if: github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest'
     env:
       BUILD_TARGET: ${{ matrix.target }}
       # Apply to the explicit target, including native C code in dependencies.
