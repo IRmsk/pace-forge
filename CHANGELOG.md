@@ -12,6 +12,8 @@
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-05
+
 ### 变更
 
 - **[行为变化]** 控制台前端改走 bun + vite 构建（#86，应 @AptS-1547 建议）：六个经典 script 按原骨架顺序拼成单个 `/js/bundle.js`（构建期 esbuild 解析兼作语法门），console.css 由 vite 压缩，Leaflet 原样拷贝；产物 `web/dist` 随仓库提交并由 `include_bytes!` 嵌入二进制，本地没装 bun 也能编。CI 新增 frontend 门（重新构建并 diff dist），release 在打包前新鲜构建前端。页面路由与交互不变，610 个测试全过。
