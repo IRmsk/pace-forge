@@ -646,7 +646,7 @@ checksum = "d05e27ee213611ffe7d6348b942e8f942b37114c00cc03cec254295a4a17852e"
 
 [[package]]
 name = "pace-forge"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "aes",
  "base64",
