@@ -7,7 +7,11 @@
     reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
 )]
 
-//! 控制台前端静态资源表：骨架页、css 与按序引入的 js，经 `respond_static` 下发。
+//! 控制台前端静态资源表：骨架页、css 与打包后的 js，经 `respond_static` 下发。
+//!
+//! 内容来自 `web/dist`（bun + vite 构建产物，随仓库提交）：源在
+//! `src/web/frontend`，`web/vite.config.js` 负责拼接/压缩/拷贝；CI 重新构建
+//! 并 diff `web/dist`，保证嵌入的产物与源一致。本地没装 bun 也能直接 cargo build。
 
 /// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用
 /// `STATIC_ASSETS` 里的本地静态路由，引用与路由的双向一致性由
@@ -16,86 +20,63 @@
 /// 所有资源都随二进制走，**没有外链**：早先 Leaflet 从 unpkg 拉，校园网或
 /// 浏览器策略一旦拦掉，地图脚本不执行、整页交互跟着静默失效（#86 的现场）
 /// ——即使那次真因是 boot.js 的语法错误，外链本身也是同一类风险。
-pub(super) const INDEX_HTML: &str = include_str!("frontend/index.html");
+pub(super) const INDEX_HTML: &str = include_str!("../../web/dist/index.html");
 
 /// 本地静态资源表 `(路由路径, 内容, Content-Type)`，是前端拆分文件的唯一清单。
 ///
 /// 内容一律按字节存：png（Leaflet 的默认图标）没法用 `&str`。
 ///
-/// 浏览器按骨架里的引用逐个拉取；js 文件之间的执行顺序由 index.html 骨架里
-/// `<script src>` 的出现顺序决定——顶层 const/let 不提升，generate.js 等
-/// 后面文件的顶层语句直接引用 core.js 的绑定（如 `$('runBtn')`），骨架顺序
-/// 不能乱。本表的行序无关紧要。
+/// 浏览器按骨架里的引用逐个拉取。六个源 js 之间的执行顺序（顶层 const/let
+/// 不提升，后面文件直接引用 core.js 的绑定）由构建侧 `web/vite.config.js`
+/// 的 ORDER 列表保证，拼接产物是单个 `/js/bundle.js`。本表的行序无关紧要。
 pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
     (
-        "/console.css",
-        include_str!("frontend/console.css").as_bytes(),
+        "/assets/console.css",
+        include_str!("../../web/dist/assets/console.css").as_bytes(),
         "text/css; charset=utf-8",
     ),
+    // 六个经典 script 由 web/vite.config.js 按骨架顺序拼成单文件；
+    // 顺序约束在构建侧的 ORDER 列表，改顺序要同步改那里。
     (
-        "/js/core.js",
-        include_str!("frontend/js/core.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    (
-        "/js/generate.js",
-        include_str!("frontend/js/generate.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    (
-        "/js/map.js",
-        include_str!("frontend/js/map.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    (
-        "/js/draw.js",
-        include_str!("frontend/js/draw.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    (
-        "/js/records.js",
-        include_str!("frontend/js/records.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    (
-        "/js/boot.js",
-        include_str!("frontend/js/boot.js").as_bytes(),
+        "/js/bundle.js",
+        include_str!("../../web/dist/js/bundle.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     // Leaflet 1.9.4，BSD-2-Clause，许可证见 vendor/leaflet/LICENSE。
+    // 构建时原样拷贝（不改字节），css 的 url(images/…) 与运行期图标路径都按此路由。
     (
         "/vendor/leaflet/leaflet.js",
-        include_bytes!("frontend/vendor/leaflet/leaflet.js"),
+        include_bytes!("../../web/dist/vendor/leaflet/leaflet.js"),
         "application/javascript; charset=utf-8",
     ),
     (
         "/vendor/leaflet/leaflet.css",
-        include_bytes!("frontend/vendor/leaflet/leaflet.css"),
+        include_bytes!("../../web/dist/vendor/leaflet/leaflet.css"),
         "text/css; charset=utf-8",
     ),
     (
         "/vendor/leaflet/images/marker-icon.png",
-        include_bytes!("frontend/vendor/leaflet/images/marker-icon.png"),
+        include_bytes!("../../web/dist/vendor/leaflet/images/marker-icon.png"),
         "image/png",
     ),
     (
         "/vendor/leaflet/images/marker-icon-2x.png",
-        include_bytes!("frontend/vendor/leaflet/images/marker-icon-2x.png"),
+        include_bytes!("../../web/dist/vendor/leaflet/images/marker-icon-2x.png"),
         "image/png",
     ),
     (
         "/vendor/leaflet/images/marker-shadow.png",
-        include_bytes!("frontend/vendor/leaflet/images/marker-shadow.png"),
+        include_bytes!("../../web/dist/vendor/leaflet/images/marker-shadow.png"),
         "image/png",
     ),
     (
         "/vendor/leaflet/images/layers.png",
-        include_bytes!("frontend/vendor/leaflet/images/layers.png"),
+        include_bytes!("../../web/dist/vendor/leaflet/images/layers.png"),
         "image/png",
     ),
     (
         "/vendor/leaflet/images/layers-2x.png",
-        include_bytes!("frontend/vendor/leaflet/images/layers-2x.png"),
+        include_bytes!("../../web/dist/vendor/leaflet/images/layers-2x.png"),
         "image/png",
     ),
 ];

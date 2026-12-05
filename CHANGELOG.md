@@ -14,6 +14,7 @@
 
 ### 变更
 
+- **[行为变化]** 控制台前端改走 bun + vite 构建（#86，应 @AptS-1547 建议）：六个经典 script 按原骨架顺序拼成单个 `/js/bundle.js`（构建期 esbuild 解析兼作语法门），console.css 由 vite 压缩，Leaflet 原样拷贝；产物 `web/dist` 随仓库提交并由 `include_bytes!` 嵌入二进制，本地没装 bun 也能编。CI 新增 frontend 门（重新构建并 diff dist），release 在打包前新鲜构建前端。页面路由与交互不变，610 个测试全过。
 - **[仅重构]** 全仓许可审计后消除残余表达重合（#87，应 @AptS-1547 要求）：`biomech.rs` / `kinematics.rs` / `ai.rs` / `sign.rs` / `submit.rs` 里与上游同构的少量片段按原语义重写（注释、钳位分支、函数签名、局部名、拼接循环），数值与报文字节不变，610 个测试含 golden 全过。审计后除 4 个已署名的 CC BY-NC 文件外，仅剩 27 行协议字段名枚举（协议事实，源码就地注明）。`THIRD-PARTY.md` 增「全仓许可审计记录」。
 
 ### 文档

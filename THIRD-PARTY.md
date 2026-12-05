@@ -76,6 +76,15 @@
 随二进制分发（`/vendor/leaflet/…` 静态路由），不再从 CDN 拉取——外链被拦时
 控制台会整页静默失效（#86）。
 
+## 构建工具（不随二进制分发）
+
+控制台前端自 2026-12-05 起走 bun + vite 构建（`web/`，#86 中 @AptS-1547 的建议）：
+
+- vite / esbuild 仅为 devDependency，构建期使用，产物是拼接/压缩后的自有代码与
+  原样拷贝的 Leaflet，不引入新的运行时第三方代码；
+- `web/dist` 为构建产物随仓库提交（供 `include_bytes!` 嵌入），CI 重新构建并
+  diff 钉住一致性；Leaflet 的 BSD-2-Clause 义务仍由上一节覆盖。
+
 ## 其它
 
 - 协议字段名（`reason`、`count`、`rrid`、`createTime` 等）、RSA 模数、`setLeft` 换算常数来自服务端报文或官方 JS，属于协议事实，不是任何人的表达。审计后仍保留的字段名枚举只有三处，均已在源码就地注明出处：

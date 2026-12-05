@@ -88,6 +88,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}
+      # 发布二进制嵌入的是新鲜构建的前端产物（与 CI frontend 门同一套 bun/vite）。
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.3
+      - name: Build console frontend
+        shell: bash
+        run: |
+          cd web
+          bun install --frozen-lockfile
+          bun run build
       - name: Run library tests
         run: cargo test --locked --lib --target $env:BUILD_TARGET
       - name: Build release binary
