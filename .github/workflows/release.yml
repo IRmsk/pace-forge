@@ -58,6 +58,9 @@ jobs:
             platform: linux-x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # PR 阶段 CI 已覆盖语法/测试/许可；双平台完整构建+打包只留给 main 与 tag
+    # （main 全矩阵曾抓住 Windows CRLF 导致的 release 红，不能砍）。
+    if: github.event_name != 'pull_request' || matrix.os == 'ubuntu-latest'
     env:
       BUILD_TARGET: ${{ matrix.target }}
       # Apply to the explicit target, including native C code in dependencies.
@@ -98,8 +101,10 @@ jobs:
           cd web
           bun install --frozen-lockfile
           bun run build
-      - name: Run library tests
-        run: cargo test --locked --lib --target $env:BUILD_TARGET
+      # Windows 是主用户平台（#86）：集成测试（golden / CLI 退出码 / crosscheck）
+      # 不能只在 Linux 跑。网络探针测试带 #[ignore]，--workspace 离线安全。
+      - name: Run workspace tests
+        run: cargo test --locked --workspace --target $env:BUILD_TARGET
       - name: Build release binary
         run: cargo build --locked --release --target $env:BUILD_TARGET
       - name: Check Linux static linkage
