@@ -88,6 +88,15 @@ use crate::track::{
     inspect_at, plan, simulate,
 };
 
+/// 操场模式采用的点位经过顺序。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StadiumOrder {
+    /// 按服务端下发的点位数组序。
+    #[default]
+    Service,
+    /// 按点位在场地周围的空间环序。
+    Spatial,
+}
 /// 一次跑步的参数。
 #[derive(Debug, Clone)]
 pub struct RunParams {
@@ -141,6 +150,8 @@ pub struct RunParams {
     /// 选择被静默改写。issue #37 起默认 `false`（走路网/按序串点），操场是
     /// 显式选项：CLI 用 `PACE_PREFER_STADIUM=1`、web 用 mode=stadium 打开。
     pub prefer_stadium: bool,
+    /// 显式按操场的空间环序经过点位；不强制服务端下发的数组序。
+    pub stadium_order: StadiumOrder,
     /// 海拔区间 `(最低, 最高)`，米。`None` 用默认 42±21m。
     pub alt_range: Option<(f64, f64)>,
     /// 自由跑 / 户外跑：不拉围栏、不拉打卡点，轨迹绕锚点自由生成，
@@ -427,6 +438,76 @@ fn try_stadium_track(
     Some(pts)
 }
 
+/// 显式模式：按点位在操场周围的空间环序绕行，而不是按下发数组序连线。
+/// 保留原始点位和编号；只改变轨迹经过这些坐标的先后。
+fn stadium_spatial_track(
+    cps: &[Checkpoint],
+    fence: &[(f64, f64)],
+    distance_m: f64,
+    sample_step_m: f64,
+    seed: u64,
+    log: &mut Log,
+) -> Option<Vec<(f64, f64)>> {
+    if cps.len() < 3 {
+        log("[track] 空间顺序模式需要至少 3 个在线打卡点");
+        return None;
+    }
+    let center_lat = cps.iter().map(|c| c.lat).sum::<f64>() / cps.len() as f64;
+    let center_lng = cps.iter().map(|c| c.lng).sum::<f64>() / cps.len() as f64;
+    let lat_scale = crate::track::geo::m_per_deg_lat(center_lat);
+    let lng_scale = crate::track::geo::m_per_deg_lng(center_lat);
+    let angle = |i: usize| {
+        ((cps[i].lat - center_lat) * lat_scale).atan2((cps[i].lng - center_lng) * lng_scale)
+    };
+    let mut order: Vec<usize> = (0..cps.len()).collect();
+    order.sort_by(|&a, &b| angle(a).total_cmp(&angle(b)));
+    if let Some(first) = order.iter().position(|&i| i == 0) {
+        order.rotate_left(first);
+    }
+    for direction in 0..2 {
+        if direction == 1 {
+            order[1..].reverse();
+        }
+        let points: Vec<_> = order.iter().map(|&i| (cps[i].lat, cps[i].lng)).collect();
+        let track =
+            crate::track::spline::lap_track_through(&points, distance_m, sample_step_m, seed);
+        if track.len() < 3 {
+            continue;
+        }
+        if !fence.is_empty()
+            && track
+                .iter()
+                .any(|p| !crate::track::fence_route::contains(fence, p.0, p.1))
+        {
+            continue;
+        }
+        if points.iter().any(|&checkpoint| {
+            track
+                .iter()
+                .map(|&p| crate::track::geo::distance(p, checkpoint))
+                .fold(f64::INFINITY, f64::min)
+                > 8.0
+        }) {
+            continue;
+        }
+        let sequence = order
+            .iter()
+            .map(|&i| format!("#{}", i + 1))
+            .collect::<Vec<_>>()
+            .join("→");
+        log(&format!(
+            "[track] 操场空间环序：{sequence}；原始编号顺序保持不变"
+        ));
+        log(&format!(
+            "[track] 按空间环序绕圈：{} 点，{:.0}m",
+            track.len(),
+            crate::track::geo::path_length(&track)
+        ));
+        return Some(track);
+    }
+    log("[track] 空间环序无法同时贴合打卡点并留在围栏内");
+    None
+}
 /// 操场模式（续）：**按服务端点位数组序**穿过全部打卡点的闭合样条环。
 ///
 /// 椭圆绕圈只能按「点位在环上的环序」经过打卡点，而服务端判「按顺序通过
@@ -897,6 +978,7 @@ impl Default for RunParams {
             end: None,
             alt_range: None,
             prefer_stadium: false,
+            stadium_order: StadiumOrder::Service,
             free_run: false,
         }
     }
@@ -1230,10 +1312,18 @@ fn plan_stage(
     // 会把它认成跑道，然后在不是操场的地方画椭圆。
     let mut stadium_fallback = false;
     let want_stadium = should_try_stadium(p.run_mode, p.prefer_stadium);
+    let spatial_order = p.stadium_order == StadiumOrder::Spatial;
+    if spatial_order && !want_stadium {
+        return Err(ErrorKind::fence(
+            "空间顺序模式仅支持校园跑的操场路线".into(),
+        ));
+    }
     // 指定了终点就别绕操场：操场是「按圈长铺满里程」的固定闭环，跑完自然回到
     // 起点，没有收在某个点的说法。硬要收尾只能从环上拉一条直线过去，那是跳变。
     // 所以这里的优先级是：**终点 > 操场**，并把原因写进日志。
-    let oval: Option<Vec<(f64, f64)>> = if want_stadium && p.end.is_some() {
+    let oval: Option<Vec<(f64, f64)>> = if spatial_order && p.end.is_some() {
+        return Err(ErrorKind::fence("空间顺序绕圈不能指定终点".into()));
+    } else if want_stadium && p.end.is_some() {
         if let Some((elat, elng)) = p.end {
             log(&format!(
                 "[track] 指定了终点（{elat:.6},{elng:.6}），跳过操场绕圈——操场是按圈长铺满的固定闭环，收不到终点"
@@ -1244,7 +1334,16 @@ fn plan_stage(
         let seed0 = if p.seed != 0 { p.seed } else { start_ms as u64 };
         // 顺序闸已经下沉到 try_stadium_track 的两个分支里（椭圆用 20m、
         // 样条环用 10m，半径不同），这里不再用统一半径复查一遍。
-        let got = try_stadium_track(&cps, &fence_ring, p.distance_m, p.sample_step_m, seed0, log);
+        let got = if spatial_order {
+            stadium_spatial_track(&cps, &fence_ring, p.distance_m, p.sample_step_m, seed0, log)
+        } else {
+            try_stadium_track(&cps, &fence_ring, p.distance_m, p.sample_step_m, seed0, log)
+        };
+        if spatial_order && got.is_none() {
+            return Err(ErrorKind::fence(
+                "操场空间顺序路线生成失败；请查看流程日志".into(),
+            ));
+        }
         stadium_fallback = got.is_none();
         got
     } else {
@@ -1351,7 +1450,11 @@ fn plan_stage(
             actual_length_m: actual,
         }
     } else if let Some(pts) = oval {
-        track_mode = "stadium";
+        track_mode = if spatial_order {
+            "stadium_spatial"
+        } else {
+            "stadium"
+        };
         // 操场绕圈：打卡点在跑道上，椭圆天然穿过它们；时间戳先按均匀分配，
         // 后面 retime 会按速度模型重排，这里只需要一个合法初值。
         let n = pts.len();
@@ -2224,7 +2327,7 @@ fn log_point_distances(
 }
 
 /// 点位顺序自检：轨迹实际穿过点位的次序必须与点位数组同序。
-fn warn_point_order(order_seen: &[(usize, i64, String)], log: &mut Log) {
+fn warn_point_order(order_seen: &[(usize, i64, String)], spatial_order: bool, log: &mut Log) {
     // 点位顺序自检。
     //
     // 服务端的「按顺序通过所有点位」不是看 `fixed_point_json` 里的
@@ -2273,7 +2376,16 @@ fn warn_point_order(order_seen: &[(usize, i64, String)], log: &mut Log) {
                 ));
             }
         }
-        if bad.is_empty() {
+        if spatial_order {
+            let sequence = sorted
+                .iter()
+                .map(|x| format!("#{}@{}", x.0, x.1))
+                .collect::<Vec<_>>()
+                .join(" → ");
+            log(&format!(
+                "[point-order] 已按操场空间顺序经过：{sequence}；与点位编号顺序不同是本次显式选择"
+            ));
+        } else if bad.is_empty() {
             let seq: Vec<String> = sorted.iter().map(|x| format!("#{}@{}", x.0, x.1)).collect();
             log(&format!("[point-order] 顺序正确：{}", seq.join(" → ")));
         } else {
@@ -2571,7 +2683,7 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
 
     let order_seen = log_point_distances(&pt, &view, log);
 
-    warn_point_order(&order_seen, log);
+    warn_point_order(&order_seen, p.stadium_order == StadiumOrder::Spatial, log);
 
     log(&format!(
         "[耗时] 采样+自检 {:.1}s · 全程 {:.1}s",
@@ -4851,6 +4963,33 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn spatial_stadium_mode_uses_perimeter_order() {
+        let base = rounded_rect_points(160.0, 75.0);
+        let cps = vec![
+            base[0].clone(),
+            base[2].clone(),
+            base[1].clone(),
+            base[3].clone(),
+        ];
+        let mut log = |_s: &str| {};
+        let track = stadium_spatial_track(&cps, &[], 2000.0, 5.0, 7, &mut log)
+            .expect("spatial route should be available");
+        let mut visits: Vec<_> = cps
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let first = track
+                    .iter()
+                    .position(|&p| crate::track::geo::distance(p, (c.lat, c.lng)) < 5.0)
+                    .expect("checkpoint on spatial route");
+                (i, first)
+            })
+            .collect();
+        visits.sort_by_key(|&(_, first)| first);
+        let order: Vec<_> = visits.iter().map(|&(i, _)| i).collect();
+        assert_eq!(order, vec![0, 2, 1, 3]);
+    }
     /// issue #37：123×86 这类外框长宽比放行，但点位数组序与绕圈序不一致 → 闸拒。
     #[test]
     fn order_gate_rejects_out_of_order() {
@@ -4947,7 +5086,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        warn_point_order(&seen, &mut log);
+        warn_point_order(&seen, false, &mut log);
         drop(log);
         let got = logs.borrow();
         assert!(
@@ -4967,7 +5106,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        warn_point_order(&seen, &mut log);
+        warn_point_order(&seen, false, &mut log);
         drop(log);
         let got = logs.borrow();
         assert!(
@@ -4980,6 +5119,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn spatial_order_diagnostic_is_not_called_an_error() {
+        let seen = vec![
+            (0usize, 10i64, "A".to_string()),
+            (1usize, 30i64, "B".to_string()),
+            (2usize, 20i64, "C".to_string()),
+        ];
+        let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let sink = std::rc::Rc::clone(&logs);
+        let mut log = move |s: &str| sink.borrow_mut().push(s.to_string());
+        warn_point_order(&seen, true, &mut log);
+        drop(log);
+        let got = logs.borrow();
+        assert!(got.iter().any(|line| line.contains("显式选择")));
+        assert!(!got.iter().any(|line| line.contains("顺序错误")));
+    }
     /// 逆序提示必须带**证据等级**：上游 issue #37 的意见——别用断言语气写
     /// 推断（自检全绿 ≠ 服务端会判过；没配这条规则的学校也不适用）。
     #[test]
@@ -4991,7 +5146,7 @@ mod tests {
         let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
         let l2 = std::rc::Rc::clone(&logs);
         let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
-        warn_point_order(&seen, &mut log);
+        warn_point_order(&seen, false, &mut log);
         drop(log);
         let got = logs.borrow();
         assert!(

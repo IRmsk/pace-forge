@@ -431,6 +431,11 @@ pub(crate) fn handle_batch(
             start_at_ms,
             alt_range: plan.alt_range(),
             prefer_stadium: plan.prefer_stadium(),
+            stadium_order: if plan.stadium_spatial_order() {
+                crate::api::flow::StadiumOrder::Spatial
+            } else {
+                crate::api::flow::StadiumOrder::Service
+            },
             prefer_roads: plan.prefer_roads(),
             ..Default::default()
         };
