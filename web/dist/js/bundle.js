@@ -2,6 +2,17 @@
  * 经 STATIC_ASSETS 静态路由下发。经典 script 按骨架里的引用顺序执行且共享
  * 全局词法作用域：后面文件的顶层语句直接引用这里的绑定（const/let 不提升），
  * 骨架里的引用顺序不能动。 */
+/* 去掉旧书签里的口令参数，避免页面继续携带它。原来是 index.html 头部的
+ * 内联 <script>，改成 CSP `script-src 'self'` 之后内联脚本会被拦，挪到这里
+ * （bundle 在页尾执行，这一步只是一次 URL 清理，不依赖执行时机）。 */
+(() => {
+  const url = new URL(location.href);
+  if (url.searchParams.has('token')) {
+    url.searchParams.delete('token');
+    try { history.replaceState(null, '', url.href); }
+    catch (_) { location.replace(url.href); }
+  }
+})();
 const $ = id => document.getElementById(id);
 /* 地图和 Canvas 上的颜色也要走令牌，但 Leaflet 是把 color 写进 SVG 的属性里，
    那里 var() 不生效，所以在运行期把令牌解析成真实色值再传进去。 */

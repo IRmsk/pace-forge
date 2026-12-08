@@ -4,17 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>运动世界校园 · 记录看板</title>
-<script>
-(() => {
-  // 去掉旧书签里的口令参数，避免页面继续携带它。
-  const url = new URL(location.href);
-  if (url.searchParams.has('token')) {
-    url.searchParams.delete('token');
-    try { history.replaceState(null, '', url.href); }
-    catch (_) { location.replace(url.href); }
-  }
-})();
-</script>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/console.css">
 </head>

@@ -96,7 +96,10 @@ pub(super) fn respond_json(
     let s = serde_json::to_string(&body).unwrap_or_else(|_| "{}".into());
     let resp = Response::from_string(s)
         .with_status_code(status)
-        .with_header(header("Content-Type", "application/json; charset=utf-8"));
+        .with_header(header("Content-Type", "application/json; charset=utf-8"))
+        .with_header(header("X-Content-Type-Options", "nosniff"))
+        .with_header(header("X-Frame-Options", "DENY"))
+        .with_header(header("Referrer-Policy", "no-referrer"));
     request.respond(resp).map_err(ErrorKind::Storage)
 }
 
@@ -165,6 +168,17 @@ pub(super) fn respond_static(
     let resp = Response::from_data(body.to_vec())
         .with_header(header("Content-Type", content_type))
         .with_header(header("Referrer-Policy", "no-referrer"))
+        // 三类头都不额外依赖：nosniff 挡「把 txt 当脚本解析」，DENY 挡被
+        // 第三方页面 iframe 套起来点按钮，CSP 把脚本/样式/连接限制在本机
+        // ——唯一放行的是地图瓦片（高德）与 data: 图片。
+        .with_header(header("X-Content-Type-Options", "nosniff"))
+        .with_header(header("X-Frame-Options", "DENY"))
+        .with_header(header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+             img-src 'self' data: blob: https://*.is.autonavi.com; connect-src 'self'; \
+             font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        ))
         // 不设这个头，浏览器会一直用缓存的旧页面：改了按钮逻辑用户也看不到，
         // 点了还是旧行为（表现为「退出键没反应」）。
         .with_header(header(

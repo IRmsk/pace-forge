@@ -166,6 +166,17 @@ mod tests {
         }
     }
 
+    /// 骨架里不能有内联脚本：CSP 是 `script-src 'self'`，内联 `<script>` 会
+    /// 被浏览器拦掉——不报错、不执行，只留一条 console 违规记录，最难发现。
+    /// 需要页面加载即执行的逻辑一律进 bundle。
+    #[test]
+    fn skeleton_has_no_inline_script() {
+        assert!(
+            !INDEX_HTML.contains("<script>"),
+            "骨架里有内联 <script>，会被 CSP 拦掉"
+        );
+    }
+
     /// `leaflet.css` 里 `url(images/…)` 的相对路径，换算成静态路由。
     fn css_referenced_vendor_paths() -> Vec<String> {
         let css = STATIC_ASSETS

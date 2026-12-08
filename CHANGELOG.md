@@ -18,6 +18,8 @@
 
 ### 安全
 
+- **[行为变化]** 控制台补三条加固（取自 `Lvaxy-dup/pace-forge` 的同批改动）：无口令模式下额外校验 `Host` 必须是本机（`localhost`/`127.x`/`::1`），拦 DNS Rebinding——原来只看「TCP 来源是本机」，攻击者把外部域名解析到 127.0.0.1 就能读账号、记录、日志；口令失败按来源 IP 限流（60 秒 10 次，超限 429），口令正确即清零；静态响应补 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 与 CSP（唯一放行的是高德瓦片与 `data:` 图片）。为配合 CSP，原 `index.html` 头部的内联 `<script>`（清 URL 里的旧口令参数）挪进 bundle，并加测试钉住「骨架里不许再有内联脚本」。
+- **[仅修复]** `cheatlist` 自查在拿不到 `unid` 时一律判 `Unknown`，不再可能报「暂未发现违规记录」：服务端靠报文里的 `unid` 认人，缺失时返回 `self: null`，与「确实没记录」无法区分（fork 的审核基线里记的这个「假清白」坑）。新增测试。
 - **[仅修复]** `serde_json` 1.0.154 → 1.0.157：修掉两个新披露的 RUSTSEC 公告——`RUSTSEC-2026-0649`（从 `Map<String, Value>` 反序列化 `RawValue` 时跳过 JSON 校验，可构造出带逗号/换行的伪 RawValue）与 `RUSTSEC-2026-0650`（解析不可信输入可把栈打爆）。两者都不影响本仓库当前的调用面（我们只序列化、不回填 RawValue），但 cargo-deny 的 `advisories` 门会因此转红，升版本即可。
 
 ## [0.1.15] - 2026-12-06

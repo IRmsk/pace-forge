@@ -45,7 +45,9 @@ impl Status {
         match self {
             Status::NoRecord => "暂未发现违规记录",
             Status::Flagged => "服务端已标记违规",
-            Status::Unknown => "结果未知：个人状态字段缺失或格式异常",
+            Status::Unknown => {
+                "结果未知：无法确认服务端是否认出了本人（unid 缺失、字段缺失或格式异常）"
+            }
             Status::Stale => "检查结果已过期，请重新检查",
         }
     }
@@ -62,6 +64,13 @@ pub struct CheatReport {
     pub list: Vec<Value>,
     /// 查询时刻（毫秒）。
     pub checked_at_ms: i64,
+    /// 查询时是否带上了可信的 `unid`。
+    ///
+    /// 服务端靠报文里的 `unid` 认出「本人」，漏了它就返回 `self: null`——
+    /// 这个 `null` 和「确实没有记录」长得一模一样，照着判就会把未知报成
+    /// 清白（fork 的审核基线里踩过这个坑，返回 `{"self":null,"list":[]}`）。
+    /// 所以没带上 `unid` 时，无论响应长什么样都只能是 `Unknown`。
+    pub identity_known: bool,
 }
 
 impl CheatReport {
@@ -88,6 +97,7 @@ impl CheatReport {
                 .cloned()
                 .unwrap_or_default(),
             checked_at_ms,
+            identity_known: true,
         })
     }
 
@@ -110,6 +120,10 @@ impl CheatReport {
             || now - self.checked_at_ms >= FRESH_MS
         {
             return Status::Stale;
+        }
+        // 身份没认出来时，`self: null` 不能当清白——那是服务端不知道问的是谁。
+        if !self.identity_known {
+            return Status::Unknown;
         }
         if !self.self_present {
             return Status::Unknown;
@@ -226,12 +240,11 @@ pub fn query(
     page: i64,
     log: &mut dyn FnMut(&str),
 ) -> Result<CheatReport, Error> {
-    let unid: i64 = client
+    let unid: Option<i64> = client
         .credentials()
         .and_then(|c| c.unid.as_ref())
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0);
-    let body = serde_json::json!({"pageNum": page, "pageSize": 20, "unid": unid});
+        .and_then(|s| s.trim().parse().ok());
+    let body = serde_json::json!({"pageNum": page, "pageSize": 20, "unid": unid.unwrap_or(0)});
     let raw = client.request(
         "POST",
         &format!("{}{}", crate::crypto::hosts::DISCOVERY, CHEATLIST_PATH),
@@ -239,7 +252,11 @@ pub fn query(
     )?;
     let v = crate::api::client::expect_ok(&raw)?;
     let data = v.get("data").cloned().unwrap_or(Value::Null);
-    let report = CheatReport::from_data(&data, crate::crypto::envelope::now_ms())?;
+    let mut report = CheatReport::from_data(&data, crate::crypto::envelope::now_ms())?;
+    if unid.is_none() {
+        // 没登录态就拿不到 unid，服务端认不出人；此时 `self:null` 是「不知道」不是「干净」。
+        report.identity_known = false;
+    }
     log(&format!("[cheat] {}", report.summary()));
     Ok(report)
 }
@@ -255,7 +272,25 @@ mod tests {
             self_present: true,
             list: Vec::new(),
             checked_at_ms: checked,
+            identity_known: true,
         }
+    }
+
+    /// 身份没认出来时，`self: null` 不能被读成「没有违规」——这正是 fork
+    /// 那份审核基线里记的「假清白」：漏 `unid` 或 host 写错，服务端回
+    /// `{"self":null,"list":[]}`，照着判会以为账号没问题。
+    #[test]
+    fn unknown_identity_is_never_reported_clean() {
+        let mut r = report(10_000);
+        assert_eq!(
+            r.status_at(10_000),
+            Status::NoRecord,
+            "认得出人时 null 才算干净"
+        );
+        r.identity_known = false;
+        assert_eq!(r.status_at(10_000), Status::Unknown, "认不出人只能是未知");
+        r.self_info = serde_json::json!({"count": 0});
+        assert_ne!(r.status_at(10_000), Status::NoRecord);
     }
 
     #[test]
