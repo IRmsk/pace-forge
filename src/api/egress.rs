@@ -169,6 +169,40 @@ fn read_extra_ca(path: &str) -> Vec<Vec<u8>> {
     ders
 }
 
+/// 内置根 ∪ 系统证书存储，进程内只建一次。
+///
+/// 系统存储要读上百个 PEM 文件；`with_extra_ca` 是**每个请求**都调一次
+/// （提交链路每个 agent 都要带根库），每次重读会把几十毫秒摊到每一次请求上。
+/// 额外 CA 是配置项、数量只有几张，按需叠加在缓存副本之上，不重建这份底库。
+static BASE_ROOTS: OnceLock<ureq::rustls::RootCertStore> = OnceLock::new();
+
+/// 底库：内置 Mozilla 根 ∪ 系统证书存储。
+///
+/// 系统存储读取失败或整份解析不了时只打一行日志，底库仍保留内置根——
+/// 绝不能退化成空根库（空根库的表现是「所有 HTTPS 都 `UnknownIssuer`」）。
+fn base_roots() -> &'static ureq::rustls::RootCertStore {
+    BASE_ROOTS.get_or_init(|| {
+        let mut roots = ureq::rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let native = rustls_native_certs::load_native_certs().unwrap_or_else(|e| {
+            report_once(&format!("系统证书存储读取失败（{e}），本次只用内置根"));
+            Vec::new()
+        });
+        let native_total = native.len();
+        let (parsed, broken) = roots.add_parsable_certificates(native);
+        if parsed == 0 && native_total > 0 {
+            report_once(&format!(
+                "系统证书存储 {native_total} 张证书全部解析失败，本次只用内置根"
+            ));
+        } else if broken > 0 {
+            report_once(&format!(
+                "系统证书存储 {native_total} 张里有 {broken} 张解析失败，已跳过"
+            ));
+        }
+        roots
+    })
+}
+
 /// TLS 信任根：内置 Mozilla 根 ∪ 系统证书存储 ∪ `PACE_EXTRA_CA`。
 ///
 /// 单取系统存储不够：rustls 不会像 Windows `CryptoAPI` 那样按 AIA 自动补链，
@@ -176,27 +210,10 @@ fn read_extra_ca(path: &str) -> Vec<Vec<u8>> {
 /// 之后根库从内置换成系统存储，TrustAsia 那条链当场 `UnknownIssuer`，全线
 /// HTTPS 挂掉（#76）。单取内置根又会丢掉企业出口网关 / 自签 CA 的场景。
 ///
-/// 任何一份加载失败都只打一行日志，绝不让根库退化成空——空根库的表现是
-/// 「所有 HTTPS 都 UnknownIssuer」，最难排查。
+/// 底库见 [`base_roots`]（进程内只建一次）；额外 CA 解析失败只打一行日志，
+/// 不影响其余信任根。
 fn merged_roots(extra: &[Vec<u8>]) -> ureq::rustls::RootCertStore {
-    let mut roots = ureq::rustls::RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-    let native = rustls_native_certs::load_native_certs().unwrap_or_else(|e| {
-        report_once(&format!("系统证书存储读取失败（{e}），本次只用内置根"));
-        Vec::new()
-    });
-    let native_total = native.len();
-    let (parsed, broken) = roots.add_parsable_certificates(native);
-    if parsed == 0 && native_total > 0 {
-        report_once(&format!(
-            "系统证书存储 {native_total} 张证书全部解析失败，本次只用内置根"
-        ));
-    } else if broken > 0 {
-        report_once(&format!(
-            "系统证书存储 {native_total} 张里有 {broken} 张解析失败，已跳过"
-        ));
-    }
+    let mut roots = base_roots().clone();
 
     let extra: Vec<ureq::rustls::pki_types::CertificateDer<'static>> = extra
         .iter()

@@ -465,9 +465,15 @@ fn stadium_spatial_track(
         order.rotate_left(first);
     }
     for direction in 0..2 {
-        if direction == 1 {
-            order[1..].reverse();
-        }
+        // 每轮各自一份，避免「靠只跑最后一轮」的隐式约定：将来加方向或提前
+        // continue 时，第二轮的 mirror 不会把第一轮的顺序带着翻回去。
+        let order = {
+            let mut o = order.clone();
+            if direction == 1 {
+                o[1..].reverse();
+            }
+            o
+        };
         let points: Vec<_> = order.iter().map(|&i| (cps[i].lat, cps[i].lng)).collect();
         let track =
             crate::track::spline::lap_track_through(&points, distance_m, sample_step_m, seed);

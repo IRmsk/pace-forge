@@ -242,6 +242,8 @@ pub fn inspect_at(c: &Check, now_ms: Option<i64>) -> Report {
 
     check_totals(c, &mut issues);
 
+    check_self_crossing(c, &mut issues);
+
     check_startup(c, &mut issues);
 
     Report { issues }
@@ -668,6 +670,73 @@ fn check_physics(c: &Check, issues: &mut Vec<Issue>) {
     }
 }
 
+/// 七点五、轨迹自交：真机不会在一圈里穿过自己，服务端把这种形状记成
+/// `type=0「运动数据有问题」`（见 `docs/notes/SERVER-REVIEW-BASELINE.md`：
+/// 自由模式两点之间直线穿场成尖刺是那批记录里唯一的失败项）。
+///
+/// 只认**真交点**：室内点相交、且两条线段不共享端点。闭环起终相接、折返
+/// 擦过同一条边都不算——那是正常跑法，误报会把警告变成噪音。只提示不拦。
+fn check_self_crossing(c: &Check, issues: &mut Vec<Issue>) {
+    let pts: Vec<(f64, f64)> = c.points.iter().map(|p| (p.lat, p.lon)).collect();
+    if pts.len() < 4 {
+        return;
+    }
+    let n = pts.len() - 1;
+    // 只查「长段」：真机 GPS 抖动会让相邻小段来回擦过彼此（几米内），
+    // 那不是穿场。自由模式的尖刺一条边就是几十上百米，跨过半场才离谱。
+    const MIN_CROSS_SEG_M: f64 = 25.0;
+    let mut hits = 0usize;
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[i + 1]);
+        if a == b || crate::track::geo::distance(a, b) < MIN_CROSS_SEG_M {
+            continue;
+        }
+        let (ax0, ax1) = (a.0.min(b.0), a.0.max(b.0));
+        let (ay0, ay1) = (a.1.min(b.1), a.1.max(b.1));
+        for j in (i + 2)..n {
+            // 首尾相接（闭环）允许：第 0 段与最后一段共用起点。
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let (cc, d) = (pts[j], pts[j + 1]);
+            if cc == d {
+                continue;
+            }
+            let (cx0, cx1) = (cc.0.min(d.0), cc.0.max(d.0));
+            let (cy0, cy1) = (cc.1.min(d.1), cc.1.max(d.1));
+            if ax1 < cx0 || cx1 < ax0 || ay1 < cy0 || cy1 < ay0 {
+                continue;
+            }
+            if proper_cross(a, b, cc, d) {
+                hits += 1;
+                break; // 一条长段跨到别人就算一处，不按交点数量重复计
+            }
+        }
+    }
+    if hits > 0 {
+        issues.push(Issue::warn(
+            "TRACK_SELF_CROSSING",
+            format!(
+                "轨迹有 {hits} 处自交（线段内部相交），真机跑不出这种形状；\
+                 自由模式直线穿场的记录会被服务端判「运动数据有问题」，\
+                 建议改用操场模式或让轨迹绕成单圈闭合"
+            ),
+        ));
+    }
+}
+
+/// 线段严格相交：两侧方向相反，且交点不在端点（端点相接不算）。
+fn proper_cross(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
+    let cross = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    let d1 = cross(a, b, c);
+    let d2 = cross(a, b, d);
+    let d3 = cross(c, d, a);
+    let d4 = cross(c, d, b);
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
+
 /// 七、里程与时长的一致性。
 fn check_totals(c: &Check, issues: &mut Vec<Issue>) {
     if c.total_time_sec <= 0 {
@@ -874,6 +943,66 @@ mod tests {
         // 结束时刻在过去（服务器现在 = stop + 10s）→ 不报
         let r3 = inspect_at(&c, Some(start + 720_000 + 10_000));
         assert!(!r3.issues.iter().any(|i| i.code == "TIME_FUTURE"));
+    }
+
+    /// 自交只提示、闭环不误报。
+    ///
+    /// 自由模式两点之间直线穿场会画成「8」字，服务端把这种形状记成
+    /// `type=0「运动数据有问题」`（见 `docs/notes/SERVER-REVIEW-BASELINE.md`）。
+    /// 本地先提示一次，比提交后 4~7 天等批判定便宜得多。
+    #[test]
+    fn self_crossing_warns_but_closed_lap_does_not() {
+        let (base, sim, sp) = sample();
+        let start = base[0].time_ms;
+        let c = Check {
+            points: &base,
+            sim: &sim,
+            params: &sp,
+            checkpoints: &[],
+            total_distance_m: sim.actual_length_m.round() as i64,
+            total_time_sec: 720,
+            total_steps: 2300,
+            start_time_ms: start,
+            stop_time_ms: start + 720_000,
+            pace_range: None,
+            step_range: None,
+            expected_interval_sec: Some(crate::track::SAMPLE_INTERVAL_SEC),
+        };
+        // ① 正常闭合跑道：不报
+        let r = inspect(&c);
+        assert!(
+            !r.issues.iter().any(|i| i.code == "TRACK_SELF_CROSSING"),
+            "闭合跑道被误报：{:?}",
+            r.lines()
+        );
+
+        // ② 「8 字」：A→B 斜穿、回来时 C 又斜穿，两条线段内部相交
+        let lat0 = 30.5;
+        let lon0 = 104.0;
+        let to_pt = |i: i64, lat: f64, lon: f64| TrackPoint {
+            lat: lat0 + lat,
+            lon: lon0 + lon,
+            time_ms: start + i * 5_000,
+        };
+        let figure8 = vec![
+            to_pt(0, 0.0, 0.0),
+            to_pt(1, 0.001, 0.001),
+            to_pt(2, 0.001, 0.0),
+            to_pt(3, 0.0, 0.001),
+            to_pt(4, 0.0, 0.0),
+        ];
+        let c = Check {
+            points: &figure8,
+            ..c
+        };
+        let r = inspect(&c);
+        assert!(
+            r.issues
+                .iter()
+                .any(|i| i.code == "TRACK_SELF_CROSSING" && i.level == Level::Warn),
+            "8 字轨迹没报自交：{:?}",
+            r.lines()
+        );
     }
 
     /// `SAMPLE_RATE` 必须是**真的在拦**。

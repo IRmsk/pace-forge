@@ -1762,6 +1762,9 @@ pub fn snap_checkpoints(pts: &mut [TrackPoint], cps: &[(f64, f64)]) -> SnapRepor
 /// 快慢越界。每两个固定点之间沿已有折线按时间插值，不改变经过路线；
 /// 若越界段没有减少或折线里程变化超过 5%，保持原轨迹。
 ///
+/// 低于此速度视为站定（与预演 `v < 1.0` 跳过同口径），不参与配速判坏。
+const STATIONARY_SPEED: f64 = 1.0;
+
 /// 返回实际移动的采样点数。
 #[must_use]
 pub fn redistribute_body_samples(
@@ -1781,6 +1784,11 @@ pub fn redistribute_body_samples(
     if startup >= pts.len() - 2 {
         return 0;
     }
+    // 与预演同口径的「坏段」计数：站定段（v < 1 m/s）不算坏。
+    //
+    // 原地停着的两点速度必然接近 0，任何重分配都改不动它；把它算进
+    // `before_bad` 会让「重排后一定更差」在带停顿的轨迹上恒成立，
+    // 重分配等于空跑。停段只要求时间单调（dt > 0），速度不参与判定。
     let bad_count = |track: &[TrackPoint]| -> usize {
         track
             .windows(2)
@@ -1792,7 +1800,7 @@ pub fn redistribute_body_samples(
                 }
                 let speed =
                     geo::distance((pair[0].lat, pair[0].lon), (pair[1].lat, pair[1].lon)) / dt;
-                speed < v_floor || speed > v_ceil
+                speed >= STATIONARY_SPEED && (speed < v_floor || speed > v_ceil)
             })
             .count()
     };
@@ -2136,6 +2144,50 @@ mod tests {
     use crate::error::Error;
     use crate::track::preflight::{Check, inspect};
     use rand::SeedableRng;
+
+    #[test]
+    fn redistribute_ignores_standstill_segments() {
+        // 中途站定 6 秒（坐标不动）后继续按正常配速前进：站定段速度趋近 0，
+        // 但它不该被算成「坏段」——重分配改不动它，算进去会让重排永远失败。
+        let start = 1_700_000_000_000i64;
+        let lat0 = 47.38;
+        let lon0 = 123.95;
+        let mut pts = Vec::new();
+        let mut distance_m = 0.0;
+        for i in 0..=120 {
+            if i == 0 {
+                pts.push(TrackPoint {
+                    lat: lat0,
+                    lon: lon0,
+                    time_ms: start,
+                });
+                continue;
+            }
+            // 第 60~61 步原地不动，其余每 5 秒走 15m（3 m/s，区间内）。
+            if i == 61 {
+                pts.push(TrackPoint {
+                    lat: lat0 + distance_m / geo::M_PER_DEG_LAT,
+                    lon: lon0,
+                    time_ms: start + i * 5_000,
+                });
+                continue;
+            }
+            distance_m += 15.0;
+            pts.push(TrackPoint {
+                lat: lat0 + distance_m / geo::M_PER_DEG_LAT,
+                lon: lon0,
+                time_ms: start + i * 5_000,
+            });
+        }
+        let before: Vec<TrackPoint> = pts.clone();
+        let len = geo::path_length(&pts.iter().map(|p| (p.lat, p.lon)).collect::<Vec<_>>());
+        let moved = redistribute_body_samples(&mut pts, start, 600, &[], len, 1.66, 4.76);
+        assert_eq!(moved, 0, "只有站定段时不该重排");
+        for (a, b) in before.iter().zip(pts.iter()) {
+            assert_eq!(a.time_ms, b.time_ms);
+            assert!((a.lat - b.lat).abs() < 1e-9);
+        }
+    }
 
     #[test]
     fn redistribute_body_samples_fixes_point_and_bucket_pace() {
