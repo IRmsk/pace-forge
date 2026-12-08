@@ -1971,6 +1971,33 @@ fn sample_stage(
         }
     }
 
+    // 几何质量足够时，在打卡点之间沿最终折线重新分配主体采样位置。
+    // 时间戳、打卡点和走过的折线都保持；几何路线本身已严重缩水时不靠
+    // 采样补救，避免把路线规划的错误伪装成配速问题。
+    let before_smooth = len_of(&track_points);
+    if (before_smooth - p.distance_m).abs() / p.distance_m.max(1.0) <= 0.10 {
+        let fixed: Vec<usize> = snap
+            .items
+            .iter()
+            .filter(|s| s.after_m <= 0.5)
+            .map(|s| s.index)
+            .collect();
+        let moved = crate::track::redistribute_body_samples(
+            &mut track_points,
+            start_ms,
+            p.duration_sec,
+            &fixed,
+            p.distance_m,
+            v_floor,
+            v_ceil,
+        );
+        if moved > 0 {
+            log(&format!(
+                "√ [pace] 沿原轨迹重分配主体采样位置 {moved} 点，保留打卡点与时间戳"
+            ));
+        }
+    }
+
     // 压平后点都落在原折线上，弧长总和几乎不变，但报文的 totalDis 必须
     // 与 `allLocJson` 末点的 totalDis 同源，所以在这里重算一次。
     // 吸附改过坐标，这一次重算同时把吸附引起的几米变化算进去。
