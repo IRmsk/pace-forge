@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### 安全
+
+- **[仅修复]** `serde_json` 1.0.154 → 1.0.157：修掉两个新披露的 RUSTSEC 公告——`RUSTSEC-2026-0649`（从 `Map<String, Value>` 反序列化 `RawValue` 时跳过 JSON 校验，可构造出带逗号/换行的伪 RawValue）与 `RUSTSEC-2026-0650`（解析不可信输入可把栈打爆）。两者都不影响本仓库当前的调用面（我们只序列化、不回填 RawValue），但 cargo-deny 的 `advisories` 门会因此转红，升版本即可。
+
 ## [0.1.15] - 2026-12-06
 
 ### 修复
