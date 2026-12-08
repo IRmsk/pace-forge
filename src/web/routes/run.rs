@@ -140,6 +140,11 @@ pub(crate) fn handle_plan(
                 end: parse_end(&f),
                 alt_range: f.alt_range(),
                 prefer_stadium: f.prefer_stadium(),
+                stadium_order: if f.stadium_spatial_order() {
+                    crate::api::flow::StadiumOrder::Spatial
+                } else {
+                    crate::api::flow::StadiumOrder::Service
+                },
                 prefer_roads: f.prefer_roads(),
                 ..Default::default()
             };
@@ -325,6 +330,9 @@ fn respond_local(
 
     // ── 模式：自由路线 or 操场绕圈 ──
     let mode = f.mode.as_deref().unwrap_or("free");
+    if f.stadium_spatial_order() {
+        return json_err(request, "空间顺序模式需要在线打卡点；请登录后预演");
+    }
     let lane = f.lane();
 
     // 离线预览用的是**固定尺寸**的标准跑道（`STRAIGHT` + `lane_radius`），
@@ -636,6 +644,11 @@ pub(crate) fn handle_run(
         custom_path,
         alt_range: f.alt_range(),
         prefer_stadium: f.prefer_stadium(),
+        stadium_order: if f.stadium_spatial_order() {
+            crate::api::flow::StadiumOrder::Spatial
+        } else {
+            crate::api::flow::StadiumOrder::Service
+        },
         prefer_roads: f.prefer_roads(),
         ..Default::default()
     };

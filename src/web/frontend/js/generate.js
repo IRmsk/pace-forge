@@ -9,7 +9,10 @@ $('runBtn').onclick = async () => {
   let st = null;
   try { st = await resolveStartAt(); } catch (e) { if (e.message !== '已取消') setOut(e.message, true); return; }
   const when = st ? `${st.startText} ~ ${st.stopText}` : '现在开始';
-  if (!confirm(`确认提交 ${modeName}：${dist} km / ${dur} 分钟？\n时间：${when}\n\n提交后 10 分钟内不能再跑。`)) return;
+  const spatialCaution = $('rMode').value === 'stadium_spatial'
+    ? '\n空间顺序可能与点位编号顺序不同，记录可能无效。'
+    : '';
+  if (!confirm(`确认提交 ${modeName}：${dist} km / ${dur} 分钟？\n时间：${when}${spatialCaution}\n\n提交后 10 分钟内不能再跑。`)) return;
 
   const btn = $('runBtn');
   busy(btn, true);

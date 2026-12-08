@@ -181,6 +181,15 @@ mod tests {
         assert_eq!(f.expect_uid(), None);
     }
 
+    #[test]
+    fn spatial_stadium_mode_is_explicit() {
+        let spatial = PlanForm::parse(&json!({ "mode": "stadium_spatial" }));
+        assert!(spatial.prefer_stadium());
+        assert!(spatial.stadium_spatial_order());
+        let ordinary = PlanForm::parse(&json!({ "mode": "stadium" }));
+        assert!(ordinary.prefer_stadium());
+        assert!(!ordinary.stadium_spatial_order());
+    }
     /// 空对象：所有默认值与拆分前逐项相同。
     #[test]
     fn plan_form_defaults_match() {
