@@ -1618,8 +1618,14 @@ pub fn smooth_point_speed(items: &mut [Value]) {
 /// 从已组装好的点位数组切圈（每 1000m 一圈，末圈 `isFullLap=false`）。
 ///
 /// 结构对齐真机 OBS `laps_json`（14 个字段）：
-/// `avgPace` 用十进制分钟/公里、`avgStride` 用厘米、`elevationGain` 按圈内
+/// `avgPace` 用**秒/公里**、`avgStride` 用厘米、`elevationGain` 按圈内
 /// 正增量累计、`endAltRel` 相对首点海拔。
+///
+/// `avgPace` 的单位曾是十进制分钟/公里（如 7.16 表示 7'10"），这是从参考实现
+/// 里读岔了——上游 `wire.rs` 写的是「按秒/公里写入，供客户端格式化为分:秒」。
+/// 实测证据（#76）：2km/14min 的记录提交成功后，App「每公里数据」的配速列
+/// 显示 `0'07"`、`0'06"`，正好是把 7.16 / 6.44 当秒渲染的结果；真实应显示
+/// 7'16" / 6'44"。所以这里按秒发，App 才会把 436 渲染成 7'16"。
 ///
 /// pace 原来发空数组。真机跑 2 公里必有 2 圈，空数组等于「这条轨迹没有
 /// 分段信息」，而服务端的分段审核、圈配速展示都读这一列。
@@ -1680,7 +1686,7 @@ pub fn build_laps_from_points(pts: &[Value], start_ms: i64, total_steps: i64) ->
         let idx = laps.len() as i64 + 1;
         laps.push(json!({
             "avgCadence": if lap_t > 0 { json!(r2(lap_steps as f64 / (lap_t as f64 / 60.0))) } else { Value::Null },
-            "avgPace": if lap_t > 0 && lap_d > 0.0 { json!(r4(lap_t as f64 / 60.0 / (lap_d / 1000.0))) } else { Value::Null },
+            "avgPace": if lap_t > 0 && lap_d > 0.0 { json!(r2(lap_t as f64 / (lap_d / 1000.0))) } else { Value::Null },
             "avgStride": if lap_steps > 0 { json!(r2(lap_d / lap_steps as f64 * 100.0)) } else { Value::Null },
             "cumulativeDuration": t_now,
             "distance": r4(lap_d),
@@ -3832,6 +3838,34 @@ mod tests {
         assert_eq!(sum_steps, i64::from(p.total_steps), "圈步数和应等于总步数");
         assert_eq!(laps[0]["lapIndex"], 1);
         assert_eq!(laps[2]["lapIndex"], 3);
+        // #76：一圈 1000m 跑 350s，avgPace 必须是 350（秒/公里），App 才能
+        // 格式化成 5'50"。发成十进制分钟（5.83）时 App 会显示 0'05"。
+        let lap_pace = laps[0]["avgPace"].as_f64().unwrap();
+        assert!(
+            (lap_pace - 350.0).abs() < 1.0,
+            "avgPace 应为秒/公里（≈350），实际 {lap_pace}"
+        );
+    }
+
+    /// #76 的取证：`avgPace` 必须是秒/公里，不是十进制分钟。上面那条钉住的是
+    /// 整圈正好 1000m 的情形，这里用一个非整圈对照，防止有人把「小数分钟」
+    /// 又改回去时测试跟着一起漂。
+    #[test]
+    fn lap_pace_is_seconds_per_km_not_minutes() {
+        let pts = vec![
+            json!({"totalDis": 0.0, "totalTime": 0.0, "bdA": 100.0}),
+            json!({"totalDis": 1000.0, "totalTime": 436.0, "bdA": 101.0}),
+            json!({"totalDis": 2000.0, "totalTime": 872.0, "bdA": 102.0}),
+        ];
+        let laps = build_laps_from_points(&pts, 1_790_000_000_000, 2000);
+        assert_eq!(laps.len(), 2);
+        for lap in &laps {
+            let pace = lap["avgPace"].as_f64().unwrap();
+            assert!(
+                (pace - 436.0).abs() < 1.0,
+                "7'16\"/km 应发 436 秒，实际 {pace}（若是 7.27 则又退回了十进制分钟）"
+            );
+        }
     }
 
     #[test]
