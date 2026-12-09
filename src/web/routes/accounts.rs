@@ -233,7 +233,7 @@ pub(crate) fn handle_login_one(
         }
     };
 
-    let mut client = Client::new(DeviceProfile::default());
+    let mut client = Client::new(DeviceProfile::for_account(&username));
     match login(&mut client, &username, &password) {
         Ok(LoginOutcome::Ok(profile)) => {
             let mut st = lock_state(&state);
@@ -274,7 +274,7 @@ pub(crate) fn handle_login_all(request: tiny_http::Request, state: Shared) -> Re
             // 错开，避免同 IP 短时间连续登录触发风控
             std::thread::sleep(std::time::Duration::from_millis(1500));
         }
-        let mut client = Client::new(DeviceProfile::default());
+        let mut client = Client::new(DeviceProfile::for_account(user));
         match login(&mut client, user, pass) {
             Ok(LoginOutcome::Ok(profile)) => {
                 let mut st = lock_state(&state);
