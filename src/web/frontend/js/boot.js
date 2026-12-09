@@ -102,7 +102,7 @@ function showPicker(list, r) {
         const res = await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
         box.style.display = 'none';
         $('picker').innerHTML = '';
-        enter({ name: res.name, uid: res.uid });
+        enter({ id: res.id, name: res.name, uid: res.uid });
         await loadAccounts();
       } catch (e) {
         m.textContent = e.message;

@@ -1,37 +1,84 @@
 /* 真跑生成、账号管理、起点时间。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 真跑 ---------- */
-$('runBtn').onclick = async () => {
+let pendingRun = null;
+// 提交请求进行中。面板此时不允许关闭，否则用户会以为取消成功。
+let submittingRun = false;
+
+async function prepareRun() {
   const dist = parseFloat($('rDist').value);
   const dur = readDur(dist);
-  if (!(dist > 0) || !(dur > 0)) return setOut('距离和时长要填正数', true);
+  if (!(dist > 0) || !(dur > 0)) { setOut('距离和时长要填正数', true); return null; }
   const mode = parseInt($('rRunMode').value, 10) || 1;
   const modeName = {1: '记分跑', 4: '户外跑'}[mode] || '记分跑';
   let st = null;
-  try { st = await resolveStartAt(); } catch (e) { if (e.message !== '已取消') setOut(e.message, true); return; }
-  const when = st ? `${st.startText} ~ ${st.stopText}` : '现在开始';
-  const spatialCaution = $('rMode').value === 'stadium_spatial'
-    ? '\n空间顺序可能与点位编号顺序不同，记录可能无效。'
+  try { st = await resolveStartAt(); } catch (e) {
+    if (e.message !== '已取消') setOut(e.message, true);
+    return null;
+  }
+  const when = st ? `${st.startText} ~ ${st.stopText}` : '现在';
+  const caution = $('rMode').value === 'stadium_spatial'
+    ? '空间顺序可能与点位编号顺序不同，记录可能无效。'
     : '';
-  if (!confirm(`确认提交 ${modeName}：${dist} km / ${dur} 分钟？\n时间：${when}${spatialCaution}\n\n提交后 10 分钟内不能再跑。`)) return;
+  return { dist, dur, mode, modeName, st, when, caution };
+}
 
+function anchorText() {
+  const lat = ($('llLat').value || '').trim();
+  const lng = ($('llLng').value || '').trim();
+  return lat && lng ? `${lat}, ${lng}` : '配置锚点';
+}
+
+function openRunReview(p) {
+  pendingRun = p;
+  // 记下弹层展示的账号；提交时用它做服务端核对。
+  p.accountId = currentAccountId;
+  $('reviewSummary').innerHTML = `
+    <div><span>账号</span><b>${esc($('uname').textContent || '—')}</b></div>
+    <div><span>跑法</span><b>${esc(p.modeName)}</b></div>
+    <div><span>目标</span><b>${p.dist} km / ${p.dur.toFixed(1)} 分</b></div>
+    <div><span>开始</span><b>${esc(p.when)}</b></div>
+    <div><span>锚点</span><b class="mono">${esc(anchorText())}</b></div>
+    ${p.caution ? `<div class="msg warn">${esc(p.caution)}</div>` : ''}`;
+  const d = $('runReview');
+  if (!d.open) d.showModal();
+  $('reviewConfirm').focus({ preventScroll: true });
+}
+
+function closeRunReview(force) {
+  // 请求已经发出后，关闭面板并不能撤回提交；这里直接忽略，避免用户以为取消了。
+  if (submittingRun && !force) return;
+  const d = $('runReview');
+  if (d.open) d.close();
+  pendingRun = null;
+  $('runBtn')?.focus({ preventScroll: true });
+}
+
+async function submitRun(p) {
   const btn = $('runBtn');
+  const okBtn = $('reviewConfirm');
+  const cancelBtn = $('reviewCancel');
+  submittingRun = true;
+  if (cancelBtn) cancelBtn.disabled = true;
   busy(btn, true);
+  busy(okBtn, true);
   setOut('提交中，别关页面…');
   try {
     const r = await api('/api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        distance: dist, duration: dur,
+        distance: p.dist, duration: p.dur,
+        // 让服务端核对会话账号；弹层打开后切了号就拒绝提交。
+        expectUid: p.accountId || undefined,
         // 户外跑（自由跑）走 runMode=2 策略（无时段限制）；记分跑 runMode=1。
-        runMode: mode === 1 ? 1 : 2,
+        runMode: p.mode === 1 ? 1 : 2,
         // 跑法选什么就发什么：1 记分跑 / 4 户外跑（自由跑，实测同一类）。
-        sportType: mode,
+        sportType: p.mode,
         mode: $('rMode').value,
         lane: parseInt($('rLane').value, 10) || 1,
         preferRoads: !$('rNoRoads').checked,
         ...altBody(),
-        startAtMs: (st ? st.startMs : undefined),
+        startAtMs: (p.st ? p.st.startMs : undefined),
         ...locBody(),
         ...endBody(),
         // 手绘模式把坐标带上；后端按 WGS84 解析并转 BD-09
@@ -43,29 +90,54 @@ $('runBtn').onclick = async () => {
           : undefined
       })
     });
-    setOut('');
+    closeRunReview(true);
     $('planOut').innerHTML = `
-      <div class="msg ok" style="font-size:15px;font-weight:600">
+      <div class="msg ok result-headline">
         ${r.submitted ? '✓ 提交成功' : '未提交'}</div>
       <div class="kv"><span>记录 id</span><b>${esc(r.recordId ?? '—')}</b></div>
       <div class="kv"><span>里程</span><b>${r.distance} m</b></div>
       <div class="kv"><span>步数</span><b>${r.steps}</b></div>
       <div class="kv"><span>步频</span><b>${(r.cadence||0).toFixed(1)} 步/分</b></div>
       <div class="kv"><span>明细 key</span><b>${r.obsKeys || 0} 个已上传</b></div>
-      ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono" style="font-size:11px;max-height:240px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}`;
+      ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono logpre" style="max-height:240px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}`;
     loadRecords();
+    loadAccounts();
+    revealResult();
   } catch (e) {
-    setOut(e.message, true);
-    $('planOut').innerHTML = `<div class="msg err">提交失败</div><pre class="mono" style="font-size:11px;white-space:pre-wrap;max-height:300px;overflow:auto">${esc(e.message)}</pre>`;
+    closeRunReview(true);
+    $('planOut').innerHTML = `<div class="msg err">提交失败</div><pre class="mono logpre" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc(e.message)}</pre>`;
+    revealResult();
   } finally {
+    submittingRun = false;
+    if (cancelBtn) cancelBtn.disabled = false;
     busy(btn, false);
+    busy(okBtn, false);
   }
+}
+
+$('runBtn').onclick = async () => {
+  const p = await prepareRun();
+  if (p) openRunReview(p);
 };
+$('reviewCancel').onclick = () => closeRunReview();
+$('reviewConfirm').onclick = async () => {
+  if (!pendingRun) return;
+  await submitRun(pendingRun);
+};
+$('runReview').addEventListener('click', (e) => {
+  if (e.target === $('runReview')) closeRunReview();
+});
+$('runReview').addEventListener('cancel', (e) => {
+  e.preventDefault();
+  closeRunReview();
+});
 
 function setOut(t, err) {
   const o = $('planOut');
   // 入参都是纯文本（静态提示或异常文案），在这里统一转义，避免调用方漏包
   o.innerHTML = t ? `<div class="msg ${err ? 'err' : ''}">${esc(t)}</div>` : '';
+  // 窄屏结果区在地图之后；错误不滚过去就等于没有提示。
+  if (err) revealResult();
 }
 let lastCheckpoints = [];
 let lastFence = null;
@@ -315,7 +387,10 @@ function drawPreview(coords, fence, checkpoints) {
 async function loadAccounts() {
   try {
     const r = await api('/api/accounts');
+    if (r.current) currentAccountId = r.current;
     renderAccounts(r);
+    const cur = (r.accounts || []).find(a => a.current);
+    setCountdown(cur ? cur.lastSubmitMs : 0);
     return r;
   } catch (e) {
     $('accList').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
@@ -333,11 +408,11 @@ function renderAccounts(r) {
     const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
     const state = a.loggedIn ? '已登录'
       : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
-    return `<div class="accrow" data-id="${esc(a.id)}" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line-soft)${a.current ? ';background:var(--panel2);border-radius:6px;padding-left:8px' : ''}">
-      <span style="width:8px;height:8px;border-radius:50%;background:${dot};flex:none"></span>
-      <div class="accname" style="flex:1;min-width:0">
-        <b style="font-size:13px">${esc(a.label)}${a.current ? ' <span style="color:var(--accent);font-size:11px">当前</span>' : ''}</b>
-        <div class="hint" style="font-size:11px">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
+    return `<div class="accrow${a.current ? ' current' : ''}" data-id="${esc(a.id)}">
+      <span class="accdot" style="background:${dot}"></span>
+      <div class="accname">
+        <b>${esc(a.label)}${a.current ? ' <span class="cur">当前</span>' : ''}</b>
+        <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
       </div>
       <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" ${a.current ? 'disabled' : ''}>切换</button>
       <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
@@ -403,7 +478,9 @@ async function accountAction(act, id) {
       m.textContent = '';
     }
     m.className = 'msg';
-    await loadAccounts();
+    // 归属写操作可能改变服务端的当前账号（切换、重登、批量登录、删除或退出当前账号），
+    // 统一走 boot() 重新同步顶部身份与账号列表，避免界面身份和实际提交账号不一致。
+    await boot();
   } catch (e) {
     m.textContent = e.message;
     m.className = 'msg err';
@@ -464,7 +541,7 @@ $('accAdd').onclick = async () => {
     m.textContent = `已添加：${r.name || r.uid}`;
     $('accUser').value = '';
     $('accPass').value = '';
-    await loadAccounts();
+    // 添加会登录并切到新账号；先 boot 才能让 enter() 看到 id 变化并清状态。
     await boot();
   } catch (e) {
     m.textContent = e.message;
@@ -488,7 +565,8 @@ $('accLoginAll').onclick = async () => {
       m.textContent += ' · 失败：' + bad.map(x => x.error).slice(0, 3).join('；');
       m.className = 'msg warn';
     }
-    await loadAccounts();
+    // 批量登录会把当前账号切到最后一个成功账号，界面身份要一起同步。
+    if (r.ok > 0) await boot(); else await loadAccounts();
   } catch (e) {
     m.textContent = e.message;
     m.className = 'msg err';
@@ -534,7 +612,7 @@ $('accBatch').onclick = async () => {
       if (x.ok) return `· ${esc(x.id)} 未提交`;
       return `✗ ${esc(x.id)} → ${esc(x.error)}`;
     });
-    m.innerHTML = `<b>完成：${r.submitted}/${r.total} 个已提交</b><pre class="mono" style="font-size:11px;white-space:pre-wrap;max-height:240px;overflow:auto;margin-top:6px">${lines.join('\n')}</pre>`;
+    m.innerHTML = `<b>完成：${r.submitted}/${r.total} 个已提交</b><pre class="mono logpre" style="white-space:pre-wrap;max-height:240px;overflow:auto;margin-top:6px">${lines.join('\n')}</pre>`;
     m.className = r.submitted === r.total ? 'msg ok' : 'msg warn';
     await loadAccounts();
   } catch (e) {
