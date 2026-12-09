@@ -100,8 +100,6 @@ function showPicker(list, r) {
       m.className = 'msg';
       try {
         await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
-        box.style.display = 'none';
-        $('picker').innerHTML = '';
         // 登录后统一从 /api/me 取完整身份与账号列表，不以登录响应里的字段为准。
         await boot();
       } catch (e) {

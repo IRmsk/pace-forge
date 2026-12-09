@@ -1,8 +1,9 @@
-/* 会话核心：账号身份与异步代次。
+/* 会话核心：账号身份、异步代次与状态条派生。
  *
  * 硬性规则：
  *  - 身份只由 applySession() 从 /api/me 写入；/api/accounts 不得改写身份。
  *  - 账号相关异步先取 sessionToken()，写回前用 sessionIsCurrent() 校验。
+ *  - 状态条只由 renderStatus() 重绘；锚点输入框只由 setAnchor()/clearAnchor() 写。
  * 加载顺序见 core.js 头注释：本文件排在 core 之后、业务脚本之前。
  */
 let sessionId = '';

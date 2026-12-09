@@ -3,7 +3,7 @@
  * 源文件仍是 src/web/frontend 下的经典 script：七个 js 按骨架顺序共享全局
  * 词法作用域（core.js 头注释有说明）。这里不把它们改造成 ES module——那会
  * 动到运行期语义；构建只做三件事：
- *   1. 按固定顺序把六个 js 拼成一个 bundle.js（顺序即原骨架顺序），
+ *   1. 按固定顺序把七个 js 拼成一个 bundle.js（顺序即原骨架顺序），
  *      拼完用 esbuild 解析一遍当语法门（#86 那类多余 `{` 在构建期就炸）；
  *   2. 让 vite 处理 index.html 与 console.css（压缩、接线）；
  *   3. vendor/（Leaflet）原样拷进 dist，不改一个字节——它的 css 里
