@@ -655,8 +655,8 @@ function clearAnchor() {
 /* 真跑生成、账号管理、起点时间。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 真跑 ---------- */
 let pendingRun = null;
-// 提交请求进行中。面板此时不允许关闭，否则用户会以为取消成功。
-let submittingRun = false;
+// 确认层状态：idle（关闭）/ review（等确认）/ submitting（请求已发出，不可取消）。
+let reviewState = 'idle';
 
 async function prepareRun() {
   const dist = parseFloat($('rDist').value);
@@ -694,16 +694,23 @@ function openRunReview(p) {
     <div><span>锚点</span><b class="mono">${esc(anchorText())}</b></div>
     ${p.caution ? `<div class="msg warn">${esc(p.caution)}</div>` : ''}`;
   const d = $('runReview');
+  reviewState = 'review';
   if (!d.open) d.showModal();
   $('reviewConfirm').focus({ preventScroll: true });
 }
 
-function closeRunReview(force) {
-  // 请求已经发出后，关闭面板并不能撤回提交；这里直接忽略，避免用户以为取消了。
-  if (submittingRun && !force) return;
+/// 用户取消：请求已发出时无效，避免看起来像撤回了提交。
+function closeRunReview() {
+  if (reviewState === 'submitting') return;
+  finishRunReview();
+}
+
+/// 强制收尾：请求结束或换号时清掉弹层与待提交数据。
+function finishRunReview() {
   const d = $('runReview');
-  if (d.open) d.close();
+  if (d && d.open) d.close();
   pendingRun = null;
+  reviewState = 'idle';
   $('runBtn')?.focus({ preventScroll: true });
 }
 
@@ -711,7 +718,7 @@ async function submitRun(p) {
   const btn = $('runBtn');
   const okBtn = $('reviewConfirm');
   const cancelBtn = $('reviewCancel');
-  submittingRun = true;
+  reviewState = 'submitting';
   if (cancelBtn) cancelBtn.disabled = true;
   busy(btn, true);
   busy(okBtn, true);
@@ -744,7 +751,7 @@ async function submitRun(p) {
           : undefined
       })
     });
-    closeRunReview(true);
+    finishRunReview();
     $('planOut').innerHTML = `
       <div class="msg ok result-headline">
         ${r.submitted ? '✓ 提交成功' : '未提交'}</div>
@@ -758,11 +765,10 @@ async function submitRun(p) {
     loadAccounts({ force: true });
     revealResult();
   } catch (e) {
-    closeRunReview(true);
+    finishRunReview();
     $('planOut').innerHTML = `<div class="msg err">提交失败</div><pre class="mono logpre" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc(e.message)}</pre>`;
     revealResult();
   } finally {
-    submittingRun = false;
     if (cancelBtn) cancelBtn.disabled = false;
     busy(btn, false);
     busy(okBtn, false);
@@ -775,7 +781,7 @@ $('runBtn').onclick = async () => {
 };
 $('reviewCancel').onclick = () => closeRunReview();
 $('reviewConfirm').onclick = async () => {
-  if (!pendingRun) return;
+  if (reviewState !== 'review' || !pendingRun) return;
   await submitRun(pendingRun);
 };
 $('runReview').addEventListener('click', (e) => {
