@@ -177,6 +177,17 @@ mod tests {
         );
     }
 
+    /// 骨架里的 `<div>` / `</div>` 必须配平；多一个闭合标签会让 `#app` 提前结束。
+    #[test]
+    fn skeleton_div_tags_are_balanced() {
+        let opens = INDEX_HTML.matches("<div").count();
+        let closes = INDEX_HTML.matches("</div>").count();
+        assert_eq!(
+            opens, closes,
+            "骨架里 <div> 与 </div> 数量不一致（{opens} vs {closes}），#app 会提前闭合"
+        );
+    }
+
     /// `leaflet.css` 里 `url(images/…)` 的相对路径，换算成静态路由。
     fn css_referenced_vendor_paths() -> Vec<String> {
         let css = STATIC_ASSETS
