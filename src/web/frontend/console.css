@@ -438,6 +438,29 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .runform select { padding-right: 28px; }
 .accrow-inputs { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .accrow-inputs > input { flex: 1 1 150px; width: auto; min-width: 0; }
+.accrow-inputs > .pw { flex: 1 1 150px; }
+
+/* ---------- 密码显示开关 ---------- */
+/* 浏览器自带的显示按钮只在聚焦且非空时出现；换成常驻按钮，空密码也能先切换。 */
+.pw { position: relative; display: flex; min-width: 0; }
+.pw > input { width: 100%; min-width: 0; }
+#login .pw > input, .runform .pw > input { padding-right: 40px; }
+.pw-eye {
+  position: absolute; right: 4px; top: 4px; bottom: 4px;
+  width: 32px; min-height: 0; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 6px;
+  color: var(--dim); cursor: pointer;
+}
+.pw-eye:hover:not(:disabled) { background: var(--panel2); color: var(--fg); filter: none; }
+.pw-eye:active:not(:disabled) { transform: scale(.94); }
+.pw-eye svg { width: 18px; height: 18px; fill: currentColor; }
+.pw-eye-off { display: none; }
+.pw-eye[aria-pressed="true"] .pw-eye-on { display: none; }
+.pw-eye[aria-pressed="true"] .pw-eye-off { display: block; }
+/* Edge 的原生显示按钮会和常驻按钮叠在一起，隐藏原生的那个。 */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear { display: none; }
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1280px) and (min-width: 1024px) {
@@ -490,6 +513,7 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
   #login p.sub { margin-bottom: 18px; }
 
   .accrow-inputs > input { flex: 1 1 100%; width: 100%; }
+  .accrow-inputs > .pw { flex: 1 1 100%; width: 100%; }
   .accrow-inputs > #accAdd { flex: 1 1 100%; }
   .accrow-inputs > button.ghost { flex: 1 1 calc(50% - var(--s1)); }
 
@@ -501,6 +525,7 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 @media (hover: none) and (pointer: coarse) {
   button:not(.mini) { min-height: 44px; }
   button.mini { min-height: 36px; padding: 7px 11px; font-size: var(--t-xs); }
+  button.pw-eye { min-height: 0; }
   input:not([type="checkbox"]):not([type="radio"]),
   select { min-height: 44px; font-size: 16px; }
   .rec { padding-top: 13px; padding-bottom: 13px; }

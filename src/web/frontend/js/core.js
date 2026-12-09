@@ -91,6 +91,30 @@ const busy = (btn, on) => { if (btn) { btn.classList.toggle('busy', on); btn.dis
   } catch (_) { /* 无后端：留默认文案 */ }
 })();
 
+/* ---------- 密码显示开关 ---------- */
+/* 浏览器自带的显示按钮只在输入框聚焦且非空时出现；换成常驻按钮，空密码也能先切换。 */
+document.querySelectorAll('[data-pw-toggle]').forEach(btn => {
+  const input = $(btn.dataset.pwToggle);
+  if (!input) return;
+  const sync = () => {
+    const shown = input.type === 'text';
+    const label = shown ? '隐藏密码' : '显示密码';
+    btn.setAttribute('aria-pressed', String(shown));
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  };
+  btn.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    sync();
+    // 切换后把光标留在末尾，接着输入不会跳回开头。
+    const end = input.value.length;
+    input.focus({ preventScroll: true });
+    try { input.setSelectionRange(end, end); } catch (_) {}
+  });
+  sync();
+});
+
 /* ---------- 登录 ---------- */
 $('btn').onclick = async () => {
   const u = $('u').value.trim(), p = $('p').value;
