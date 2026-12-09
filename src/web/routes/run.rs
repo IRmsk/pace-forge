@@ -61,6 +61,22 @@ pub(crate) fn input_to_bd09(lat: f64, lng: f64, sys: &str) -> Result<(f64, f64),
     })
 }
 
+/// 中心点来源：表单坐标优先，其次是配置锚点，最后才去服务端拉围栏。
+#[derive(Debug, PartialEq)]
+enum CenterSource {
+    Input((f64, f64)),
+    Anchor((f64, f64)),
+    Fences,
+}
+
+fn center_source(input: Option<(f64, f64)>, anchor: Option<(f64, f64)>) -> CenterSource {
+    match (input, anchor) {
+        (Some(p), _) => CenterSource::Input(p),
+        (None, Some(a)) => CenterSource::Anchor(a),
+        (None, None) => CenterSource::Fences,
+    }
+}
+
 pub(crate) fn handle_plan(
     request: tiny_http::Request,
     state: Shared,
@@ -77,7 +93,7 @@ pub(crate) fn handle_plan(
     let run_mode = f.run_mode();
     let start_at_ms = f.start_at_ms();
 
-    // 中心点：请求里给的坐标 → 围栏环心 → 明确报错。
+    // 中心点：表单坐标 → 配置锚点 → 围栏环心 → 明确报错。
     //
     // 这里原来兜底 `(30.5, 104.0)`（成都）。校区在东北某平原校区，围栏一旦拉不到
     // 就规划出一条跨省轨迹，用户看到的是「能生成、但点全错」。兜底坐标不该
@@ -85,27 +101,29 @@ pub(crate) fn handle_plan(
     //
     // 顺带修掉上一版的问题：原来持着 state 锁调 fetch_fences 做网络请求，
     // 会把 /api/accounts 之类的请求全部堵住，页面看起来像卡死。
-    let (lat, lng) = if let Some((a, b)) = f.center() {
-        match input_to_bd09(a, b, f.coord_sys()) {
+    let (lat, lng) = match center_source(f.center(), crate::api::fence::env_anchor()) {
+        CenterSource::Input((a, b)) => match input_to_bd09(a, b, f.coord_sys()) {
             Ok(c) => c,
             Err(e) => return json_err_kind(request, &e),
-        }
-    } else {
-        let client = {
-            let st = lock_state(&state);
-            st.client().cloned()
-        };
-        let Some(client) = client else {
-            return json_err(
-                request,
-                "未登录时必须在表单里填写校区经纬度，否则不知道往哪儿规划",
-            );
-        };
-        match crate::api::fence::fetch_fences(&client)
-            .and_then(|fs| crate::api::fence::center_from_fences(&fs))
-        {
-            Ok(c) => c,
-            Err(e) => return json_err_kind(request, &e),
+        },
+        CenterSource::Anchor(c) => c,
+        CenterSource::Fences => {
+            let client = {
+                let st = lock_state(&state);
+                st.client().cloned()
+            };
+            let Some(client) = client else {
+                return json_err(
+                    request,
+                    "未登录时必须在表单里填写校区经纬度，否则不知道往哪儿规划",
+                );
+            };
+            match crate::api::fence::fetch_fences(&client)
+                .and_then(|fs| crate::api::fence::center_from_fences(&fs))
+            {
+                Ok(c) => c,
+                Err(e) => return json_err_kind(request, &e),
+            }
         }
     };
 
@@ -603,7 +621,7 @@ pub(crate) fn handle_run(
         c.clone()
     };
 
-    // 中心点：请求里没给就用围栏反推。
+    // 中心点：表单坐标 → 配置锚点 → 围栏反推。
     //
     // 这里原来兜底成 `(30.5, 104.0)`（成都），而校区在东北某平原校区。围栏拉取
     // 一旦失败，闭环就变成「成都 → 各打卡点 → 成都」，规划器报
@@ -611,23 +629,26 @@ pub(crate) fn handle_run(
     //
     // 兜底坐标不该出现在业务路径上：拿不到真实位置就明确报错，别静默
     // 生成一条荒唐轨迹——错误信息比一条假轨迹有用。
-    let (clat, clng) = match center_in {
-        Some((a, b)) => match input_to_bd09(a, b, f.coord_sys()) {
+    let (clat, clng) = match center_source(center_in, crate::api::fence::env_anchor()) {
+        CenterSource::Input((a, b)) => match input_to_bd09(a, b, f.coord_sys()) {
             Ok(c) => c,
             Err(e) => return json_err_kind(request, &e),
         },
-        _ => match crate::api::fence::fetch_fences(&client)
-            .and_then(|fs| crate::api::fence::center_from_fences(&fs))
-        {
-            // 空围栏（geoFences=null）由 center_from_fences 报可诊断的错误，
-            // 不能对空数组取 [0]（issue #36）。
-            Ok(c) => c,
-            // 错误信息自带诊断（geoFences 个数、各围栏点数、字段名），
-            // 用户直接贴过来就能判断是「服务端没数据」还是「字段改名了」。
-            Err(e) => {
-                return json_err_kind(request, &e);
+        CenterSource::Anchor(c) => c,
+        CenterSource::Fences => {
+            match crate::api::fence::fetch_fences(&client)
+                .and_then(|fs| crate::api::fence::center_from_fences(&fs))
+            {
+                // 空围栏（geoFences=null）由 center_from_fences 报可诊断的错误，
+                // 不能对空数组取 [0]（issue #36）。
+                Ok(c) => c,
+                // 错误信息自带诊断（geoFences 个数、各围栏点数、字段名），
+                // 用户直接贴过来就能判断是「服务端没数据」还是「字段改名了」。
+                Err(e) => {
+                    return json_err_kind(request, &e);
+                }
             }
-        },
+        }
     };
 
     let custom_path = custom_path_bd09(&f);
@@ -703,7 +724,7 @@ pub(crate) fn handle_run(
 
 #[cfg(test)]
 mod tests {
-    use super::input_to_bd09;
+    use super::{CenterSource, center_source, input_to_bd09};
     use crate::api::coord::{bd09_to_gcj02, gcj02_to_bd09};
     use crate::track::geo::distance;
     use crate::web::dto::run::PlanForm;
@@ -842,5 +863,21 @@ mod tests {
         let a = input_to_bd09(47.3864, 103.9586, "whatever").unwrap();
         let b = input_to_bd09(47.3864, 103.9586, "gcj02").unwrap();
         assert_eq!(a, b);
+    }
+
+    /// 表单坐标优先于配置锚点，配置锚点优先于服务端围栏。
+    #[test]
+    fn center_source_prefers_input_then_anchor_then_fences() {
+        let input = Some((47.3864, 103.9586));
+        let anchor = Some((47.3794, 103.9502));
+        assert_eq!(
+            center_source(input, anchor),
+            CenterSource::Input((47.3864, 103.9586))
+        );
+        assert_eq!(
+            center_source(None, anchor),
+            CenterSource::Anchor((47.3794, 103.9502))
+        );
+        assert_eq!(center_source(None, None), CenterSource::Fences);
     }
 }
