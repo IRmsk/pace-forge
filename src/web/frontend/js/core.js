@@ -148,6 +148,8 @@ function enter(me) {
   // 状态条按账号隔离；换了账号先清空，查询失败时宁可显示未知，也不能留着旧数字。
   if (nextId && nextId !== statusOwnerId) {
     statusOwnerId = nextId;
+    // 身份已变：让上一账号还在路上的记录、学期等响应作废。
+    sessionInvalidate();
     resetAccountStatus();
   }
   // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
@@ -224,15 +226,20 @@ function setTodayRecords(rows) {
   renderCountdown();
 }
 
+/// 停止状态条倒计时。换号或页面销毁时调用，避免定时器继续跑。
+function stopSessionTimers() {
+  if (statusCountdownTimer) {
+    clearInterval(statusCountdownTimer);
+    statusCountdownTimer = null;
+  }
+}
+
 /// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
 function resetAccountStatus() {
   statusRows = null;
   statusTodayKm = -1;
   statusLastSubmitMs = 0;
-  if (statusCountdownTimer) {
-    clearInterval(statusCountdownTimer);
-    statusCountdownTimer = null;
-  }
+  stopSessionTimers();
   const cd = $('statCountdownValue');
   if (cd) cd.textContent = '—';
   $('statCountdown')?.classList.remove('done', 'ready');
@@ -532,14 +539,14 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
-  // 查询期间可能切账号；响应回来时若账号已变，整段丢弃，避免写入上一账号的数据。
-  const owner = currentAccountId;
+  // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
+  const token = sessionToken();
   btn.disabled = true;
   $('settingsPanel').open = true;
   $('semOut').innerHTML = '<div class="hint"><span class="spin"></span> 查询中…</div>';
   try {
     const r = await api('/api/semester');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     if (r.summaryError) {
       $('semOut').innerHTML = `<div class="msg err">${esc(r.summaryError)}</div>`;
       return;
@@ -570,7 +577,7 @@ $('semBtn').onclick = async () => {
       ` : '<div class="hint" style="margin-top:8px">未取到学期目标</div>'}
       ${r.goalError ? `<div class="msg warn" style="margin-top:6px">${esc(r.goalError)}</div>` : ''}`;
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('semOut').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false;

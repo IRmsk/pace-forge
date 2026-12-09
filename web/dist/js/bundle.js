@@ -148,6 +148,8 @@ function enter(me) {
   // 状态条按账号隔离；换了账号先清空，查询失败时宁可显示未知，也不能留着旧数字。
   if (nextId && nextId !== statusOwnerId) {
     statusOwnerId = nextId;
+    // 身份已变：让上一账号还在路上的记录、学期等响应作废。
+    sessionInvalidate();
     resetAccountStatus();
   }
   // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
@@ -224,15 +226,20 @@ function setTodayRecords(rows) {
   renderCountdown();
 }
 
+/// 停止状态条倒计时。换号或页面销毁时调用，避免定时器继续跑。
+function stopSessionTimers() {
+  if (statusCountdownTimer) {
+    clearInterval(statusCountdownTimer);
+    statusCountdownTimer = null;
+  }
+}
+
 /// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
 function resetAccountStatus() {
   statusRows = null;
   statusTodayKm = -1;
   statusLastSubmitMs = 0;
-  if (statusCountdownTimer) {
-    clearInterval(statusCountdownTimer);
-    statusCountdownTimer = null;
-  }
+  stopSessionTimers();
   const cd = $('statCountdownValue');
   if (cd) cd.textContent = '—';
   $('statCountdown')?.classList.remove('done', 'ready');
@@ -532,14 +539,14 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
-  // 查询期间可能切账号；响应回来时若账号已变，整段丢弃，避免写入上一账号的数据。
-  const owner = currentAccountId;
+  // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
+  const token = sessionToken();
   btn.disabled = true;
   $('settingsPanel').open = true;
   $('semOut').innerHTML = '<div class="hint"><span class="spin"></span> 查询中…</div>';
   try {
     const r = await api('/api/semester');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     if (r.summaryError) {
       $('semOut').innerHTML = `<div class="msg err">${esc(r.summaryError)}</div>`;
       return;
@@ -570,7 +577,7 @@ $('semBtn').onclick = async () => {
       ` : '<div class="hint" style="margin-top:8px">未取到学期目标</div>'}
       ${r.goalError ? `<div class="msg warn" style="margin-top:6px">${esc(r.goalError)}</div>` : ''}`;
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('semOut').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false;
@@ -589,6 +596,33 @@ document.addEventListener('keydown', e => {
 });
 
 
+;
+/* 会话代次：账号身份变化后，上一账号的异步响应必须作废。
+ *
+ * 身份仍由 core.js 的 enter() 写入；这里负责代次，并提供统一的身份读取入口。
+ * 加载顺序见 core.js 头注释：本文件排在 core 之后、业务脚本之前。
+ */
+let sessionEpoch = 0;
+
+/// 发起账号相关请求时记下当前代次，写回前用 sessionIsCurrent() 校验。
+function sessionToken() {
+  return sessionEpoch;
+}
+
+/// 响应回来时，账号是否仍是发起请求时的那个。
+function sessionIsCurrent(token) {
+  return token === sessionEpoch;
+}
+
+/// 身份变化时调用：让所有在途的账号相关响应失效。
+function sessionInvalidate() {
+  sessionEpoch += 1;
+}
+
+/// 当前账号 id。提交前核对、测试断言都从这里读，避免各处直接摸全局变量。
+function sessionUid() {
+  return currentAccountId;
+}
 ;
 /* 真跑生成、账号管理、起点时间。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 真跑 ---------- */
@@ -623,7 +657,7 @@ function anchorText() {
 function openRunReview(p) {
   pendingRun = p;
   // 记下弹层展示的账号；提交时用它做服务端核对。
-  p.accountId = currentAccountId;
+  p.accountId = sessionUid();
   $('reviewSummary').innerHTML = `
     <div><span>账号</span><b>${esc($('uname').textContent || '—')}</b></div>
     <div><span>跑法</span><b>${esc(p.modeName)}</b></div>
@@ -983,15 +1017,19 @@ const accSummaryCache = new Map();    // id -> { at, data }
 const accSummaryInflight = new Map(); // id -> Promise<data>
 
 async function loadAccounts(opts) {
+  // 账号列表只负责展示；身份由 /api/me 经 enter() 写入。
+  // 请求期间切号时，这份响应已经过期，不能改列表或倒计时。
+  const token = sessionToken();
   try {
     const r = await api('/api/accounts');
-    if (r.current) currentAccountId = r.current;
+    if (!sessionIsCurrent(token)) return;
     renderAccounts(r);
     const cur = (r.accounts || []).find(a => a.current);
     setCountdown(cur ? cur.lastSubmitMs : 0);
     loadAccountSummaries(r.accounts, opts && opts.force);
     return r;
   } catch (e) {
+    if (!sessionIsCurrent(token)) return;
     $('accList').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   }
 }
@@ -2181,12 +2219,12 @@ document.addEventListener('change', (e) => {
 /* 记录列表、OBS 轨迹、单条详情与坐标探测。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 记录列表 ---------- */
 async function loadRecords() {
-  // 请求期间可能切账号；旧账号的响应晚到就丢弃，不能写进新账号的列表和状态条。
-  const owner = currentAccountId;
+  // 请求期间可能切账号；代次变化说明响应已过期，直接丢弃，不能写进新账号的列表和状态条。
+  const token = sessionToken();
   $('list').innerHTML = '<div class="empty"><span class="spin"></span> 加载中…</div>';
   try {
     const data = await api('/api/records?page=1&size=20&type=1');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     const rows = pickRows(data);
     setTodayRecords(rows);
     if (!rows.length) {
@@ -2226,7 +2264,7 @@ async function loadRecords() {
     });
     selectRec(rows[0], document.querySelector('.rec'));
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('list').innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(e.message) + '</div>';
   }
 }

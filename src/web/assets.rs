@@ -26,7 +26,7 @@ pub(super) const INDEX_HTML: &str = include_str!("../../web/dist/index.html");
 ///
 /// 内容一律按字节存：png（Leaflet 的默认图标）没法用 `&str`。
 ///
-/// 浏览器按骨架里的引用逐个拉取。六个源 js 之间的执行顺序（顶层 const/let
+/// 浏览器按骨架里的引用逐个拉取。七个源 js 之间的执行顺序（顶层 const/let
 /// 不提升，后面文件直接引用 core.js 的绑定）由构建侧 `web/vite.config.js`
 /// 的 ORDER 列表保证，拼接产物是单个 `/js/bundle.js`。本表的行序无关紧要。
 pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
@@ -35,7 +35,7 @@ pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
         include_str!("../../web/dist/assets/console.css").as_bytes(),
         "text/css; charset=utf-8",
     ),
-    // 六个经典 script 由 web/vite.config.js 按骨架顺序拼成单文件；
+    // 七个经典 script 由 web/vite.config.js 按骨架顺序拼成单文件；
     // 顺序约束在构建侧的 ORDER 列表，改顺序要同步改那里。
     (
         "/js/bundle.js",

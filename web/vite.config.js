@@ -1,6 +1,6 @@
 /* 控制台前端构建（bun + vite）。
  *
- * 源文件仍是 src/web/frontend 下的经典 script：六个 js 按骨架顺序共享全局
+ * 源文件仍是 src/web/frontend 下的经典 script：七个 js 按骨架顺序共享全局
  * 词法作用域（core.js 头注释有说明）。这里不把它们改造成 ES module——那会
  * 动到运行期语义；构建只做三件事：
  *   1. 按固定顺序把六个 js 拼成一个 bundle.js（顺序即原骨架顺序），
@@ -19,7 +19,7 @@ import { defineConfig } from 'vite';
 
 const FRONTEND = resolve(import.meta.dirname, '../src/web/frontend');
 /* 与旧骨架 <script src> 顺序一致；core.js 的顶层绑定被后面文件直接引用。 */
-const ORDER = ['core', 'generate', 'map', 'draw', 'records', 'boot'];
+const ORDER = ['core', 'session', 'generate', 'map', 'draw', 'records', 'boot'];
 const LEAFLET = [
   'leaflet.js',
   'leaflet.css',

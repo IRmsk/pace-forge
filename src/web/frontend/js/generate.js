@@ -31,7 +31,7 @@ function anchorText() {
 function openRunReview(p) {
   pendingRun = p;
   // 记下弹层展示的账号；提交时用它做服务端核对。
-  p.accountId = currentAccountId;
+  p.accountId = sessionUid();
   $('reviewSummary').innerHTML = `
     <div><span>账号</span><b>${esc($('uname').textContent || '—')}</b></div>
     <div><span>跑法</span><b>${esc(p.modeName)}</b></div>
@@ -391,15 +391,19 @@ const accSummaryCache = new Map();    // id -> { at, data }
 const accSummaryInflight = new Map(); // id -> Promise<data>
 
 async function loadAccounts(opts) {
+  // 账号列表只负责展示；身份由 /api/me 经 enter() 写入。
+  // 请求期间切号时，这份响应已经过期，不能改列表或倒计时。
+  const token = sessionToken();
   try {
     const r = await api('/api/accounts');
-    if (r.current) currentAccountId = r.current;
+    if (!sessionIsCurrent(token)) return;
     renderAccounts(r);
     const cur = (r.accounts || []).find(a => a.current);
     setCountdown(cur ? cur.lastSubmitMs : 0);
     loadAccountSummaries(r.accounts, opts && opts.force);
     return r;
   } catch (e) {
+    if (!sessionIsCurrent(token)) return;
     $('accList').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   }
 }
