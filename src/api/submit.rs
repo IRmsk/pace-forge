@@ -245,55 +245,12 @@ pub const FIXED_POINT_HIT_M: f64 = 10.0;
 
 // ── 速度单位 newtype（issue #38）─────────────────────────────────────────
 //
-// FIX-A2 记录的三次口径事故（`speed` 发成 v×3.6、`avgSpeed` 发成累计均值、
-// `bdS == speed/3.6` 把错口径写成定理）病根是同一个：m/s、min/km 在类型上
-// 分不开，只能靠注释声明。下面三个 newtype 让混用在编译期就写不出来：
-// `Pace::from_mps` / `MetersPerSec::pace` 是唯一的换算入口，字段名即口径。
-
-/// 米/秒（`avgSpeed`、`bdS` 的口径）。
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-pub struct MetersPerSec(pub f64);
-
-/// 分/公里（`speed` 的口径，**不是** km/h）。
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-pub struct PaceMinPerKm(pub f64);
-
-impl MetersPerSec {
-    /// 配速 min/km = 1000 / (60·v)。v=0 时真机写 0.0（不是 ∞）。
-    #[must_use]
-    pub fn pace(self) -> PaceMinPerKm {
-        if self.0 > 0.0 {
-            PaceMinPerKm(1_000.0 / (60.0 * self.0))
-        } else {
-            PaceMinPerKm(0.0)
-        }
-    }
-}
-
-impl PaceMinPerKm {
-    /// 反算 m/s；pace=0 返回 0。
-    #[must_use]
-    pub fn to_mps(self) -> MetersPerSec {
-        if self.0 > 0.0 {
-            MetersPerSec(1_000.0 / (60.0 * self.0))
-        } else {
-            MetersPerSec(0.0)
-        }
-    }
-}
-
-/// 一个采样点的三个速度字段（typed），由 [`SpeedFields::from_mps`] 统一派生，
-/// 再序列化成报文；两处发射点（`point_json_full` / `smooth_point_speed`）
-/// 共用它，杜绝一处改了另一处漏。
-#[derive(Debug, Clone, Copy)]
-pub struct SpeedFields {
-    /// 配速 min/km，真机口径 1000/(60·v)，4 位小数。
-    pub speed: PaceMinPerKm,
-    /// 点间速度 m/s（本点到上一点），4 位小数。
-    pub avg_speed: MetersPerSec,
-    /// 低通后的点间速度 m/s（两拍均值，比 avgSpeed 慢一拍），2 位小数。
-    pub bd_s: MetersPerSec,
-}
+// 定义搬进了 `pace_forge_protocol::wire`（#38 第二层）：报文结构要用同一套
+// 类型，放在 crate 外才能让「结构定义 = 报文契约」这一条成立。这里只重导出，
+// 上层仍写 `submit::MetersPerSec`。
+pub use crate::protocol::wire::{
+    MetersPerSec, PaceMinPerKm, PointWire, R2, R4, SpeedFields, SubmitBodyWire,
+};
 
 /// 上报速度的**下限**（m/s）：真机「几乎不动」时最慢能到多少。
 ///
@@ -323,41 +280,6 @@ fn almost_still_speed_mps(idx: usize) -> f64 {
     let h = (idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let u = ((h >> 33) as f64) / (1u64 << 31) as f64; // [0,1)
     MIN_REPORTED_SPEED_MPS + (slow - MIN_REPORTED_SPEED_MPS) * u
-}
-
-impl SpeedFields {
-    /// `prev_v` 是上一个采样点的点间速度（起步窗口里为 0）。
-    #[must_use]
-    pub fn from_mps(v: MetersPerSec, prev_v: MetersPerSec) -> Self {
-        let bd_s = if v.0 <= 0.0 {
-            0.0
-        } else if prev_v.0 <= 0.0 {
-            v.0
-        } else {
-            f64::midpoint(v.0, prev_v.0)
-        };
-        SpeedFields {
-            speed: v.pace(),
-            avg_speed: v,
-            bd_s: MetersPerSec(bd_s),
-        }
-    }
-
-    /// 报文口径的序列化值：`speed`/`avgSpeed` 4 位小数、`bdS` 2 位。
-    #[must_use]
-    pub fn speed_json(&self) -> f64 {
-        (self.speed.0 * 10_000.0).round() / 10_000.0
-    }
-    /// 报文里的 `avgSpeed`，4 位小数。
-    #[must_use]
-    pub fn avg_speed_json(&self) -> f64 {
-        (self.avg_speed.0 * 10_000.0).round() / 10_000.0
-    }
-    /// 报文里的 `bdS`，2 位小数。
-    #[must_use]
-    pub fn bd_s_json(&self) -> f64 {
-        (self.bd_s.0 * 100.0).round() / 100.0
-    }
 }
 
 /// 每个必到点在轨迹点数组里**首次**被经过的下标（没经过的不出现在结果里）。
@@ -1184,77 +1106,64 @@ pub fn point_json_full(
     // 自动暂停点：真机是收尾转折点前连着的几个点（第 75~78、82 个点）
     let paused = n >= 20 && idx + 4 >= tail && idx < tail;
 
-    json!({
+    PointWire {
         // 点间速度（m/s）：本点到上一点的位移 / 采样间隔。真机就是这么算的
         // （触类：idx42 真机 0.38 = 1.884m/5s），不是累计均值。
-        "avgSpeed": sp.avg_speed_json(),
+        avg_speed: R4::from(sp.avg_speed),
         // 海拔三兄弟不能是 0：服务端按它们算累计爬升，全 0 等于「在海底跑」
-        "bdA": (altitude * 10.0).round() / 10.0,
-        "bdD": (bearing * 10.0).round() / 10.0,
-        "bdG": 1,
+        bd_a: (altitude * 10.0).round() / 10.0,
+        bd_d: (bearing * 10.0).round() / 10.0,
+        bd_g: 1,
         // 低通后的点间速度（m/s），两拍均值。真机 2 位小数，且**恒不等于**
         // `speed/3.6`（那是把配速当 km/h 的错口径）。
-        "bdS": sp.bd_s_json(),
-        "coorType": "gcj02",
-        "count": count,
-        "dtr": 0.0,
-        // flag 是**整场跑步的起始毫秒戳**，不是每个采样点各自的定位时刻。
-        //
-        // 真机 114 个点的 flag 全部相等（1790913882164，跨度 0），
-        // segment_json / speed_json / step_freq_json / laps_json /
-        // fixed_point_json 里也是同一个值。时间进度另外由 totalTime
-        // （累计秒）、gainTime（"YYYY-MM-DD HH:MM:SS"）、beginTime/endTime
-        // （毫秒）表达，不需要 flag 再承担一份。
-        //
-        // 早先这里发 p.time_ms、逐点递增，和真机正好相反：真机是整场一个
-        // 常量，递增反而成了指纹。
-        "flag": start_ms,
-        "gLat": (glat * 1e7).round() / 1e7,
-        "gLng": (glng * 1e7).round() / 1e7,
-        "gainTime": gain_time,
+        bd_s: R2::from(sp.bd_s),
+        coor_type: "gcj02",
+        count,
+        dtr: 0.0,
+        // flag 是**整场跑步的起始毫秒戳**，不是每个采样点各自的定位时刻；
+        // 时间进度另外由 totalTime / gainTime / beginTime/endTime 表达。
+        // 逐点递增反而是指纹，真机 114 个点全部相等。
+        flag: start_ms,
+        g_lat: (glat * 1e7).round() / 1e7,
+        g_lng: (glng * 1e7).round() / 1e7,
+        gain_time,
         // 服务端自增 id 的量级：真机这条记录的点是 3516~3629，连续递增。
-        "id": id_base(seed, 1200) + 3000 + idx as i64,
+        id: id_base(seed, 1200) + 3000 + idx as i64,
         // lat/lng 是**占位 -1.0**，真实坐标只走 gLat/gLng（GCJ-02）。
-        //
-        // 真机 114 个点无一例外都是 -1.0 / -1.0。这一条曾经被反着改过一次
-        // （当时的理由是「服务端按 lat/lng 判点位」），但真机对象就是 -1，
-        // 想和真机逐字段对齐只能填 -1；判点位的坐标取 gLat/gLng。
-        "lat": -1.0,
-        "lng": -1.0,
-        "locType": 1,
-        "locationId": "",
-        // 排队序号：真机 0..24，起步段（前 `startup` 个点）全 0，之后
-        // **每 4 个点 +1** 的等宽台阶到 24（`19→1、23→2、…、103→22`）。
-        // 不是按位置比例插值：那样是 4.09 个点一档，会一路累积漂移，
-        // 审计点名 14/114 个下标恒为真机 +1（docs/audit/AUDIT-round.md A5）。
-        "queueNum": crate::track::queue_num(idx, n, startup),
-        "radius": (radius * 100.0).round() / 100.0,
+        // 真机 114 个点无一例外都是 -1.0 / -1.0；判点位的坐标取 gLat/gLng。
+        lat: -1.0,
+        lng: -1.0,
+        loc_type: 1,
+        location_id: "",
+        // 排队序号：起步段全 0，之后**每 4 个点 +1** 的等宽台阶到 24
+        // （`19→1、23→2、…、103→22`），不是按位置比例插值。
+        queue_num: crate::track::queue_num(idx, n, startup),
+        radius: (radius * 100.0).round() / 100.0,
         // **配速 min/km**，不是 km/h。真机 114/114 点满足
-        // `speed × avgSpeed = 1000/60 = 16.6667`（idx60: 5.08 × 3.28），
-        // 这是判「单位有没有认反」唯一可靠的等式。
-        "speed": sp.speed_json(),
-        // state 是「运动 / 暂停 / 收尾」三态：1 运动中、2 自动暂停、3 收尾。
-        //
-        // 真机实测 {1: 78, 2: 5, 3: 31}：31 个 3 从第 83 个点一直覆盖到最后
-        // （收尾阶段），5 个 2 紧挨在这个转折点之前（自动暂停）。
-        // 早先把它当「速度合规三态」用（0 合规 / 1 慢于下限 / 2 快于上限），
-        // 和真机语义完全不同——真机 114 个点里 state=0 出现 0 次。
-        "state": if idx >= tail { 3 } else if paused { 2 } else { 1 },
-        // 局部步幅 = 本段位移 / 本段步数。
-        //
-        // 原来是 ((cum.0 / cum.0.max(1.0)) * (cum.0 / total_steps) ...)——
-        // 进这分支的前提就是 cum.0 > 1.0，所以第一个因子恒等于 1.0，
-        // 整个表达式化简成「累计里程 / 全程步数」，是个随点序单调增长的
-        // 累积平均值，不是采样点的即时步幅。真实 App 这里是局部量。
-        "stepDistance": step_distance,
-        "totalDis": (cum.0 * 10000.0).round() / 10000.0,
-        "totalTime": cum.1,
-        "type": ptype,
-        "validDis": (cum.0 * 10000.0).round() / 10000.0,
-        "validTime": cum.1,
-        // 真机点里**没有** steps 字段（步数只出现在 segment_json 的
-        // avgStep / laps_json 的 step 里），这里不再多发一个。
-    })
+        // `speed × avgSpeed = 1000/60 = 16.6667`，这是判「单位有没有认反」
+        // 唯一可靠的等式。
+        speed: R4::from(sp.speed),
+        // 三态：1 运动中、2 自动暂停、3 收尾。真机实测 {1: 78, 2: 5, 3: 31}，
+        // 31 个 3 从第 83 个点覆盖到最后，5 个 2 紧挨在转折点之前。
+        state: if idx >= tail {
+            3
+        } else if paused {
+            2
+        } else {
+            1
+        },
+        // 局部步幅 = 本段位移 / 本段步数，不是「累计里程 / 全程步数」那种
+        // 单调增长的累积平均值。
+        step_distance,
+        total_dis: (cum.0 * 10000.0).round() / 10000.0,
+        total_time: cum.1,
+        point_type: ptype,
+        valid_dis: (cum.0 * 10000.0).round() / 10000.0,
+        valid_time: cum.1,
+    }
+    // 真机点里**没有** steps 字段（步数只出现在 segment_json 的 avgStep /
+    // laps_json 的 step 里），结构定义里也不再留位。
+    .to_value()
 }
 
 /// 服务端自增 id 的起点。
@@ -2339,83 +2248,80 @@ pub fn build_from_points(
     let signature = sport_signature(&sign_fields);
     let canonical = crate::crypto::sign::canonical_string(&sign_fields);
 
-    let save_record = json!({
-        "address": "",
+    // 报文主体走 `SubmitBodyWire`（#38 第二层）：字段名、顺序、类型都在
+    // protocol crate 里定义，这里只填值。签名串与 body 的字段集合不是同一个
+    // （签名侧 `goalId` 是字符串 "null"，body 侧是 JSON null），两边都从这里派生。
+    let save_record = SubmitBodyWire {
+        address: String::new(),
         // 轨迹不进 body：真机发空串，点集只走 OBS 的 run_data。
         //
         // 详情接口对这类提交一律回 allLocJson=null、jsonFromObs=1（实测 50/50），
         // 所以塞不塞点都不会让详情带回坐标。发空串是为了跟真机报文一致，
-        // 少一个可能被判「非真机」的差异字段。
-        // App 拿 jsonFromObs=1 之后到底会不会去 OBS 拉，见 docs/notes/TRAJECTORY-DISPLAY.md
-        // 的「未定项」——那里有两个互斥候选，尚未做对照实验。
-        "allLocJson": String::new(),
-        "avgPower": avg_power,
-        "avgStepFreq": avg_step_freq,
-        "calorie": calorie,
-        "complete": complete,
-        "errorCode": 0,
-        "faceCheck": 0,
-        "fivePointJson": five_pt_json,
-        "geeToken": gee_token,
-        "getPrize": false,
-        "goalId": Value::Null,
+        // 少一个可能被判「非真机」的差异字段。App 拿 jsonFromObs=1 之后到底
+        // 会不会去 OBS 拉，见 docs/notes/TRAJECTORY-DISPLAY.md 的「未定项」。
+        all_loc_json: String::new(),
+        avg_power,
+        avg_step_freq,
+        calorie,
+        complete,
+        error_code: 0,
+        face_check: 0,
+        five_point_json: five_pt_json,
+        gee_token,
+        get_prize: false,
+        goal_id: None,
         // 真机走 Gson serializeNulls，`prizeName` 虽然没值也会出现在报文里。
-        // 缺字段和 null 对服务端的解析不是一回事（脱壳确认这条在 7.4.0/7.4.20 都有）。
-        "prizeName": Value::Null,
-        "isUpload": false,
-        "latitude": points[0].lat,
-        "longitude": points[0].lon,
+        // 缺字段和 null 对服务端的解析不是一回事（脱壳确认 7.4.0/7.4.20 都有）。
+        prize_name: None,
+        is_upload: false,
+        latitude: points[0].lat,
+        longitude: points[0].lon,
         // 服务端从策略里取，客户端传 0
-        "maxRunTime": 0,
-        "minSteps": 0,
-        "policy": params.policy,
-        "recordUrl": "",
-        "roomId": 0,
+        max_run_time: 0,
+        min_steps: 0,
+        policy: params.policy.clone(),
+        record_url: String::new(),
+        room_id: 0,
         // 顶层**不发** `runAreaId`：7.4.21 的 `UploadFormatEntity` 47 个字段里
         // 没有它，只有 `fivePointJson` envelope（`PointJsonEntity`）那一层有。
-        // 早先发真实 id 的依据是「伊木郎 11-11 那条 App 显示 5 个点」，但那条
-        // 没配截图做对照，不足以证明顶层需要它。
-        // 真机 `CreditRunPIml.setSegmentJson` 算完反作弊（useMobilityTools/status）
-        // 后把 segmentJson 清成空串，实际**上传空串**，不是空数组。
-        // 依据：对 7.4.20 真 dex 的脱壳确认（JustLikeCheese fork 3616b217，
-        // 被动 /proc/mem carve，反作弊未触发）；7.4.0 同构。
-        // 我们原来发 `"[]"`——语义相同但字节不同，服务端若按字符串判会不一致。
-        "segmentJson": "",
-        "selDistance": params.sel_distance_m,
-        "selRunTime": params.sel_run_time_sec,
-        "selectedUnid": params.unid,
+        //
+        // 真机 `CreditRunPIml.setSegmentJson` 算完反作弊后把 segmentJson 清成
+        // 空串，实际**上传空串**，不是空数组（对 7.4.20 真 dex 的脱壳确认）。
+        segment_json: String::new(),
+        sel_distance: params.sel_distance_m,
+        sel_run_time: params.sel_run_time_sec,
+        selected_unid: params.unid.clone(),
         // 两份脱壳证据冲突，**不要**按单份改：
-        // - JustLikeCheese fork 3616b217（7.4.20 真机 /proc/mem carve）：true
-        // - Inverx FridaDump（7.4.20，8 dex 明文主体，见
-        //   docs/notes/FRIDADUMP-7420-CHECK.md）：全量只有一个 setMore 调用点，
-        //   在 mvi/run/mode/RunHistoryDetailPImpl 的**补传**路径，取值来自
-        //   服务端 bean.isMore()；正常运行路径（CreditRunPIml/BaseRunPImpl 的
-        //   getUploadJson）里没有写入，字段保持 boolean 默认 false。
-        // 该包的盲区是 classes7 有 2,354 个 com/zjwh 方法被抽成 native
-        // （libnesec VM），写入点可能就在里面。先保持 true，等一次真机报文定案。
-        "more": true,
-        "originalSign": crate::crypto::sign::original_sign(&sign_fields),
-        "signature": signature,
-        "speed": speed_val,
-        "speedPerTenSec": speed_arr,
-        "sportType": params.sport_type,
-        "startTime": params.start_time_ms,
-        "status": 0,
-        "stepsPerTenSec": step_arr,
-        "stopTime": params.stop_time_ms,
-        "themeId": 0,
-        "totalAscent": total_ascent,
-        "totalDis": params.total_distance_m,
-        "totalSteps": params.total_steps,
-        "totalTime": params.total_time_sec,
-        "uid": params.uid,
-        "unCompleteReason": un_complete_reason,
-        "unauthorized": 0,
-        "useMobilityTools": 0,
-        "uuid": params.uuid,
-        "validDis": params.total_distance_m,
-        "validTime": params.total_time_sec,
-    });
+        // - JustLikeCheese fork 3616b217（7.4.20 /proc/mem carve）：true
+        // - Inverx FridaDump（7.4.20，8 dex 明文，见 FRIDADUMP-7420-CHECK.md）：
+        //   全量只有一个 setMore 调用点，在补传路径，取值来自服务端 bean.isMore()；
+        //   正常运行路径里没有写入，字段保持默认 false。该包盲区是 classes7 有
+        //   2,354 个 com/zjwh 方法被抽成 native，写入点可能就在里面。
+        //   先保持 true，等一次真机报文定案。
+        more: true,
+        original_sign: crate::crypto::sign::original_sign(&sign_fields),
+        signature,
+        speed: speed_val,
+        speed_per_ten_sec: speed_arr,
+        sport_type: params.sport_type,
+        start_time: params.start_time_ms,
+        status: 0,
+        steps_per_ten_sec: step_arr,
+        stop_time: params.stop_time_ms,
+        theme_id: 0,
+        total_ascent,
+        total_dis: params.total_distance_m,
+        total_steps: params.total_steps,
+        total_time: params.total_time_sec,
+        uid: params.uid.clone(),
+        un_complete_reason,
+        unauthorized: 0,
+        use_mobility_tools: 0,
+        uuid: params.uuid.clone(),
+        valid_dis: params.total_distance_m,
+        valid_time: params.total_time_sec,
+    }
+    .to_value();
 
     // 真正的 objectKey 要等提交返回 rrid 才能算，这里先给出 detail key 的雏形
     let object_key = crate::api::obs::detail_key(params.start_time_ms, &params.uuid);

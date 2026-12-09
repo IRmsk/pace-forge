@@ -16,7 +16,9 @@
 //! - [`error`]  类型化错误（`ErrorKind` 分类 + 中文 `Display`）
 //! - [`number`] 数字转换约定（外部数据走检查函数，不用裸 `as`）
 //! - [`crypto`] `NetSecKit` 4.2.4 加密（信封、验签、派生、tokenSign）
+//! - [`wire`]   提交报文的类型化线格式（速度单位 newtype、点位与报文主体结构）
 
 pub mod crypto;
 pub mod error;
 pub mod number;
+pub mod wire;

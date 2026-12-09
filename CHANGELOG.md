@@ -12,6 +12,11 @@
 
 ## [Unreleased]
 
+### 变更
+
+- **[仅修复]** 提交报文改由类型定义，服务端看到的字节不变（#38）：点位（27 字段）与主体（47 字段）原先在 `submit.rs` 里手拼 `json!`，字段名、顺序、`null` 与整数/小数全靠人盯。现在两段都成了 `pace-forge-protocol` 里的 `PointWire` / `SubmitBodyWire`，字段顺序即报文顺序，单位口径走 `MetersPerSec` / `PaceMinPerKm` / `SpeedFields`。`tests/golden/submit_payload.txt` 逐字节比对仍绿，`submit.rs` 只剩组装流程。
+- **[仅修复]** 协议 crate 补三条契约测试：点位键序与精度、主体 `null` 字段必须存在且整数不写成小数、速度三档边界（本拍为 0 ⇒ 0，首拍 ⇒ 当拍，其余 ⇒ 两拍中点）。谁挪字段顺序都会先在单元测试里红，不用等真机。
+
 ## [0.1.16] - 2026-12-09
 
 ### 新增

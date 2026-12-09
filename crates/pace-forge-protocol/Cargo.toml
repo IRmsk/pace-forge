@@ -8,6 +8,7 @@ license = "MIT"
 
 [dependencies]
 thiserror = "2"
+serde.workspace = true
 serde_json.workspace = true
 # 加密：NetSecKit 4.2.4 请求封包与响应解密
 aes = "0.9"
