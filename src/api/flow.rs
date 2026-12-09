@@ -2527,6 +2527,15 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
         }
     };
 
+    // 补跑时间窗口：服务端按**滚动 72 小时**判（#97 实测：距起跑 66.6 小时、
+    // 已跨 3 个自然日仍然通过；78.7 小时被拒 11518），所以按毫秒下界校验。
+    //
+    // CLI 的 `at`/`ago`/`rand` 在 `start_time` 里已经查过一遍，但网页
+    // `/api/run` 是**直接传 `startAtMs`** 进来的，绕过了那条检查；而且显式
+    // 时刻这里还要叠加 `skew` 搬到服务器时间轴。放在这一个点上，两条入口
+    // 一次覆盖，用的是服务器时钟而不是本机时钟。
+    crate::api::start_time::check_window(start_ms, server_now)?;
+
     // ⓿ 学期进度：记分跑要先知道还差多少
     if p.run_mode == 1 {
         match super::semester::fetch_summary(client) {
