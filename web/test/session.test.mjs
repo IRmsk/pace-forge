@@ -146,6 +146,36 @@ test('T3b 同一账号的账号列表响应仍会更新倒计时', async (t) => 
   await c.flush();
 });
 
+test('T7 身份只取 /api/me，账号列表的 current 不改写身份', async (t) => {
+  const c = await setup(t);
+  c.setMe({ id: 'A', uid: 'A', name: 'Alice', username: 'alice' });
+
+  const p = c.window.boot();
+  await c.flush();
+  assert.equal(c.accounts.pending, 1, 'boot 应在取到 /api/me 后刷新账号列表');
+
+  // 服务端账号列表里的 current 与 /api/me 不一致时，以 /api/me 为准。
+  c.accounts.respond({
+    current: 'B', count: 1, ready: 1,
+    accounts: [{ id: 'B', current: true, label: 'Bob', lastSubmitMs: Date.now() }],
+  });
+  await p;
+  await c.flush();
+
+  assert.equal(c.read('sessionUid()'), 'A');
+  assert.equal(c.text('uname'), 'Alice');
+
+  // 确认层展示的账号与提交携带的身份一致。
+  c.window.openRunReview({
+    dist: 1, dur: 6, mode: 1, modeName: '记分跑',
+    st: null, when: '现在', caution: '',
+  });
+  assert.match(c.text('reviewSummary'), /Alice/);
+
+  c.records.respond({ records: [] });
+  await c.flush();
+});
+
 test('T4 提交进行中关闭确认层无效，请求结束后才关闭', async (t) => {
   const c = await setup(t);
 

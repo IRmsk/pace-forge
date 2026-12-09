@@ -65,7 +65,8 @@ export async function createConsole() {
 
   route('/api/health', () => respond({ ok: true, data: { version: 'test' } }));
   // 默认未登录：boot() 只停在登录页，不自动进入控制台。
-  route('/api/me', () => respond({ ok: false, error: '未登录', kind: 'auth' }, 401));
+  let meResponse = respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
+  route('/api/me', () => meResponse);
 
   const records = deferred(route.bind(null, '/api/records'));
   const semester = deferred(route.bind(null, '/api/semester'));
@@ -104,7 +105,13 @@ export async function createConsole() {
     accounts,
     run,
     enter,
-    /// 读取控制台里的全局变量（currentAccountId 等），只用于断言。
+    /// 设置 /api/me 的返回；传 null 恢复未登录。
+    setMe: (me) => {
+      meResponse = me
+        ? respond({ ok: true, data: me })
+        : respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
+    },
+    /// 读取控制台里的全局状态（sessionUid() 等），只用于断言。
     read: (expr) => window.eval(expr),
     /// 等一轮微任务与定时器回调，让请求链推进到下一次 await。
     flush: (ms = 10) => new Promise((r) => setTimeout(r, ms)),

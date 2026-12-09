@@ -398,7 +398,8 @@ async function loadAccounts(opts) {
     const r = await api('/api/accounts');
     if (!sessionIsCurrent(token)) return;
     renderAccounts(r);
-    const cur = (r.accounts || []).find(a => a.current);
+    // 倒计时挂在当前身份上，不跟响应里的 current 走——身份只认 /api/me。
+    const cur = (r.accounts || []).find(a => a.id === sessionUid());
     setCountdown(cur ? cur.lastSubmitMs : 0);
     loadAccountSummaries(r.accounts, opts && opts.force);
     return r;

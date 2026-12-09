@@ -20,8 +20,6 @@ const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 /* 验证过的控制台口令保存在当前标签页，并通过 X-Pace-Token 请求头传递。 */
 const CONSOLE_TOKEN_KEY = 'pace_console_token';
 let consoleToken = '';
-// 当前账号的 id（账号簿里的 key），提交确认时用 expectUid 核对，避免切号后写错账号。
-let currentAccountId = '';
 try {
   sessionStorage.removeItem('pf_token'); // 旧版曾直接保存网址中的口令
   consoleToken = sessionStorage.getItem(CONSOLE_TOKEN_KEY) || '';
@@ -122,13 +120,14 @@ $('btn').onclick = async () => {
   $('btn').disabled = true;
   setMsg('登录中…');
   try {
-    const me = await api('/api/login', {
+    await api('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password: p })
     });
     $('p').value = '';
-    enter(me);
+    // 身份与账号列表统一由 boot() 从 /api/me 重新同步，避免登录后列表停留在旧状态。
+    await boot();
   } catch (e) {
     setMsg(e.message, 'err');
   } finally {
@@ -139,19 +138,9 @@ $('p').onkeydown = e => { if (e.key === 'Enter') $('btn').click(); };
 function setMsg(t, cls) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
 
 /* ---------- 进入主界面 ---------- */
-// 状态数据属于哪个账号。currentAccountId 会被 loadAccounts() 提前改写，
-// 单靠它判断会漏掉清理；这里单独记一份，只有 enter() 能更新。
-let statusOwnerId = '';
 function enter(me) {
-  const nextId = (me && (me.id || me.uid)) || '';
-  if (nextId) currentAccountId = nextId;
-  // 状态条按账号隔离；换了账号先清空，查询失败时宁可显示未知，也不能留着旧数字。
-  if (nextId && nextId !== statusOwnerId) {
-    statusOwnerId = nextId;
-    // 身份已变：让上一账号还在路上的记录、学期等响应作废。
-    sessionInvalidate();
-    resetAccountStatus();
-  }
+  // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
+  applySession(me);
   // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
   if (typeof closeRunReview === 'function') closeRunReview();
   $('login').style.display = 'none';
