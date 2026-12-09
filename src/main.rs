@@ -246,6 +246,8 @@ fn main() {
         }
         "at" => {
             // at <HH:MM> <km> <min> [--days N]
+            // --days N 只数自然日；开始时刻还要落在 72 小时内（#97），
+            // 所以三天前的清晨时刻会在本地被拦下，报错里给最早可补时刻。
             let hhmm = args.get(1).cloned().unwrap_or_default();
             let dist_km = parse_num(&args, 2, 2.0, "距离(km)");
             let dur_min = parse_num(&args, 3, 12.0, "时长(min)");

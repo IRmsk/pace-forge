@@ -1067,6 +1067,25 @@ fn rerun_start_ms(local_t: i64, skew: Option<i64>) -> i64 {
 /// ① 拉取策略串（记分跑在时段外会 11016，允许按配置兜底）。
 ///
 /// 提出来是为了让 [`dry_run`] 只剩「哪一步、什么顺序」，降级规则留在这里。
+/// 沿边界绕圈前先说清「这个围栏最多能跑多少」（#21）。
+///
+/// 圈数上限是 3 圈，目标超过 `3 × 内缩周长` 就一定生成不到。以前只在结果里
+/// 打「偏差 -29.9%」，用户分不清是围栏就这么大还是生成器坏了；这行日志在
+/// 提交之前给出可调的目标值。只提示，不拒绝、不自动改目标。
+fn log_fence_capacity(fence: &[(f64, f64)], want_m: f64, inset_m: f64, log: &mut Log) {
+    let (one_lap, cap) = crate::track::fence_route::along_fence_capacity(fence, inset_m);
+    if one_lap > 0.0 && want_m > cap {
+        log(&format!(
+            "[track] 围栏内缩后周长 {:.2}km，最多 {} 圈 ≈ {:.2}km；目标 {:.2}km 超出，沿边界只能生成约 {:.2}km",
+            one_lap / 1000.0,
+            crate::track::fence_route::MAX_FENCE_LAPS,
+            cap / 1000.0,
+            want_m / 1000.0,
+            cap / 1000.0
+        ));
+    }
+}
+
 fn stage_policy(client: &Client, p: &RunParams, log: &mut Log) -> Result<PolicyInfo, Error> {
     log(&format!("[policy] 拉取策略 runMode={}…", p.run_mode));
     // 记分跑在时段外会直接 11016，连策略串都拿不到。但提交报文只要
@@ -1628,6 +1647,7 @@ fn plan_stage(
                 }
                 Err(e) => {
                     log(&format!("[track] 按序串点失败（{e}），退回沿边界绕圈"));
+                    log_fence_capacity(&fence_ring, p.distance_m, 25.0, log);
                     crate::track::fence_route::route_along_fence(
                         &fence_ring,
                         p.distance_m,
@@ -1638,6 +1658,7 @@ fn plan_stage(
             }
         } else {
             log("[track] 没有打卡点，沿围栏内缩 25m 跑");
+            log_fence_capacity(&fence_ring, p.distance_m, 25.0, log);
             crate::track::fence_route::route_along_fence(&fence_ring, p.distance_m, 25.0, &must)?
         };
         // 沿边界是贴着围墙的稀疏折线，拐角磨圆 + 轻微摆动，别像尺子画的。

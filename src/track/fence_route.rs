@@ -879,6 +879,20 @@ pub fn add_wander(
     out
 }
 
+/// 沿边界绕圈最多几圈：再多就明显是机器绕圈了。
+pub const MAX_FENCE_LAPS: f64 = 3.0;
+
+/// 沿边界内缩跑的一圈长度与可生成上限（米）。
+///
+/// 圈数被 [`MAX_FENCE_LAPS`] 卡住，所以目标里程超过 `3 × 周长` 时无论怎么
+/// 生成都到不了。规划前把这个数说出来，用户才知道该把目标调到多少，
+/// 而不是只看到「偏差 -29.9%」以为生成器坏了（#21）。
+#[must_use]
+pub fn along_fence_capacity(fence: &[(f64, f64)], inset_m: f64) -> (f64, f64) {
+    let one_lap = path_len(&shrink(fence, inset_m));
+    (one_lap, one_lap * MAX_FENCE_LAPS)
+}
+
 /// 沿围栏边界内缩跑。
 ///
 /// OSM 在多数校园里几乎是空的（实测某个校区整片只有 1 个 landuse 标签），
@@ -913,7 +927,7 @@ pub fn route_along_fence(
     }
 
     // 圈数：想跑够里程，但不要超过 3 圈（再多就明显是机器绕圈了）
-    let laps = (want_m / one_lap).ceil().clamp(1.0, 3.0);
+    let laps = (want_m / one_lap).ceil().clamp(1.0, MAX_FENCE_LAPS);
     let mut points: Vec<(f64, f64)> = Vec::new();
     let mut acc = 0.0;
     for lap in 0..laps as usize {
@@ -1725,6 +1739,29 @@ mod tests {
                 .fold(f64::MAX, f64::min);
             assert!(near < 0.5, "打卡点离最近轨迹 {near:.2}m");
         }
+    }
+
+    /// 目标超出「3 圈上限」时，报出来的上限必须与实际能生成的长度对得上（#21）。
+    ///
+    /// 400×300 的矩形内缩 25m 后一圈约 0.9km，3 圈 ≈ 2.7km；目标 15km
+    /// 无论怎么生成都到不了，日志里那个数就是用户该调到的目标。
+    #[test]
+    fn along_fence_capacity_matches_generated_length() {
+        let ring = rect_fence();
+        let (one_lap, cap) = along_fence_capacity(&ring, 25.0);
+        assert!(one_lap > 800.0 && one_lap < 1000.0, "一圈 {one_lap:.0}m");
+        assert!((cap - one_lap * MAX_FENCE_LAPS).abs() < 1e-6);
+        let r = route_along_fence(&ring, 15_000.0, 25.0, &[]).unwrap();
+        assert!(
+            r.length_m <= cap * 1.02,
+            "实际 {:.0}m 超过报出来的上限 {cap:.0}m",
+            r.length_m
+        );
+        assert!(
+            r.length_m > cap * 0.8,
+            "实际 {:.0}m 远低于上限 {cap:.0}m，上限报大了",
+            r.length_m
+        );
     }
 
     /// 骨架必须按给定顺序穿过点位——服务端判「按顺序通过所有点位」。
