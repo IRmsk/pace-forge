@@ -151,110 +151,9 @@ function enter(me) {
   initMap();
   loadRecords();
   loadEgress();
-  syncStatusAnchor();
+  // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
+  renderStatus();
   syncSubmitSummary();
-}
-
-/* ---------- 状态条 ---------- */
-let statusLastSubmitMs = 0;
-// 今天已有记录的里程。-1 表示记录还没加载，0 表示今天没跑。
-let statusTodayKm = -1;
-let statusCountdownTimer = null;
-// 记录缓存：跨过午夜后要按新日期重算「今日」，不能一直用加载时的结果。
-let statusRows = null;
-
-function fmtCountdown(sec) {
-  const s = Math.max(0, Math.ceil(sec));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function renderCountdown() {
-  const el = $('statCountdownValue');
-  const box = $('statCountdown');
-  if (!el) return;
-  // 定时器会跨过午夜；按缓存的记录重算，避免昨天的里程挂到新的一天。
-  if (statusRows) statusTodayKm = sumTodayKm(statusRows);
-  // 今日记录优先于 600 秒冷却：已经跑过就不该再显示「可提交」。
-  if (statusTodayKm > 0) {
-    el.textContent = `已跑 ${statusTodayKm.toFixed(2)} km`;
-    box?.classList.add('done');
-    box?.classList.remove('ready');
-    return;
-  }
-  box?.classList.remove('done');
-  if (!statusLastSubmitMs) {
-    el.textContent = '可提交';
-    box?.classList.add('ready');
-    return;
-  }
-  const left = 600 - (Date.now() - statusLastSubmitMs) / 1000;
-  el.textContent = left > 0 ? `${fmtCountdown(left)} 后可提交` : '可提交';
-  box?.classList.toggle('ready', left <= 0);
-}
-
-/// 今日里程：startTime 服务端有秒和毫秒两种口径。
-function sumTodayKm(rows) {
-  const now = new Date();
-  let sum = 0;
-  for (const r of rows || []) {
-    const st = Number(r.startTime ?? r.start_time) || 0;
-    if (!st) continue;
-    const d = new Date(st < 1e12 ? st * 1000 : st);
-    if (d.getFullYear() !== now.getFullYear() ||
-        d.getMonth() !== now.getMonth() ||
-        d.getDate() !== now.getDate()) continue;
-    sum += km(r, 'totalDistance', 'totalDis', 'total_distance', 'distance');
-  }
-  return sum;
-}
-
-/// 由记录列表刷新「今天跑没跑」。
-function setTodayRecords(rows) {
-  statusRows = rows || [];
-  statusTodayKm = sumTodayKm(statusRows);
-  renderCountdown();
-}
-
-/// 停止状态条倒计时。换号或页面销毁时调用，避免定时器继续跑。
-function stopSessionTimers() {
-  if (statusCountdownTimer) {
-    clearInterval(statusCountdownTimer);
-    statusCountdownTimer = null;
-  }
-}
-
-/// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
-function resetAccountStatus() {
-  statusRows = null;
-  statusTodayKm = -1;
-  statusLastSubmitMs = 0;
-  stopSessionTimers();
-  const cd = $('statCountdownValue');
-  if (cd) cd.textContent = '—';
-  $('statCountdown')?.classList.remove('done', 'ready');
-  const km = $('statKm');
-  if (km) km.textContent = '—';
-  const goal = $('statGoal');
-  if (goal) goal.textContent = '待查询';
-  const bar = $('statBar');
-  if (bar) bar.style.width = '0%';
-  const semOut = $('semOut');
-  if (semOut) semOut.innerHTML = '<div class="hint">切换账号后重新查询</div>';
-}
-
-function setCountdown(lastSubmitMs) {
-  statusLastSubmitMs = Number(lastSubmitMs) || 0;
-  renderCountdown();
-  if (statusCountdownTimer) clearInterval(statusCountdownTimer);
-  statusCountdownTimer = setInterval(renderCountdown, 1000);
-}
-
-function syncStatusAnchor() {
-  const el = $('statAnchor');
-  if (!el) return;
-  const lat = ($('llLat')?.value || '').trim();
-  const lng = ($('llLng')?.value || '').trim();
-  el.textContent = lat && lng ? `${lat}, ${lng}` : '配置锚点';
 }
 
 function syncSubmitSummary() {
@@ -430,7 +329,7 @@ function syncDurHint() {
 });
 ['llLat', 'llLng'].forEach(id => {
   const el = $(id);
-  if (el) el.addEventListener('input', syncStatusAnchor);
+  if (el) el.addEventListener('input', renderAnchor);
 });
 syncDurHint();
 

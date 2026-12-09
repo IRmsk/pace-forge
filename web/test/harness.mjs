@@ -93,6 +93,7 @@ export async function createConsole() {
   }
 
   const doc = window.document;
+  const RealDate = window.Date;
   const enter = (id, name = id) => {
     window.enter({ id, uid: id, name });
   };
@@ -113,6 +114,17 @@ export async function createConsole() {
     },
     /// 读取控制台里的全局状态（sessionUid() 等），只用于断言。
     read: (expr) => window.eval(expr),
+    /// 固定页面里的“现在”，用来模拟定时器跨过午夜；传 null 恢复真实时间。
+    setNow: (ms) => {
+      if (ms == null) { window.Date = RealDate; return; }
+      window.Date = class extends RealDate {
+        constructor(...args) {
+          if (args.length === 0) super(ms);
+          else super(...args);
+        }
+        static now() { return ms; }
+      };
+    },
     /// 等一轮微任务与定时器回调，让请求链推进到下一次 await。
     flush: (ms = 10) => new Promise((r) => setTimeout(r, ms)),
     text: (id) => doc.getElementById(id)?.textContent || '',

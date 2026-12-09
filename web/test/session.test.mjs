@@ -212,3 +212,54 @@ test('T4 提交进行中关闭确认层无效，请求结束后才关闭', async
   c.accounts.respond({ current: 'A', count: 1, ready: 1, accounts: [] });
   await c.flush();
 });
+
+test('T5 定时器跨过午夜后按新日期重算今日里程', async (t) => {
+  const c = await setup(t);
+  const at = (d, h, mi, s) => new Date(2026, 11, d, h, mi, s).getTime();
+
+  c.setNow(at(9, 23, 59, 30));
+  c.enter('A');
+  await c.flush();
+
+  c.records.respond({
+    records: [{
+      rrid: 1,
+      startTime: Math.floor(at(9, 23, 0, 0) / 1000),
+      totalDistance: 2000,
+      totalTime: 600,
+      complete: true,
+    }],
+  });
+  await c.flush();
+  assert.match(c.text('statCountdownValue'), /已跑 2\.00 km/);
+
+  // 定时器下一次触发时已经跨到第二天，昨天的记录不能算进今天。
+  c.setNow(at(10, 0, 0, 5));
+  c.window.renderStatus();
+  assert.ok(!c.text('statCountdownValue').includes('已跑'), '昨日的里程不应挂到新的一天');
+});
+
+test('T6 地图点选与清空锚点同步状态条和输入框', async (t) => {
+  const c = await setup(t);
+  c.enter('A');
+  await c.flush();
+
+  c.window.setPickLocation(31.2304, 121.4737, true);
+  assert.equal(c.document.getElementById('llLat').value, '31.230400');
+  assert.equal(c.document.getElementById('llLng').value, '121.473700');
+  assert.equal(c.document.getElementById('llCoord').value, 'gcj02');
+  assert.equal(c.text('statAnchor'), '31.230400, 121.473700');
+
+  c.window.clearLoc();
+  assert.equal(c.document.getElementById('llLat').value, '');
+  assert.equal(c.text('statAnchor'), '配置锚点');
+
+  // 手动输入走 input 事件，锚点文字立即跟上，不依赖地图。
+  c.document.getElementById('llLat').value = '30.5';
+  c.document.getElementById('llLng').value = '114.3';
+  c.document.getElementById('llLat').dispatchEvent(new c.window.Event('input'));
+  assert.equal(c.text('statAnchor'), '30.5, 114.3');
+
+  c.records.respond({ records: [] });
+  await c.flush();
+});
