@@ -311,7 +311,7 @@ $('logout').onclick = async () => {
   rememberConsoleToken(consoleToken);
   location.replace(location.origin + location.pathname);
 };
-$('reload').onclick = loadRecords;
+$('reload').onclick = () => { loadRecords(); loadAccounts({ force: true }); };
 
 $('rMode').onchange = () => {
   const v = $('rMode').value;
@@ -669,7 +669,7 @@ async function submitRun(p) {
       <div class="kv"><span>明细 key</span><b>${r.obsKeys || 0} 个已上传</b></div>
       ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono logpre" style="max-height:240px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}`;
     loadRecords();
-    loadAccounts();
+    loadAccounts({ force: true });
     revealResult();
   } catch (e) {
     closeRunReview(true);
@@ -952,17 +952,92 @@ function drawPreview(coords, fence, checkpoints) {
 
 /* ---------- 账号管理 ---------- */
 
-async function loadAccounts() {
+/* 每个账号的概况要各自打一次上游（记录 + 学期），列表每轮重渲染都重查会
+   撞上游限频。按 id 缓存 90 秒，提交/刷新时强制重查。 */
+const ACC_SUMMARY_TTL_MS = 90 * 1000;
+const accSummaryCache = new Map();    // id -> { at, data }
+const accSummaryInflight = new Map(); // id -> Promise<data>
+
+async function loadAccounts(opts) {
   try {
     const r = await api('/api/accounts');
     if (r.current) currentAccountId = r.current;
     renderAccounts(r);
     const cur = (r.accounts || []).find(a => a.current);
     setCountdown(cur ? cur.lastSubmitMs : 0);
+    loadAccountSummaries(r.accounts, opts && opts.force);
     return r;
   } catch (e) {
     $('accList').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   }
+}
+
+/* 概况只查已登录账号，并发压到 3：每个账号背后是两三个上游请求。 */
+function loadAccountSummaries(accounts, force) {
+  const queue = (accounts || []).filter(a => a.loggedIn);
+  const worker = async () => {
+    while (queue.length) await fillAccountSummary(queue.shift().id, force);
+  };
+  Promise.all([worker(), worker(), worker()]);
+}
+
+async function fillAccountSummary(id, force) {
+  const hit = accSummaryCache.get(id);
+  if (!force && hit && Date.now() - hit.at < ACC_SUMMARY_TTL_MS) {
+    paintAccountSummary(id, hit.data, null);
+    return;
+  }
+  let p = accSummaryInflight.get(id);
+  if (!p) {
+    p = api('/api/accounts/' + encodeURIComponent(id) + '/summary')
+      .then(data => {
+        accSummaryCache.set(id, { at: Date.now(), data });
+        return data;
+      })
+      .finally(() => accSummaryInflight.delete(id));
+    accSummaryInflight.set(id, p);
+  }
+  try {
+    paintAccountSummary(id, await p, null);
+  } catch (e) {
+    // 查失败就沿用上一次成功的数据，不要把已经有数的行刷成占位符
+    paintAccountSummary(id, hit ? hit.data : null, e.message);
+  }
+}
+
+/* 账号行里的一行概况；`d` 为空时只显示占位符。 */
+function summaryHtml(d) {
+  if (!d) return '<span class="dimtxt">—</span>';
+  const bits = [];
+  if (d.todayKm != null) {
+    bits.push(`<span><i>今日</i>${(Number(d.todayKm) || 0).toFixed(2)} km</span>`);
+  } else {
+    bits.push(`<span class="dimtxt" title="${esc(d.todayError || '')}"><i>今日</i>—</span>`);
+  }
+  const sm = d.semester || null;
+  if (sm) {
+    const done = (Number(sm.validDis) || 0) / 1000;
+    const target = (Number(sm.targetDis) || 0) / 1000;
+    if (target > 0) {
+      const pct = Math.min(100, Math.round(done / target * 100));
+      bits.push(`<span><i>学期有效</i>${done.toFixed(2)} / ${target.toFixed(2)} km · ${pct}%</span>`);
+    } else {
+      bits.push(`<span><i>学期有效</i>${done.toFixed(2)} km</span>`);
+    }
+    if (sm.daysLeft > 0) bits.push(`<span class="dimtxt"><i>剩</i>${sm.daysLeft} 天</span>`);
+  } else {
+    bits.push(`<span class="dimtxt" title="${esc(d.semesterError || '')}"><i>学期有效</i>—</span>`);
+  }
+  return bits.join('<span class="accsep">·</span>');
+}
+
+function paintAccountSummary(id, data, err) {
+  const row = Array.from(document.querySelectorAll('#accList .accrow'))
+    .find(el => el.dataset.id === id);
+  const meter = row && row.querySelector('.accmeter');
+  if (!meter) return; // 列表已重渲染，这一行已卸载
+  meter.innerHTML = summaryHtml(data);
+  meter.title = err ? '概况刷新失败：' + err : '';
 }
 
 function renderAccounts(r) {
@@ -976,11 +1051,15 @@ function renderAccounts(r) {
     const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
     const state = a.loggedIn ? '已登录'
       : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
+    const hit = accSummaryCache.get(a.id);
+    const meter = !a.loggedIn ? '<span class="dimtxt">—</span>'
+      : (hit ? summaryHtml(hit.data) : '<span class="dimtxt">读取中…</span>');
     return `<div class="accrow${a.current ? ' current' : ''}" data-id="${esc(a.id)}">
       <span class="accdot" style="background:${dot}"></span>
       <div class="accname">
         <b>${esc(a.label)}${a.current ? ' <span class="cur">当前</span>' : ''}</b>
         <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
+        <div class="accmeter">${meter}</div>
       </div>
       <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" ${a.current ? 'disabled' : ''}>切换</button>
       <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
@@ -1182,7 +1261,7 @@ $('accBatch').onclick = async () => {
     });
     m.innerHTML = `<b>完成：${r.submitted}/${r.total} 个已提交</b><pre class="mono logpre" style="white-space:pre-wrap;max-height:240px;overflow:auto;margin-top:6px">${lines.join('\n')}</pre>`;
     m.className = r.submitted === r.total ? 'msg ok' : 'msg warn';
-    await loadAccounts();
+    await loadAccounts({ force: true });
   } catch (e) {
     m.textContent = e.message;
     m.className = 'msg err';

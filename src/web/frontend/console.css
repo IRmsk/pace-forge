@@ -419,6 +419,13 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .accname b { font-size: var(--t-sm); }
 .accname .hint { font-size: var(--t-xs); }
 .accname .cur { color: var(--accent); font-size: var(--t-xs); }
+.accmeter {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+  margin-top: 3px; font-size: var(--t-xs); color: var(--dim);
+}
+.accmeter i { font-style: normal; color: var(--dim2); margin-right: 3px; }
+.accmeter .accsep { color: var(--dim2); opacity: .5; }
+.accmeter .dimtxt { color: var(--dim2); }
 .runform { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--s3); }
 .runform label { display: flex; flex-direction: column; font-size: var(--t-xs); color: var(--dim); gap: 5px; }
 .runform input, .runform select {

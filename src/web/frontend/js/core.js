@@ -311,7 +311,7 @@ $('logout').onclick = async () => {
   rememberConsoleToken(consoleToken);
   location.replace(location.origin + location.pathname);
 };
-$('reload').onclick = loadRecords;
+$('reload').onclick = () => { loadRecords(); loadAccounts({ force: true }); };
 
 $('rMode').onchange = () => {
   const v = $('rMode').value;
