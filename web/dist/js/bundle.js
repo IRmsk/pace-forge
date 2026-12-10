@@ -153,31 +153,8 @@ if (window.matchMedia) {
   if (mq.addEventListener) mq.addEventListener('change', follow);
 }
 
-/* ---------- 登录 ---------- */
-$('btn').onclick = async () => {
-  const u = $('u').value.trim(), p = $('p').value;
-  if (!u || !p) return setMsg('手机号和密码都要填', 'err');
-  $('btn').disabled = true;
-  setMsg('登录中…');
-  try {
-    await api('/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: u, password: p })
-    });
-    $('p').value = '';
-    // 身份与账号列表统一由 boot() 从 /api/me 重新同步，避免登录后列表停留在旧状态。
-    await boot();
-  } catch (e) {
-    setMsg(e.message, 'err');
-  } finally {
-    $('btn').disabled = false;
-  }
-};
-$('p').onkeydown = e => { if (e.key === 'Enter') $('btn').click(); };
-function setMsg(t, cls) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
-
 /* ---------- 进入主界面 ---------- */
+/// 工作台有数据范围时：写身份、加载该账号的记录。
 function enter(me) {
   // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
   applySession(me);
@@ -194,6 +171,37 @@ function enter(me) {
   // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
   renderStatus();
   syncSubmitSummary();
+  syncScopeControls();
+}
+
+/// 工作台没有数据范围时：账号列表和提交表单都在，只是数据面板空着。
+function enterWorkspace() {
+  applySession(null);
+  if (typeof closeRunReview === 'function') closeRunReview();
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  $('ava').textContent = '·';
+  $('uname').textContent = '未选择数据范围';
+  $('uinfo').textContent = '在账号列表点「查看」，选一个账号';
+  $('list').innerHTML = '<div class="empty">未选择数据范围 · 在账号列表点「查看」</div>';
+  initMap();
+  loadEgress();
+  renderStatus();
+  syncSubmitSummary();
+  syncScopeControls();
+}
+
+/// 数据范围决定退出账号、提交、查学期是否可用；账号管理不受它影响。
+function syncScopeControls() {
+  const out = $('logout');
+  if (out) out.disabled = !sessionUid();
+}
+
+/// 数据面板的入口守卫：没有范围时先让用户选账号，而不是等上游返回 401。
+function requireScope(message) {
+  if (sessionUid()) return true;
+  setOut(message || '先在账号列表点「查看」，选择要操作的账号', true);
+  return false;
 }
 
 function syncSubmitSummary() {
@@ -244,8 +252,9 @@ async function loadEgress() {
   }
 }
 $('logout').onclick = async () => {
-  // 退出登录 = 让服务端 token 失效 + 清本地登录态。
-  // 账号和存盘密码都留着，下次打开页面点「重登」即可，不用重新输密码。
+  // 退出账号 = 只结束当前账号的上游会话，保留密码与其他账号；控制台不退出。
+  // 顶栏的「锁定」才是离开系统的动作（仅配置了控制台口令时出现）。
+  if (!sessionUid() || $('logout').disabled) return;
   const btn = $('logout');
   btn.disabled = true;
   btn.textContent = '退出中…';
@@ -260,20 +269,25 @@ $('logout').onclick = async () => {
       alert('本地已退出，但服务端没有确认（网络或接口失败）。\n半小时内别重登，否则可能被锁一小时。');
     }
   } catch (e) {
-    alert('退出登录失败：' + e.message);
+    alert('退出账号失败：' + e.message);
     btn.disabled = false;
-    btn.textContent = '退出登录';
+    btn.textContent = '退出账号';
     return;
   }
-  // 清掉本地残留，避免任何 form/地图状态带回来。主题偏好是用户设置、
-  // 不属于登录态（#105）：清掉它等于每次退出登录都把配色重置回系统默认。
-  const keptTheme = savedTheme();
-  try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}
-  if (keptTheme) { try { localStorage.setItem(THEME_KEY, keptTheme); } catch (_) {} }
-  rememberConsoleToken(consoleToken);
-  location.replace(location.origin + location.pathname);
+  btn.textContent = '退出账号';
+  await boot();
 };
-$('reload').onclick = () => { loadRecords(); loadAccounts({ force: true }); };
+
+$('lock').onclick = () => {
+  // 只清本机保存的控制台口令；账号会话留在服务端，解锁后还在。
+  rememberConsoleToken('');
+  location.reload();
+};
+
+$('reload').onclick = () => {
+  if (sessionUid()) loadRecords();
+  loadAccounts({ force: true });
+};
 
 $('rMode').onchange = () => {
   const v = $('rMode').value;
@@ -377,6 +391,7 @@ function syncDurHint() {
 syncDurHint();
 
 $('planBtn').onclick = async () => {
+  if (!requireScope('先在账号列表点「查看」，选择要生成轨迹的账号')) return;
   let st = null;
   try { st = await resolveStartAt(); } catch (e) { if (e.message !== '已取消') setOut(e.message, true); return; }
   const dist = parseFloat($('rDist').value);
@@ -470,6 +485,11 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
+  if (!sessionUid()) {
+    $('settingsPanel').open = true;
+    $('semOut').innerHTML = '<div class="msg err">先在账号列表点「查看」，选择要查询的账号</div>';
+    return;
+  }
   // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
   const token = sessionToken();
   btn.disabled = true;
@@ -539,10 +559,11 @@ document.addEventListener('keydown', e => {
 let sessionId = '';
 let sessionEpoch = 0;
 
-/// 应用 /api/me 的身份。只有 id 变化时才递增代次并清掉上一账号的状态。
+/// 应用 /api/me 的身份。`me` 为空表示工作台没有数据范围：
+/// 同样递增代次、清掉上一账号的状态，让在途响应全部作废。
 function applySession(me) {
   const nextId = (me && (me.id || me.uid)) || '';
-  if (!nextId || nextId === sessionId) return;
+  if (nextId === sessionId) return;
   sessionId = nextId;
   sessionEpoch += 1;
   // 状态条、学期面板属于上一账号，先清空；查询失败时宁可显示未知。
@@ -728,6 +749,10 @@ function anchorText() {
 }
 
 function openRunReview(p) {
+  if (!sessionUid()) {
+    setOut('先在账号列表点「查看」，选择要提交的账号', true);
+    return;
+  }
   pendingRun = p;
   // 记下弹层展示的账号；提交时用它做服务端核对。
   p.accountId = sessionUid();
@@ -1104,8 +1129,11 @@ async function loadAccounts(opts) {
     if (!sessionIsCurrent(token)) return;
     renderAccounts(r);
     // 倒计时挂在当前身份上，不跟响应里的 current 走——身份只认 /api/me。
-    const cur = (r.accounts || []).find(a => a.id === sessionUid());
-    setCountdown(cur ? cur.lastSubmitMs : 0);
+    // 没有数据范围时保持未知，不能显示「可提交」。
+    if (sessionUid()) {
+      const cur = (r.accounts || []).find(a => a.id === sessionUid());
+      setCountdown(cur ? cur.lastSubmitMs : 0);
+    }
     loadAccountSummaries(r.accounts, opts && opts.force);
     return r;
   } catch (e) {
@@ -1186,7 +1214,7 @@ function renderAccounts(r) {
   $('accCount').textContent = `${r.count} 个 · ${r.ready} 个就绪`;
   const list = $('accList');
   if (!r.accounts || !r.accounts.length) {
-    list.innerHTML = '<div class="empty">还没有账号 · 在下面填手机号和密码，点「添加」</div>';
+    list.innerHTML = '<div class="empty">还没有账号 · 在下面填手机号和密码，点「添加」；添加后即可查看数据</div>';
     return;
   }
   list.innerHTML = r.accounts.map(a => {
@@ -1199,13 +1227,13 @@ function renderAccounts(r) {
     return `<div class="accrow${a.current ? ' current' : ''}" data-id="${esc(a.id)}">
       <span class="accdot" style="background:${dot}"></span>
       <div class="accname">
-        <b>${esc(a.label)}${a.current ? ' <span class="cur">当前</span>' : ''}</b>
+        <b>${esc(a.label)}${a.current ? ' <span class="cur">数据范围</span>' : ''}</b>
         <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
         <div class="accmeter">${meter}</div>
       </div>
-      <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" ${a.current ? 'disabled' : ''}>切换</button>
+      <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" title="把数据范围切到这个账号" ${a.current ? 'disabled' : ''}>查看</button>
       <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
-      <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出</button>
+      <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出登录</button>
       <button class="ghost mini" data-act="toggle"  data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
       <button class="ghost mini" data-act="del"     data-id="${esc(a.id)}" style="color:var(--danger)">删除</button>
     </div>`;
@@ -1223,14 +1251,14 @@ async function accountAction(act, id) {
   if (accActionBusy) return;
   accActionBusy = true;
   // 记下每个按钮原本的可用状态：失败或用户取消时按原样恢复，
-  // 不能一律恢复成可用（「退出」对未登录账号本来就该是禁用的）。
+  // 不能一律恢复成可用（「退出登录」对未登录账号本来就该是禁用的）。
   const btns = Array.from(document.querySelectorAll('#accList button[data-act]'));
   const prevDisabled = btns.map(b => b.disabled);
   btns.forEach(b => { b.disabled = true; });
   const m = $('accMsg');
   try {
     if (act === 'del') {
-      if (!confirm('删除这个账号？\n\n会先退出登录再删（不然服务端会话留活，下次登要锁一小时），存盘的密码也会一起删掉。\n\n只是想换账号的话，用旁边的「退出」——密码留着，随时重登。')) return;
+      if (!confirm('删除这个账号？\n\n会先退出登录再删（不然服务端会话留活，下次登要锁一小时），存盘的密码也会一起删掉。\n\n只是想停止使用某个账号的话，用旁边的「退出登录」——密码留着，随时重登。')) return;
       m.textContent = '退出登录中…';
       const url = '/api/accounts/' + encodeURIComponent(id);
       let r = await api(url, { method: 'DELETE' });
@@ -1248,7 +1276,7 @@ async function accountAction(act, id) {
         : (r.removed ? '已删除（服务端未确认退出，建议半小时内别重登）' : '已取消删除');
     } else if (act === 'switch') {
       await api('/api/accounts/' + encodeURIComponent(id) + '/switch', { method: 'POST' });
-      m.textContent = '已切换';
+      m.textContent = '已切换数据范围';
       await boot();
     } else if (act === 'login') {
       m.textContent = '登录中…';
@@ -1267,8 +1295,8 @@ async function accountAction(act, id) {
       m.textContent = '';
     }
     m.className = 'msg';
-    // 归属写操作可能改变服务端的当前账号（切换、重登、批量登录、删除或退出当前账号），
-    // 统一走 boot() 重新同步顶部身份与账号列表，避免界面身份和实际提交账号不一致。
+    // 切换、退出当前账号、删除或首次登录都可能改变数据范围；统一走 boot()，
+    // 让顶部身份、记录和账号列表一起刷新。
     await boot();
   } catch (e) {
     m.textContent = e.message;
@@ -1330,7 +1358,8 @@ $('accAdd').onclick = async () => {
     m.textContent = `已添加：${r.name || r.uid}`;
     $('accUser').value = '';
     $('accPass').value = '';
-    // 添加会登录并切到新账号；先 boot 才能让 enter() 看到 id 变化并清状态。
+    // 添加成功即完成登录；没有数据范围时服务端会把新账号设为默认范围。
+    // 先 boot 才能让 enter() 看到 id 变化并清空上一账号的状态。
     await boot();
   } catch (e) {
     m.textContent = e.message;
@@ -1354,7 +1383,7 @@ $('accLoginAll').onclick = async () => {
       m.textContent += ' · 失败：' + bad.map(x => x.error).slice(0, 3).join('；');
       m.className = 'msg warn';
     }
-    // 批量登录会把当前账号切到最后一个成功账号，界面身份要一起同步。
+    // 批量登录只补会话，不挪正在查看的数据范围；原来没有范围时用第一个成功的账号。
     if (r.ok > 0) await boot(); else await loadAccounts();
   } catch (e) {
     m.textContent = e.message;
@@ -2294,6 +2323,10 @@ document.addEventListener('change', (e) => {
 /* 记录列表、OBS 轨迹、单条详情与坐标探测。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 记录列表 ---------- */
 async function loadRecords() {
+  if (!sessionUid()) {
+    $('list').innerHTML = '<div class="empty">未选择数据范围 · 在账号列表点「查看」</div>';
+    return;
+  }
   // 请求期间可能切账号；代次变化说明响应已过期，直接丢弃，不能写进新账号的列表和状态条。
   const token = sessionToken();
   $('list').innerHTML = '<div class="empty"><span class="spin"></span> 加载中…</div>';
@@ -2723,63 +2756,68 @@ function pace(km, sec) {
 
 
 ;
-/* 启动入口：登录态判定、控制台解锁、账号选择与 boot()。加载顺序约束见 js/core.js 头注释。 */
+/* 启动入口：控制台解锁与工作台同步。
+ *
+ * 控制台会话是进入系统的凭证；账号只是工作台里管理的资源。没有当前账号时
+ * 仍然进工作台，由账号列表选择数据范围，不再退回登录页。加载顺序约束见
+ * js/core.js 头注释。
+ */
 /* ---------- 启动 ---------- */
-function showLogin() {
+function showGate() {
   $('app').style.display = 'none';
-  $('picker').style.display = 'none';
   $('login').style.display = '';
+  $('bootError').hidden = true;
 }
 
 function showConsoleUnlock(rejected) {
-  showLogin();
+  showGate();
+  $('consoleUnlock').hidden = false;
   $('consoleMsg').textContent = rejected ? '控制台口令不正确，请重试' : '';
   rememberConsoleToken('');
-  $('accountLogin').hidden = true;
-  $('consoleUnlock').hidden = false;
   $('consoleToken').focus();
 }
 
+function showBootError(message) {
+  showGate();
+  $('consoleUnlock').hidden = true;
+  $('bootError').hidden = false;
+  $('bootErrorText').textContent = message || '无法连接后端';
+}
+
 async function boot(candidate) {
-  let me;
+  let ws;
   try {
-    me = await api('/api/me', candidate ? { headers: { 'X-Pace-Token': candidate } } : undefined);
+    ws = await api('/api/console', candidate ? { headers: { 'X-Pace-Token': candidate } } : undefined);
   } catch (e) {
-    // Only the console password failure is 401 + console_auth; a vendor session
-    // expiring is 401 + auth and must show its message instead of the unlock box.
     if (e.status === 401 && e.kind === 'console_auth') {
       showConsoleUnlock(candidate || consoleToken);
       return;
     }
-    if (e.status !== 200) {
-      if (candidate) {
-        $('consoleMsg').textContent = e.message;
-      } else {
-        showLogin();
-        setMsg(e.message, 'err');
-      }
-      return;
-    }
-  }
-  if (candidate) rememberConsoleToken(candidate);
-  $('consoleUnlock').hidden = true;
-  $('accountLogin').hidden = false;
-  if (me) {
-    $('picker').style.display = 'none';
-    enter(me);
-    await loadAccounts();
+    showBootError(e.message);
     return;
   }
-  // 未登录时优先显示已有账号的选择界面。
-  showLogin();
-  try {
-    const r = await api('/api/accounts');
-    const usable = (r.accounts || []).filter(a => a.hasPassword);
-    if (usable.length) showPicker(usable, r);
-  } catch (e) {
-    if (e.status === 401 && e.kind === 'console_auth') showConsoleUnlock(consoleToken);
-    else setMsg(e.message, 'err');
+  if (candidate) rememberConsoleToken(candidate);
+  const lock = $('lock');
+  if (lock) lock.hidden = !ws.consoleAuth;
+  $('login').style.display = 'none';
+  $('bootError').hidden = true;
+  $('app').style.display = 'block';
+
+  let me = null;
+  if (ws.current) {
+    try {
+      me = await api('/api/me');
+    } catch (e) {
+      // 控制台入口已经通过；当前账号的会话失效交给账号行显示「重登」，
+      // 不能因此把整个工作台换成登录页。
+      if (e.status === 401 && e.kind === 'console_auth') {
+        showConsoleUnlock(consoleToken);
+        return;
+      }
+    }
   }
+  if (me) enter(me); else enterWorkspace();
+  await loadAccounts();
 }
 
 $('consoleUnlock').onsubmit = async (e) => {
@@ -2798,50 +2836,6 @@ $('consoleUnlock').onsubmit = async (e) => {
   }
 };
 
-function showPicker(list, r) {
-  $('login').style.display = 'none';
-  const box = $('picker');
-  box.style.display = 'flex';
-  box.innerHTML = `
-    <div class="pick-card">
-      <button class="ghost small theme-btn pick-theme" type="button" data-theme-toggle title="切换深浅色"></button>
-      <h1>选择账号</h1>
-      <p class="sub">库里存了 ${list.length} 个账号，点一下直接登录</p>
-      ${list.map(a => `
-        <button class="ghost pick-item" data-id="${esc(a.id)}">
-          <b>${esc(a.label)}</b>
-          <span class="sub2">${esc(a.username)} · ${esc(a.school || '—')}</span>
-        </button>`).join('')}
-      <button class="ghost" id="pickOther" style="width:100%;margin-top:6px">用其他账号登录</button>
-      <div class="msg" id="pickMsg"></div>
-    </div>`;
-  // picker 是动态渲染的，晚于 theme 初始化；补一次同步让图标和 aria 跟上当前主题。
-  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-
-  box.querySelectorAll('button[data-id]').forEach(b => {
-    b.onclick = async () => {
-      if (b.disabled) return;
-      // 登录请求没结算前禁用本卡片所有账号按钮，避免双击/连点重复提交
-      box.querySelectorAll('button[data-id]').forEach(x => { x.disabled = true; });
-      const m = $('pickMsg');
-      m.textContent = '登录中…';
-      m.className = 'msg';
-      try {
-        await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
-        // 登录后统一从 /api/me 取完整身份与账号列表，不以登录响应里的字段为准。
-        await boot();
-      } catch (e) {
-        m.textContent = e.message;
-        m.className = 'msg err';
-        box.querySelectorAll('button[data-id]').forEach(x => { x.disabled = false; });
-      }
-    };
-  });
-  $('pickOther').onclick = () => {
-    box.style.display = 'none';
-    box.innerHTML = '';
-    $('login').style.display = 'flex';
-  };
-}
+$('bootRetry').onclick = () => boot();
 
 boot();

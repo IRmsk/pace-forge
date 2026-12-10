@@ -18,7 +18,6 @@
   /* 主题相关的中性色：背景层、遮罩、阴影与状态底色都走令牌，
      浅色主题只覆盖这里，结构规则不重复写色值。 */
   --on-accent: #fff;
-  --overlay: rgba(15, 17, 21, .94);
   --bar-bg: rgba(15, 17, 21, .92);
   --bar-strong: rgba(23, 26, 33, .96);
   --strip-bg: #12151b;
@@ -71,7 +70,6 @@
   --danger-hi: #d32f26;
   --input: #f9fafc;
   --accent-dim: rgba(31, 111, 235, .12);
-  --overlay: rgba(242, 244, 248, .96);
   --bar-bg: rgba(255, 255, 255, .92);
   --bar-strong: rgba(255, 255, 255, .96);
   --strip-bg: #eaeef5;
@@ -115,7 +113,7 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 button:active:not(:disabled) { transform: scale(.98); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- 登录 / 账号选择 ---------- */
+/* ---------- 控制台入口 ---------- */
 #login {
   position: relative;
   max-width: 380px; margin: 10vh auto;
@@ -126,7 +124,7 @@ button:active:not(:disabled) { transform: scale(.98); }
 #login h1 { font-size: var(--t-xl); margin: 0 0 4px; font-weight: 700; letter-spacing: -.01em; }
 #login p.sub { color: var(--dim); font-size: var(--t-sm); margin: 0 0 var(--s6); }
 #login .mark { margin: 2px 0 0; font-size: var(--t-xs); color: var(--dim2); font-family: var(--mono); }
-#btn, #consoleUnlockBtn { width: 100%; min-height: 44px; }
+#consoleUnlockBtn { width: 100%; min-height: 44px; }
 .field { margin-bottom: var(--s4); }
 .field label { display: block; font-size: var(--t-xs); color: var(--dim); margin-bottom: 6px; }
 #login input {
@@ -138,22 +136,6 @@ button:active:not(:disabled) { transform: scale(.98); }
 }
 #login input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
 
-#picker { position: fixed; inset: 0; z-index: 1000; padding: 20px; overflow: auto; background: var(--overlay); }
-.pick-card {
-  position: relative;
-  margin: auto; max-width: 420px; width: 100%;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card);
-  padding: var(--s6);
-}
-.pick-theme { position: absolute; top: 14px; right: 14px; }
-.pick-card h1 { margin: 0 0 4px; font-size: var(--t-xl); font-weight: 700; }
-.pick-card p.sub { margin: 0 0 var(--s4); font-size: var(--t-sm); color: var(--dim); }
-.pick-item {
-  width: 100%; flex-direction: column; align-items: flex-start; gap: 2px;
-  text-align: left; padding: 12px 14px; margin-bottom: var(--s2); height: auto;
-}
-.pick-item b { font-size: var(--t-sm); }
-.pick-item .sub2 { font-size: var(--t-xs); color: var(--dim); font-variant-numeric: tabular-nums; }
 
 /* ---------- 通用控件 ---------- */
 button.ghost, button.danger, button.primary {
@@ -212,8 +194,10 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
 .brand-text b { font-size: var(--t-md); }
 .brand-text span { color: var(--dim); font-size: var(--t-xs); }
-.top-actions { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; }
 .theme-btn svg { width: 16px; height: 16px; fill: currentColor; }
+/* button 自带 display，会盖掉 [hidden] 的 UA 样式 */
+#lock[hidden] { display: none; }
 .theme-btn .theme-sun { display: none; }
 :root[data-theme="light"] .theme-btn .theme-sun { display: block; }
 :root[data-theme="light"] .theme-btn .theme-moon { display: none; }

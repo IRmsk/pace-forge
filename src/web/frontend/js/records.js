@@ -1,6 +1,10 @@
 /* 记录列表、OBS 轨迹、单条详情与坐标探测。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 记录列表 ---------- */
 async function loadRecords() {
+  if (!sessionUid()) {
+    $('list').innerHTML = '<div class="empty">未选择数据范围 · 在账号列表点「查看」</div>';
+    return;
+  }
   // 请求期间可能切账号；代次变化说明响应已过期，直接丢弃，不能写进新账号的列表和状态条。
   const token = sessionToken();
   $('list').innerHTML = '<div class="empty"><span class="spin"></span> 加载中…</div>';

@@ -64,12 +64,19 @@ export async function createConsole() {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 
   route('/api/health', () => respond({ ok: true, data: { version: 'test' } }));
-  // 默认未登录：boot() 只停在登录页，不自动进入控制台。
+  // 默认没有当前账号：boot() 直接进工作台，账号由用例自行 enter。
+  let meValue = null;
+  route('/api/console', () => respond({
+    ok: true,
+    data: { consoleAuth: false, current: meValue ? (meValue.id || meValue.uid) : null },
+  }));
   let meResponse = respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
   route('/api/me', () => meResponse);
 
   const records = deferred(route.bind(null, '/api/records'));
   const semester = deferred(route.bind(null, '/api/semester'));
+  // 账号概况单独匹配，别让它落进账号列表的队列里。
+  route(/\/api\/accounts\/[^/]+\/summary$/, () => respond({ ok: true, data: {} }));
   const accounts = deferred(route.bind(null, '/api/accounts'));
   const run = deferred(route.bind(null, '/api/run'));
 
@@ -98,6 +105,10 @@ export async function createConsole() {
     window.enter({ id, uid: id, name });
   };
 
+  // 初始 boot 会拉一次账号列表；先结算它，用例里的队列从 0 开始。
+  await new Promise((r) => setTimeout(r, 20));
+  if (accounts.pending) accounts.respond({ count: 0, ready: 0, accounts: [] });
+
   return {
     window,
     document: doc,
@@ -112,6 +123,7 @@ export async function createConsole() {
     enter,
     /// 设置 /api/me 的返回；传 null 恢复未登录。
     setMe: (me) => {
+      meValue = me;
       meResponse = me
         ? respond({ ok: true, data: me })
         : respond({ ok: false, error: '未登录', kind: 'auth' }, 401);

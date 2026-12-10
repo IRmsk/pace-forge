@@ -265,9 +265,11 @@ test('T6 地图点选与清空锚点同步状态条和输入框', async (t) => {
   await c.flush();
 });
 
-test('T8 退出登录不清掉主题偏好', async (t) => {
+test('T8 退出账号不清掉主题偏好', async (t) => {
   const c = await setup(t);
-  c.route('/api/logout', () => c.respond({ remoteLogout: true }));
+  c.setMe({ id: 'A', uid: 'A', name: 'Alice' });
+  c.enter('A');
+  c.route('/api/logout', () => c.respond({ ok: true, data: { remoteLogout: true } }));
   c.window.localStorage.setItem('pace.theme', 'light');
 
   c.document.getElementById('logout').onclick();
@@ -275,4 +277,48 @@ test('T8 退出登录不清掉主题偏好', async (t) => {
 
   // 主题是用户设置，不属于登录态；清掉它等于每次退出都把配色重置回系统默认。
   assert.equal(c.window.localStorage.getItem('pace.theme'), 'light');
+});
+test('T9 没有当前账号时直接进工作台，不请求记录', async (t) => {
+  const c = await setup(t);
+  await c.flush();
+
+  assert.equal(c.read('sessionUid()'), '');
+  assert.equal(c.document.getElementById('app').style.display, 'block');
+  assert.equal(c.document.getElementById('login').style.display, 'none');
+  assert.match(c.text('uname'), /未选择数据范围/);
+  assert.match(c.text('list'), /未选择数据范围/);
+  assert.equal(c.records.pending, 0, '没有数据范围时不该请求记录');
+});
+
+test('T10 退出当前账号后留在工作台，账号列表仍可用', async (t) => {
+  const c = await setup(t);
+  c.setMe({ id: 'A', uid: 'A', name: 'Alice' });
+  const p = c.window.boot();
+  await c.flush();
+  c.records.respond({ records: [] });
+  c.accounts.respond({
+    count: 1, ready: 1,
+    accounts: [{ id: 'A', current: true, label: 'Alice', loggedIn: true, hasPassword: true }],
+  });
+  await p;
+  await c.flush();
+  assert.equal(c.read('sessionUid()'), 'A');
+
+  // 服务端在退出当前账号后清空 current；页面应留在工作台。
+  c.setMe(null);
+  c.route('/api/logout', () => c.respond({ ok: true, data: { remoteLogout: true } }));
+  c.document.getElementById('logout').click();
+  await c.flush(60);
+
+  assert.equal(c.read('sessionUid()'), '');
+  assert.equal(c.document.getElementById('app').style.display, 'block');
+  assert.equal(c.document.getElementById('login').style.display, 'none');
+  assert.match(c.text('list'), /未选择数据范围/);
+
+  c.accounts.respond({
+    count: 1, ready: 0,
+    accounts: [{ id: 'A', current: false, label: 'Alice', username: 'alice', loggedIn: false, hasPassword: true, enabled: true }],
+  });
+  await c.flush();
+  assert.match(c.text('accList'), /待登录/);
 });

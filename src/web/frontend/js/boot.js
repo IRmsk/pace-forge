@@ -1,60 +1,65 @@
-/* 启动入口：登录态判定、控制台解锁、账号选择与 boot()。加载顺序约束见 js/core.js 头注释。 */
+/* 启动入口：控制台解锁与工作台同步。
+ *
+ * 控制台会话是进入系统的凭证；账号只是工作台里管理的资源。没有当前账号时
+ * 仍然进工作台，由账号列表选择数据范围，不再退回登录页。加载顺序约束见
+ * js/core.js 头注释。
+ */
 /* ---------- 启动 ---------- */
-function showLogin() {
+function showGate() {
   $('app').style.display = 'none';
-  $('picker').style.display = 'none';
   $('login').style.display = '';
+  $('bootError').hidden = true;
 }
 
 function showConsoleUnlock(rejected) {
-  showLogin();
+  showGate();
+  $('consoleUnlock').hidden = false;
   $('consoleMsg').textContent = rejected ? '控制台口令不正确，请重试' : '';
   rememberConsoleToken('');
-  $('accountLogin').hidden = true;
-  $('consoleUnlock').hidden = false;
   $('consoleToken').focus();
 }
 
+function showBootError(message) {
+  showGate();
+  $('consoleUnlock').hidden = true;
+  $('bootError').hidden = false;
+  $('bootErrorText').textContent = message || '无法连接后端';
+}
+
 async function boot(candidate) {
-  let me;
+  let ws;
   try {
-    me = await api('/api/me', candidate ? { headers: { 'X-Pace-Token': candidate } } : undefined);
+    ws = await api('/api/console', candidate ? { headers: { 'X-Pace-Token': candidate } } : undefined);
   } catch (e) {
-    // Only the console password failure is 401 + console_auth; a vendor session
-    // expiring is 401 + auth and must show its message instead of the unlock box.
     if (e.status === 401 && e.kind === 'console_auth') {
       showConsoleUnlock(candidate || consoleToken);
       return;
     }
-    if (e.status !== 200) {
-      if (candidate) {
-        $('consoleMsg').textContent = e.message;
-      } else {
-        showLogin();
-        setMsg(e.message, 'err');
-      }
-      return;
-    }
-  }
-  if (candidate) rememberConsoleToken(candidate);
-  $('consoleUnlock').hidden = true;
-  $('accountLogin').hidden = false;
-  if (me) {
-    $('picker').style.display = 'none';
-    enter(me);
-    await loadAccounts();
+    showBootError(e.message);
     return;
   }
-  // 未登录时优先显示已有账号的选择界面。
-  showLogin();
-  try {
-    const r = await api('/api/accounts');
-    const usable = (r.accounts || []).filter(a => a.hasPassword);
-    if (usable.length) showPicker(usable, r);
-  } catch (e) {
-    if (e.status === 401 && e.kind === 'console_auth') showConsoleUnlock(consoleToken);
-    else setMsg(e.message, 'err');
+  if (candidate) rememberConsoleToken(candidate);
+  const lock = $('lock');
+  if (lock) lock.hidden = !ws.consoleAuth;
+  $('login').style.display = 'none';
+  $('bootError').hidden = true;
+  $('app').style.display = 'block';
+
+  let me = null;
+  if (ws.current) {
+    try {
+      me = await api('/api/me');
+    } catch (e) {
+      // 控制台入口已经通过；当前账号的会话失效交给账号行显示「重登」，
+      // 不能因此把整个工作台换成登录页。
+      if (e.status === 401 && e.kind === 'console_auth') {
+        showConsoleUnlock(consoleToken);
+        return;
+      }
+    }
   }
+  if (me) enter(me); else enterWorkspace();
+  await loadAccounts();
 }
 
 $('consoleUnlock').onsubmit = async (e) => {
@@ -73,50 +78,6 @@ $('consoleUnlock').onsubmit = async (e) => {
   }
 };
 
-function showPicker(list, r) {
-  $('login').style.display = 'none';
-  const box = $('picker');
-  box.style.display = 'flex';
-  box.innerHTML = `
-    <div class="pick-card">
-      <button class="ghost small theme-btn pick-theme" type="button" data-theme-toggle title="切换深浅色"></button>
-      <h1>选择账号</h1>
-      <p class="sub">库里存了 ${list.length} 个账号，点一下直接登录</p>
-      ${list.map(a => `
-        <button class="ghost pick-item" data-id="${esc(a.id)}">
-          <b>${esc(a.label)}</b>
-          <span class="sub2">${esc(a.username)} · ${esc(a.school || '—')}</span>
-        </button>`).join('')}
-      <button class="ghost" id="pickOther" style="width:100%;margin-top:6px">用其他账号登录</button>
-      <div class="msg" id="pickMsg"></div>
-    </div>`;
-  // picker 是动态渲染的，晚于 theme 初始化；补一次同步让图标和 aria 跟上当前主题。
-  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-
-  box.querySelectorAll('button[data-id]').forEach(b => {
-    b.onclick = async () => {
-      if (b.disabled) return;
-      // 登录请求没结算前禁用本卡片所有账号按钮，避免双击/连点重复提交
-      box.querySelectorAll('button[data-id]').forEach(x => { x.disabled = true; });
-      const m = $('pickMsg');
-      m.textContent = '登录中…';
-      m.className = 'msg';
-      try {
-        await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
-        // 登录后统一从 /api/me 取完整身份与账号列表，不以登录响应里的字段为准。
-        await boot();
-      } catch (e) {
-        m.textContent = e.message;
-        m.className = 'msg err';
-        box.querySelectorAll('button[data-id]').forEach(x => { x.disabled = false; });
-      }
-    };
-  });
-  $('pickOther').onclick = () => {
-    box.style.display = 'none';
-    box.innerHTML = '';
-    $('login').style.display = 'flex';
-  };
-}
+$('bootRetry').onclick = () => boot();
 
 boot();
