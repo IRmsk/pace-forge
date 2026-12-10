@@ -20,6 +20,8 @@ const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 /* 验证过的控制台口令保存在当前标签页，并通过 X-Pace-Token 请求头传递。 */
 const CONSOLE_TOKEN_KEY = 'pace_console_token';
 let consoleToken = '';
+// 当前账号的 id（账号簿里的 key），提交确认时用 expectUid 核对，避免切号后写错账号。
+let currentAccountId = '';
 try {
   sessionStorage.removeItem('pf_token'); // 旧版曾直接保存网址中的口令
   consoleToken = sessionStorage.getItem(CONSOLE_TOKEN_KEY) || '';
@@ -89,6 +91,30 @@ const busy = (btn, on) => { if (btn) { btn.classList.toggle('busy', on); btn.dis
   } catch (_) { /* 无后端：留默认文案 */ }
 })();
 
+/* ---------- 密码显示开关 ---------- */
+/* 浏览器自带的显示按钮只在输入框聚焦且非空时出现；换成常驻按钮，空密码也能先切换。 */
+document.querySelectorAll('[data-pw-toggle]').forEach(btn => {
+  const input = $(btn.dataset.pwToggle);
+  if (!input) return;
+  const sync = () => {
+    const shown = input.type === 'text';
+    const label = shown ? '隐藏密码' : '显示密码';
+    btn.setAttribute('aria-pressed', String(shown));
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  };
+  btn.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    sync();
+    // 切换后把光标留在末尾，接着输入不会跳回开头。
+    const end = input.value.length;
+    input.focus({ preventScroll: true });
+    try { input.setSelectionRange(end, end); } catch (_) {}
+  });
+  sync();
+});
+
 /* ---------- 登录 ---------- */
 $('btn').onclick = async () => {
   const u = $('u').value.trim(), p = $('p').value;
@@ -113,7 +139,19 @@ $('p').onkeydown = e => { if (e.key === 'Enter') $('btn').click(); };
 function setMsg(t, cls) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
 
 /* ---------- 进入主界面 ---------- */
+// 状态数据属于哪个账号。currentAccountId 会被 loadAccounts() 提前改写，
+// 单靠它判断会漏掉清理；这里单独记一份，只有 enter() 能更新。
+let statusOwnerId = '';
 function enter(me) {
+  const nextId = (me && (me.id || me.uid)) || '';
+  if (nextId) currentAccountId = nextId;
+  // 状态条按账号隔离；换了账号先清空，查询失败时宁可显示未知，也不能留着旧数字。
+  if (nextId && nextId !== statusOwnerId) {
+    statusOwnerId = nextId;
+    resetAccountStatus();
+  }
+  // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
+  if (typeof closeRunReview === 'function') closeRunReview();
   $('login').style.display = 'none';
   $('app').style.display = 'block';
   $('ava').textContent = (me.name || me.username || '?').slice(0, 1);
@@ -122,6 +160,132 @@ function enter(me) {
   initMap();
   loadRecords();
   loadEgress();
+  syncStatusAnchor();
+  syncSubmitSummary();
+}
+
+/* ---------- 状态条 ---------- */
+let statusLastSubmitMs = 0;
+// 今天已有记录的里程。-1 表示记录还没加载，0 表示今天没跑。
+let statusTodayKm = -1;
+let statusCountdownTimer = null;
+// 记录缓存：跨过午夜后要按新日期重算「今日」，不能一直用加载时的结果。
+let statusRows = null;
+
+function fmtCountdown(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function renderCountdown() {
+  const el = $('statCountdownValue');
+  const box = $('statCountdown');
+  if (!el) return;
+  // 定时器会跨过午夜；按缓存的记录重算，避免昨天的里程挂到新的一天。
+  if (statusRows) statusTodayKm = sumTodayKm(statusRows);
+  // 今日记录优先于 600 秒冷却：已经跑过就不该再显示「可提交」。
+  if (statusTodayKm > 0) {
+    el.textContent = `已跑 ${statusTodayKm.toFixed(2)} km`;
+    box?.classList.add('done');
+    box?.classList.remove('ready');
+    return;
+  }
+  box?.classList.remove('done');
+  if (!statusLastSubmitMs) {
+    el.textContent = '可提交';
+    box?.classList.add('ready');
+    return;
+  }
+  const left = 600 - (Date.now() - statusLastSubmitMs) / 1000;
+  el.textContent = left > 0 ? `${fmtCountdown(left)} 后可提交` : '可提交';
+  box?.classList.toggle('ready', left <= 0);
+}
+
+/// 今日里程：startTime 服务端有秒和毫秒两种口径。
+function sumTodayKm(rows) {
+  const now = new Date();
+  let sum = 0;
+  for (const r of rows || []) {
+    const st = Number(r.startTime ?? r.start_time) || 0;
+    if (!st) continue;
+    const d = new Date(st < 1e12 ? st * 1000 : st);
+    if (d.getFullYear() !== now.getFullYear() ||
+        d.getMonth() !== now.getMonth() ||
+        d.getDate() !== now.getDate()) continue;
+    sum += km(r, 'totalDistance', 'totalDis', 'total_distance', 'distance');
+  }
+  return sum;
+}
+
+/// 由记录列表刷新「今天跑没跑」。
+function setTodayRecords(rows) {
+  statusRows = rows || [];
+  statusTodayKm = sumTodayKm(statusRows);
+  renderCountdown();
+}
+
+/// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
+function resetAccountStatus() {
+  statusRows = null;
+  statusTodayKm = -1;
+  statusLastSubmitMs = 0;
+  if (statusCountdownTimer) {
+    clearInterval(statusCountdownTimer);
+    statusCountdownTimer = null;
+  }
+  const cd = $('statCountdownValue');
+  if (cd) cd.textContent = '—';
+  $('statCountdown')?.classList.remove('done', 'ready');
+  const km = $('statKm');
+  if (km) km.textContent = '—';
+  const goal = $('statGoal');
+  if (goal) goal.textContent = '待查询';
+  const bar = $('statBar');
+  if (bar) bar.style.width = '0%';
+  const semOut = $('semOut');
+  if (semOut) semOut.innerHTML = '<div class="hint">切换账号后重新查询</div>';
+}
+
+function setCountdown(lastSubmitMs) {
+  statusLastSubmitMs = Number(lastSubmitMs) || 0;
+  renderCountdown();
+  if (statusCountdownTimer) clearInterval(statusCountdownTimer);
+  statusCountdownTimer = setInterval(renderCountdown, 1000);
+}
+
+function syncStatusAnchor() {
+  const el = $('statAnchor');
+  if (!el) return;
+  const lat = ($('llLat')?.value || '').trim();
+  const lng = ($('llLng')?.value || '').trim();
+  el.textContent = lat && lng ? `${lat}, ${lng}` : '配置锚点';
+}
+
+function syncSubmitSummary() {
+  const el = $('submitSummary');
+  if (!el) return;
+  const d = parseFloat($('rDist')?.value) || 0;
+  const dur = parseFloat($('rDur')?.value) || 0;
+  const [lo, hi] = paceRange();
+  const auto = $('rAutoDur')?.checked;
+  const durTxt = auto ? `${(d * lo).toFixed(1)}~${(d * hi).toFixed(1)} 分` : `${dur.toFixed(1)} 分`;
+  const when = $('rWhen');
+  const whenTxt = when ? when.options[when.selectedIndex].textContent : '现在';
+  el.innerHTML = `<b>${d.toFixed(2)} km</b><i>·</i><b>${durTxt}</b><i>·</i><span>配速 ${fmtPaceMin(lo)}–${fmtPaceMin(hi)}</span><i>·</i><span>${whenTxt}</span>`;
+}
+
+function syncSemesterStatus(done, target) {
+  const km = $('statKm');
+  const goal = $('statGoal');
+  const bar = $('statBar');
+  if (km) km.textContent = `${(done / 1000).toFixed(2)} km`;
+  if (goal) goal.textContent = target > 0 ? `/ ${(target / 1000).toFixed(1)} km` : '目标未下发';
+  if (bar) bar.style.width = `${target > 0 ? Math.min(100, done / target * 100) : 0}%`;
+}
+
+function revealResult() {
+  if (!window.matchMedia('(max-width: 1023px)').matches) return;
+  $('resultPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /* 出口 IP 自检（#10）：亮出提交时服务端用的公网出口 IP，不伪造、不选路。
@@ -171,7 +335,7 @@ $('logout').onclick = async () => {
   rememberConsoleToken(consoleToken);
   location.replace(location.origin + location.pathname);
 };
-$('reload').onclick = loadRecords;
+$('reload').onclick = () => { loadRecords(); loadAccounts({ force: true }); };
 
 $('rMode').onchange = () => {
   const v = $('rMode').value;
@@ -251,9 +415,10 @@ function syncDurHint() {
   } else {
     $('durHint').textContent = '';
   }
+  syncSubmitSummary();
 }
 
-['rAutoDur', 'rPaceMin', 'rPaceMax', 'rDist'].forEach(id => {
+['rAutoDur', 'rPaceMin', 'rPaceMax', 'rDist', 'rDur'].forEach(id => {
   const el = $(id);
   if (el) {
     el.oninput = syncDurHint;
@@ -262,6 +427,14 @@ function syncDurHint() {
     // 不然用户画完再去调距离，看到的还是旧差值。
     el.addEventListener('input', () => { if (strokes.length) redrawStrokes(); });
   }
+});
+['rWhen', 'rAt', 'rDays', 'rAgo'].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener('change', syncSubmitSummary);
+});
+['llLat', 'llLng'].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener('input', syncStatusAnchor);
 });
 syncDurHint();
 
@@ -346,9 +519,10 @@ $('planBtn').onclick = async () => {
       })()}
       <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
       ${issueHtml}
-      ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${r.logs.length} 条）</summary><pre class="mono" style="font-size:11px;max-height:200px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}
+      ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${r.logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}
       <div class="note">${esc(r.note)}</div>`;
     drawPreview(r.coords, r.fence, r.checkpoints);
+    revealResult();
   } catch (e) {
     setOut(e.message, true);
   } finally {
@@ -358,10 +532,14 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
+  // 查询期间可能切账号；响应回来时若账号已变，整段丢弃，避免写入上一账号的数据。
+  const owner = currentAccountId;
   btn.disabled = true;
+  $('settingsPanel').open = true;
   $('semOut').innerHTML = '<div class="hint"><span class="spin"></span> 查询中…</div>';
   try {
     const r = await api('/api/semester');
+    if (owner !== currentAccountId) return;
     if (r.summaryError) {
       $('semOut').innerHTML = `<div class="msg err">${esc(r.summaryError)}</div>`;
       return;
@@ -370,6 +548,7 @@ $('semBtn').onclick = async () => {
     const g = r.goal || {};
     const done = sm.semesterValidDis || 0;
     const target = g.targetDis || 0;
+    syncSemesterStatus(done, target);
     const pct = target > 0 ? Math.min(100, done / target * 100) : 0;
     $('semOut').innerHTML = `
       <div class="kv"><span>学期</span><b>${esc(sm.sname || '—')}</b></div>
@@ -391,9 +570,21 @@ $('semBtn').onclick = async () => {
       ` : '<div class="hint" style="margin-top:8px">未取到学期目标</div>'}
       ${r.goalError ? `<div class="msg warn" style="margin-top:6px">${esc(r.goalError)}</div>` : ''}`;
   } catch (e) {
+    if (owner !== currentAccountId) return;
     $('semOut').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false;
   }
 };
+
+/* 「更多状态」是 details，默认点外面不会收起；点空白或按 Esc 关掉。 */
+document.addEventListener('click', e => {
+  const more = document.querySelector('.status-more');
+  if (more && more.open && !more.contains(e.target)) more.open = false;
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const more = document.querySelector('.status-more');
+  if (more && more.open) more.open = false;
+});
 

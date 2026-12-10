@@ -1,10 +1,14 @@
 /* 记录列表、OBS 轨迹、单条详情与坐标探测。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 记录列表 ---------- */
 async function loadRecords() {
+  // 请求期间可能切账号；旧账号的响应晚到就丢弃，不能写进新账号的列表和状态条。
+  const owner = currentAccountId;
   $('list').innerHTML = '<div class="empty"><span class="spin"></span> 加载中…</div>';
   try {
     const data = await api('/api/records?page=1&size=20&type=1');
+    if (owner !== currentAccountId) return;
     const rows = pickRows(data);
+    setTodayRecords(rows);
     if (!rows.length) {
       $('list').innerHTML = '<div class="empty">这个学期还没有跑步记录</div>';
       return;
@@ -42,6 +46,7 @@ async function loadRecords() {
     });
     selectRec(rows[0], document.querySelector('.rec'));
   } catch (e) {
+    if (owner !== currentAccountId) return;
     $('list').innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(e.message) + '</div>';
   }
 }
@@ -236,7 +241,7 @@ function detailHtml(d, n) {
   // rrid 放第一行：报 issue 时它是最常被要的东西，藏在列表里翻起来麻烦
   const rid = g('rrid', g('recordId', g('id')));
   const rows = [
-    ...(rid ? [['记录编号', 'rrid ' + rid]] : []),
+    ...(rid ? [['rrid', String(rid), 'mono']] : []),
     ['总距离', dist.toFixed(2) + ' km'],
     ['有效距离', vdist.toFixed(2) + ' km'],
     ['总时长', fmtDur(secs)],
@@ -253,7 +258,11 @@ function detailHtml(d, n) {
   if (d.jsonFromObs === 1 && n === 0) {
     rows.push(['轨迹来源', 'App 本地库（服务端不存轨迹点）']);
   }
-  return '<div class="kv">' + rows.map(([k, v]) => `<span>${k}</span><span>${esc(String(v))}</span>`).join('') + '</div>';
+  const wide = new Set(['未通过规则', '未达标原因', '轨迹来源']);
+  const mono = new Set(['rrid']);
+  return '<div class="detail-grid">' + rows.map(([k, v]) =>
+    `<div class="stat${wide.has(k) ? ' wide' : ''}"><span>${k}</span><b${mono.has(k) ? ' class="mono"' : ''}>${esc(String(v))}</b></div>`
+  ).join('') + '</div>';
 }
 
 /* ---------- 轨迹自动探测 ----------

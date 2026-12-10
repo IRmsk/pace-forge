@@ -36,10 +36,10 @@ use crate::web::http::{
 };
 use crate::web::state::{AccountSessionAction, Shared, State, lock_state};
 use routes::{
-    handle_accounts, handle_add_account, handle_batch, handle_blockers_get, handle_blockers_put,
-    handle_cheat, handle_del_account, handle_device_get, handle_device_put, handle_egress_put,
-    handle_fences, handle_login, handle_login_all, handle_login_one, handle_logout_one,
-    handle_netcheck, handle_obs_fetch, handle_plan, handle_points, handle_raw,
+    handle_account_summary, handle_accounts, handle_add_account, handle_batch, handle_blockers_get,
+    handle_blockers_put, handle_cheat, handle_del_account, handle_device_get, handle_device_put,
+    handle_egress_put, handle_fences, handle_login, handle_login_all, handle_login_one,
+    handle_logout_one, handle_netcheck, handle_obs_fetch, handle_plan, handle_points, handle_raw,
     handle_record_detail, handle_records, handle_run, handle_semester, handle_starttimes,
     handle_switch, handle_toggle,
 };
@@ -325,6 +325,7 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
                 let action = it.next().unwrap_or("");
                 let force = query_param(&query, "force").is_some_and(|v| v == "1" || v == "true");
                 return match (method, action) {
+                    (Method::Get, "summary") => handle_account_summary(request, state, &id),
                     (Method::Delete, "") => handle_del_account(request, state, &id, force),
                     (Method::Post, "switch") => handle_switch(request, state, &id),
                     (Method::Post, "logout") => handle_logout_one(request, state, &id),
