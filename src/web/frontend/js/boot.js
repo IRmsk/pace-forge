@@ -46,6 +46,7 @@ async function boot(candidate) {
   $('app').style.display = 'block';
 
   let me = null;
+  let scopeError = '';
   if (ws.current) {
     try {
       me = await api('/api/me');
@@ -56,9 +57,12 @@ async function boot(candidate) {
         showConsoleUnlock(consoleToken);
         return;
       }
+      // 降级进空范围，但把原因露出来：否则「查看」后反复掉回空范围，
+      // 看起来像按钮失灵。
+      scopeError = e.message;
     }
   }
-  if (me) enter(me); else enterWorkspace();
+  if (me) enter(me); else enterWorkspace(scopeError);
   await loadAccounts();
 }
 

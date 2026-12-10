@@ -341,3 +341,21 @@ test('T11 /api/me 失败时不按列表的 current 标数据范围', async (t) =
   const view = c.document.querySelector('button[data-act="switch"]');
   assert.equal(view.disabled, false, '「查看」必须可用，否则用户被卡住');
 });
+test('T12 /api/me 失败时状态条给出原因，不是静默空范围', async (t) => {
+  const c = await setup(t);
+  c.setConsoleCurrent('A');
+  c.setMeError('HTTP 500：响应不是 JSON');
+
+  const p = c.window.boot();
+  await c.flush();
+  c.accounts.respond({
+    count: 1, ready: 1,
+    accounts: [{ id: 'A', current: true, label: 'Alice', username: 'alice', loggedIn: true, hasPassword: true, enabled: true }],
+  });
+  await p;
+  await c.flush();
+
+  assert.equal(c.read('sessionUid()'), '');
+  assert.match(c.text('uinfo'), /当前账号加载失败/);
+  assert.match(c.text('uinfo'), /HTTP 500/);
+});

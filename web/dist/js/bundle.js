@@ -164,7 +164,9 @@ function enter(me) {
   $('app').style.display = 'block';
   $('ava').textContent = (me.name || me.username || '?').slice(0, 1);
   $('uname').textContent = me.name || me.username;
-  $('uinfo').textContent = [me.campus_name, me.depart, me.grade_class].filter(Boolean).join(' · ') || '—';
+  const info = $('uinfo');
+  info.textContent = [me.campus_name, me.depart, me.grade_class].filter(Boolean).join(' · ') || '—';
+  info.title = '';
   initMap();
   loadRecords();
   loadEgress();
@@ -175,14 +177,19 @@ function enter(me) {
 }
 
 /// 工作台没有数据范围时：账号列表和提交表单都在，只是数据面板空着。
-function enterWorkspace() {
+/// `reason` 非空表示当前账号身份加载失败，把它露在状态条上，避免像按钮失灵。
+function enterWorkspace(reason) {
   applySession(null);
   if (typeof closeRunReview === 'function') closeRunReview();
   $('login').style.display = 'none';
   $('app').style.display = 'block';
   $('ava').textContent = '·';
   $('uname').textContent = '未选择数据范围';
-  $('uinfo').textContent = '在账号列表点「查看」，选一个账号';
+  const info = $('uinfo');
+  info.textContent = reason
+    ? `当前账号加载失败：${reason}`
+    : '在账号列表点「查看」，选一个账号';
+  info.title = reason || '';
   $('list').innerHTML = '<div class="empty">未选择数据范围 · 在账号列表点「查看」</div>';
   initMap();
   loadEgress();
@@ -2809,6 +2816,7 @@ async function boot(candidate) {
   $('app').style.display = 'block';
 
   let me = null;
+  let scopeError = '';
   if (ws.current) {
     try {
       me = await api('/api/me');
@@ -2819,9 +2827,12 @@ async function boot(candidate) {
         showConsoleUnlock(consoleToken);
         return;
       }
+      // 降级进空范围，但把原因露出来：否则「查看」后反复掉回空范围，
+      // 看起来像按钮失灵。
+      scopeError = e.message;
     }
   }
-  if (me) enter(me); else enterWorkspace();
+  if (me) enter(me); else enterWorkspace(scopeError);
   await loadAccounts();
 }
 

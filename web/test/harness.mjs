@@ -133,6 +133,10 @@ export async function createConsole() {
     },
     /// 只设置 /api/console 的 current，保留 /api/me 原返回（T11 用）。
     setConsoleCurrent: (id) => { consoleCurrent = id; },
+    /// 让 /api/me 返回指定错误，模拟身份接口故障（T12 用）。
+    setMeError: (message, status = 500) => {
+      meResponse = respond({ ok: false, error: message, kind: 'auth' }, status);
+    },
     /// 读取控制台里的全局状态（sessionUid() 等），只用于断言。
     read: (expr) => window.eval(expr),
     /// 固定页面里的“现在”，用来模拟定时器跨过午夜；传 null 恢复真实时间。
