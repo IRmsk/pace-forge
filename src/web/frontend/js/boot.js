@@ -79,6 +79,7 @@ function showPicker(list, r) {
   box.style.display = 'flex';
   box.innerHTML = `
     <div class="pick-card">
+      <button class="ghost small theme-btn pick-theme" type="button" data-theme-toggle title="切换深浅色"></button>
       <h1>选择账号</h1>
       <p class="sub">库里存了 ${list.length} 个账号，点一下直接登录</p>
       ${list.map(a => `
@@ -89,6 +90,8 @@ function showPicker(list, r) {
       <button class="ghost" id="pickOther" style="width:100%;margin-top:6px">用其他账号登录</button>
       <div class="msg" id="pickMsg"></div>
     </div>`;
+  // picker 是动态渲染的，晚于 theme 初始化；补一次同步让图标和 aria 跟上当前主题。
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 
   box.querySelectorAll('button[data-id]').forEach(b => {
     b.onclick = async () => {

@@ -11,6 +11,8 @@
 
 <!-- 登录 -->
 <div id="login">
+  <!-- 图标与 aria 由 core.js 注入；登录页、账号选择器与顶栏共用同一套开关逻辑。 -->
+  <button class="ghost small theme-btn login-theme" type="button" data-theme-toggle title="切换深浅色"></button>
   <h1>运动世界校园</h1>
   <form id="consoleUnlock" method="post" autocomplete="off" hidden>
     <div class="field">
@@ -60,6 +62,7 @@
     <div class="top-actions">
       <button class="ghost small" id="semBtn">查学期</button>
       <button class="ghost small" id="reload">刷新</button>
+      <button class="ghost small theme-btn" id="themeBtn" type="button" data-theme-toggle title="切换深浅色"></button>
       <button class="ghost small" id="logout" title="让服务端 token 失效；账号和密码都保留，下次点「重登」即可">退出</button>
     </div>
   </header>
