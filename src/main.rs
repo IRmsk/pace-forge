@@ -360,13 +360,14 @@ fn dry_run(dist_km: f64, dur_min: f64) {
         eprintln!("未登录：先通过 Web 控制台登录一次（会话存在 $HOME/.pace-forge/session.json）");
         std::process::exit(EXIT_AUTH);
     }
-    let client =
-        pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::default())
-            .with_credentials(pace_forge::api::client::Credentials {
-                uid: Some(sess.uid.clone()),
-                token: Some(sess.token.clone()),
-                unid: Some(sess.unid.clone()),
-            });
+    let client = pace_forge::api::client::Client::new(
+        pace_forge::api::client::DeviceProfile::for_account(&sess.username),
+    )
+    .with_credentials(pace_forge::api::client::Credentials {
+        uid: Some(sess.uid.clone()),
+        token: Some(sess.token.clone()),
+        unid: Some(sess.unid.clone()),
+    });
 
     // 中心点必须从真实围栏反推。
     //
@@ -550,7 +551,7 @@ fn local_check(dist_km: f64, dur_min: f64) {
 /// 密码在 accounts.json 里是加密存的，这里解出来直接用，不用重新输入。
 fn do_login(username: &str, password: &str) {
     use pace_forge::api::{client, login as login_api, session};
-    let mut c = client::Client::new(client::DeviceProfile::default());
+    let mut c = client::Client::new(client::DeviceProfile::for_account(username));
     match login_api::login(&mut c, username, password) {
         Ok(login_api::LoginOutcome::Ok(prof)) => {
             let creds = &c.creds;
@@ -613,7 +614,7 @@ fn do_relogin() {
         }
     };
 
-    let mut c = client::Client::new(client::DeviceProfile::default());
+    let mut c = client::Client::new(client::DeviceProfile::for_account(&acc.username));
     match login_api::login(&mut c, &acc.username, &password) {
         Ok(login_api::LoginOutcome::Ok(prof)) => {
             let creds = &c.creds;
@@ -677,13 +678,14 @@ fn do_logout() {
             s.username.clone(),
         )
     };
-    let mut client =
-        pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::default())
-            .with_credentials(pace_forge::api::client::Credentials {
-                token: Some(token),
-                uid: Some(uid),
-                unid: Some(unid),
-            });
+    let mut client = pace_forge::api::client::Client::new(
+        pace_forge::api::client::DeviceProfile::for_account(&username),
+    )
+    .with_credentials(pace_forge::api::client::Credentials {
+        token: Some(token),
+        uid: Some(uid),
+        unid: Some(unid),
+    });
 
     match pace_forge::api::login::logout(&mut client) {
         Ok(true) => println!("✅ 服务端已注销 {username}"),
@@ -755,13 +757,12 @@ fn do_review(n: u32) {
         eprintln!("未登录：先执行 `pace-forge web` 在网页里登录一次");
         std::process::exit(EXIT_AUTH);
     }
-    let c = client::Client::new(client::DeviceProfile::default()).with_credentials(
-        client::Credentials {
+    let c = client::Client::new(client::DeviceProfile::for_account(&sess.username))
+        .with_credentials(client::Credentials {
             uid: Some(sess.uid.clone()),
             token: Some(sess.token.clone()),
             unid: Some(sess.unid.clone()),
-        },
-    );
+        });
     let list = match records::list_records(&c, 1, n, 0) {
         Ok(v) => v,
         Err(e) => {
@@ -1105,13 +1106,12 @@ fn do_export_records(rest: &[String]) {
         eprintln!("未登录：先执行 `pace-forge web` 在网页里登录一次");
         std::process::exit(EXIT_AUTH);
     }
-    let c = client::Client::new(client::DeviceProfile::default()).with_credentials(
-        client::Credentials {
+    let c = client::Client::new(client::DeviceProfile::for_account(&sess.username))
+        .with_credentials(client::Credentials {
             uid: Some(sess.uid.clone()),
             token: Some(sess.token.clone()),
             unid: Some(sess.unid.clone()),
-        },
-    );
+        });
 
     let list = match records::list_records(&c, 1, n, 1) {
         Ok(v) => v,
@@ -1241,13 +1241,14 @@ fn do_cheat() {
         eprintln!("未登录：先执行 `pace-forge web` 在网页里登录一次");
         std::process::exit(EXIT_AUTH);
     }
-    let client =
-        pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::default())
-            .with_credentials(pace_forge::api::client::Credentials {
-                uid: Some(sess.uid.clone()),
-                token: Some(sess.token.clone()),
-                unid: Some(sess.unid.clone()),
-            });
+    let client = pace_forge::api::client::Client::new(
+        pace_forge::api::client::DeviceProfile::for_account(&sess.username),
+    )
+    .with_credentials(pace_forge::api::client::Credentials {
+        uid: Some(sess.uid.clone()),
+        token: Some(sess.token.clone()),
+        unid: Some(sess.unid.clone()),
+    });
     let mut last = String::new();
     match pace_forge::api::cheat::query(&client, 1, &mut |l| {
         last = l.to_string();
@@ -1277,13 +1278,14 @@ fn show_semester() {
         eprintln!("未登录：先执行 `pace-forge web` 在网页里登录一次");
         std::process::exit(EXIT_AUTH);
     }
-    let client =
-        pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::default())
-            .with_credentials(pace_forge::api::client::Credentials {
-                uid: Some(sess.uid.clone()),
-                token: Some(sess.token.clone()),
-                unid: Some(sess.unid.clone()),
-            });
+    let client = pace_forge::api::client::Client::new(
+        pace_forge::api::client::DeviceProfile::for_account(&sess.username),
+    )
+    .with_credentials(pace_forge::api::client::Credentials {
+        uid: Some(sess.uid.clone()),
+        token: Some(sess.token.clone()),
+        unid: Some(sess.unid.clone()),
+    });
 
     let goal = semester::fetch_goal(&client, 1);
     match semester::fetch_summary(&client) {
@@ -1366,13 +1368,14 @@ fn run_with_start(
         eprintln!("未登录：先执行 `pace-forge web` 在网页里登录一次");
         std::process::exit(EXIT_AUTH);
     }
-    let client =
-        pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::default())
-            .with_credentials(pace_forge::api::client::Credentials {
-                uid: Some(sess.uid.clone()),
-                token: Some(sess.token.clone()),
-                unid: Some(sess.unid.clone()),
-            });
+    let client = pace_forge::api::client::Client::new(
+        pace_forge::api::client::DeviceProfile::for_account(&sess.username),
+    )
+    .with_credentials(pace_forge::api::client::Credentials {
+        uid: Some(sess.uid.clone()),
+        token: Some(sess.token.clone()),
+        unid: Some(sess.unid.clone()),
+    });
 
     // 中心点同样必须从真实围栏反推，不能用默认的 (0,0)。
     // PACE_CENTER_LAT / PACE_CENTER_LNG 显式给了锚点就优先用（自由跑换城市跑、
@@ -1585,12 +1588,14 @@ fn ai_client() -> pace_forge::api::client::Client {
         eprintln!("未登录：先执行 `pace-forge web` 在网页里登录一次");
         std::process::exit(EXIT_AUTH);
     }
-    pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::default())
-        .with_credentials(pace_forge::api::client::Credentials {
-            uid: Some(sess.uid.clone()),
-            token: Some(sess.token.clone()),
-            unid: Some(sess.unid.clone()),
-        })
+    pace_forge::api::client::Client::new(pace_forge::api::client::DeviceProfile::for_account(
+        &sess.username,
+    ))
+    .with_credentials(pace_forge::api::client::Credentials {
+        uid: Some(sess.uid.clone()),
+        token: Some(sess.token.clone()),
+        unid: Some(sess.unid.clone()),
+    })
 }
 
 fn do_ai_list() {

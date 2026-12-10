@@ -46,7 +46,8 @@ pub(crate) fn handle_login(
         }
     }
 
-    let mut client = Client::new(DeviceProfile::default());
+    // 登录前已知手机号，用它作作用域，登录与提交使用同一台设备。
+    let mut client = Client::new(DeviceProfile::for_account(&username));
     match login(&mut client, &username, &password) {
         Ok(LoginOutcome::Ok(profile)) => {
             let mut st = lock_state(&state);
