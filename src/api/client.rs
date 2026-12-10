@@ -964,7 +964,7 @@ mod tests {
         std::fs::write(device_id_path_in(t.home(), ""), old_id).unwrap();
 
         let base = t.home().to_path_buf();
-        let handles: Vec<_> = ["13800000000", "13900000000", "13700000000"]
+        let handles: Vec<_> = ["13800000000", "13900000000", "13812348888"]
             .iter()
             .map(|scope| {
                 let base = base.clone();
