@@ -263,3 +263,15 @@ test('T6 地图点选与清空锚点同步状态条和输入框', async (t) => {
   c.records.respond({ records: [] });
   await c.flush();
 });
+
+test('T8 退出登录不清掉主题偏好', async (t) => {
+  const c = await setup(t);
+  c.route('/api/logout', () => c.respond({ remoteLogout: true }));
+  c.window.localStorage.setItem('pace.theme', 'light');
+
+  c.document.getElementById('logout').onclick();
+  await c.flush(80);
+
+  // 主题是用户设置，不属于登录态；清掉它等于每次退出都把配色重置回系统默认。
+  assert.equal(c.window.localStorage.getItem('pace.theme'), 'light');
+});

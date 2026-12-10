@@ -265,8 +265,11 @@ $('logout').onclick = async () => {
     btn.textContent = '退出登录';
     return;
   }
-  // 清掉本地残留，避免任何 form/地图状态带回来
+  // 清掉本地残留，避免任何 form/地图状态带回来。主题偏好是用户设置、
+  // 不属于登录态（#105）：清掉它等于每次退出登录都把配色重置回系统默认。
+  const keptTheme = savedTheme();
   try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}
+  if (keptTheme) { try { localStorage.setItem(THEME_KEY, keptTheme); } catch (_) {} }
   rememberConsoleToken(consoleToken);
   location.replace(location.origin + location.pathname);
 };

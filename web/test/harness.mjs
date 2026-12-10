@@ -101,6 +101,10 @@ export async function createConsole() {
   return {
     window,
     document: doc,
+    /// 追加一条接口路由（T8 这类一次性场景用），与内置 deferred 路由同权。
+    route,
+    /// 构造与 api() 读取方式一致的响应体。
+    respond,
     records,
     semester,
     accounts,
