@@ -66,9 +66,11 @@ export async function createConsole() {
   route('/api/health', () => respond({ ok: true, data: { version: 'test' } }));
   // 默认没有当前账号：boot() 直接进工作台，账号由用例自行 enter。
   let meValue = null;
+  // 单独模拟服务端 current 与 /api/me 不一致的情况（T11）。
+  let consoleCurrent = null;
   route('/api/console', () => respond({
     ok: true,
-    data: { consoleAuth: false, current: meValue ? (meValue.id || meValue.uid) : null },
+    data: { consoleAuth: false, current: consoleCurrent },
   }));
   let meResponse = respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
   route('/api/me', () => meResponse);
@@ -124,10 +126,13 @@ export async function createConsole() {
     /// 设置 /api/me 的返回；传 null 恢复未登录。
     setMe: (me) => {
       meValue = me;
+      consoleCurrent = me ? (me.id || me.uid) : null;
       meResponse = me
         ? respond({ ok: true, data: me })
         : respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
     },
+    /// 只设置 /api/console 的 current，保留 /api/me 原返回（T11 用）。
+    setConsoleCurrent: (id) => { consoleCurrent = id; },
     /// 读取控制台里的全局状态（sessionUid() 等），只用于断言。
     read: (expr) => window.eval(expr),
     /// 固定页面里的“现在”，用来模拟定时器跨过午夜；传 null 恢复真实时间。

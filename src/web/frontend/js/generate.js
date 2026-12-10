@@ -422,7 +422,8 @@ async function loadAccounts(opts) {
   }
 }
 
-/* 概况只查已登录账号，并发压到 3：每个账号背后是两三个上游请求。 */
+/* 概况是账号列表本身的内容：没有数据范围也照常展示，用来挑账号。
+   只查已登录账号，按 id 缓存 90 秒、并发压到 3，重复渲染不会重新打上游。 */
 function loadAccountSummaries(accounts, force) {
   const queue = (accounts || []).filter(a => a.loggedIn);
   const worker = async () => {
@@ -497,27 +498,31 @@ function renderAccounts(r) {
     list.innerHTML = '<div class="empty">还没有账号 · 在下面填手机号和密码，点「添加」；添加后即可查看数据</div>';
     return;
   }
-  list.innerHTML = r.accounts.map(a => {
-    const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
-    const state = a.loggedIn ? '已登录'
-      : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
-    const hit = accSummaryCache.get(a.id);
-    const meter = !a.loggedIn ? '<span class="dimtxt">—</span>'
-      : (hit ? summaryHtml(hit.data) : '<span class="dimtxt">读取中…</span>');
-    return `<div class="accrow${a.current ? ' current' : ''}" data-id="${esc(a.id)}">
-      <span class="accdot" style="background:${dot}"></span>
-      <div class="accname">
-        <b>${esc(a.label)}${a.current ? ' <span class="cur">数据范围</span>' : ''}</b>
-        <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
-        <div class="accmeter">${meter}</div>
-      </div>
-      <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" title="把数据范围切到这个账号" ${a.current ? 'disabled' : ''}>查看</button>
-      <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
-      <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出登录</button>
-      <button class="ghost mini" data-act="toggle"  data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
-      <button class="ghost mini" data-act="del"     data-id="${esc(a.id)}" style="color:var(--danger)">删除</button>
-    </div>`;
-  }).join('');
+    // 账号列表仅负责展示；当前范围只认 /api/me 写入的身份。
+    // 不能读响应里的 `current`：/api/me 失败时那会标出一个「查看」被禁用的假范围。
+    const curId = sessionUid();
+    list.innerHTML = r.accounts.map(a => {
+      const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
+      const state = a.loggedIn ? '已登录'
+        : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
+      const hit = accSummaryCache.get(a.id);
+      const meter = !a.loggedIn ? '<span class="dimtxt">—</span>'
+        : (hit ? summaryHtml(hit.data) : '<span class="dimtxt">读取中…</span>');
+      const cur = a.id === curId;
+      return `<div class="accrow${cur ? ' current' : ''}" data-id="${esc(a.id)}">
+        <span class="accdot" style="background:${dot}"></span>
+        <div class="accname">
+          <b>${esc(a.label)}${cur ? ' <span class="cur">数据范围</span>' : ''}</b>
+          <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
+          <div class="accmeter">${meter}</div>
+        </div>
+        <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" title="把数据范围切到这个账号" ${cur ? 'disabled' : ''}>查看</button>
+        <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
+        <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出登录</button>
+        <button class="ghost mini" data-act="toggle"  data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
+        <button class="ghost mini" data-act="del"     data-id="${esc(a.id)}" style="color:var(--danger)">删除</button>
+      </div>`;
+    }).join('');
 
   list.querySelectorAll('button[data-act]').forEach(b => {
     b.onclick = () => accountAction(b.dataset.act, b.dataset.id);

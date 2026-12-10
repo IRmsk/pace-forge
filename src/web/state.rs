@@ -125,7 +125,6 @@ impl State {
         self.clients.get(id)
     }
 
-    /// 用新登录结果更新一个账号。
     /// 应用一次登录结果。`make_current` 决定是否把数据范围切到这个账号：
     /// 主动登录/添加时切换；重登、批量登录只更新会话，不挪用户正在看的范围。
     pub(super) fn apply_login(&mut self, id: &str, p: &UserProfile, make_current: bool) {

@@ -322,3 +322,22 @@ test('T10 退出当前账号后留在工作台，账号列表仍可用', async (
   await c.flush();
   assert.match(c.text('accList'), /待登录/);
 });
+test('T11 /api/me 失败时不按列表的 current 标数据范围', async (t) => {
+  const c = await setup(t);
+  c.setConsoleCurrent('A');
+
+  const p = c.window.boot();
+  await c.flush();
+  c.accounts.respond({
+    count: 1, ready: 1,
+    accounts: [{ id: 'A', current: true, label: 'Alice', username: 'alice', loggedIn: true, hasPassword: true, enabled: true }],
+  });
+  await p;
+  await c.flush();
+
+  assert.equal(c.read('sessionUid()'), '', '身份只认 /api/me');
+  assert.equal(c.document.querySelectorAll('.accrow.current').length, 0);
+  assert.ok(!c.text('accList').includes('数据范围'), '列表不能自己标数据范围');
+  const view = c.document.querySelector('button[data-act="switch"]');
+  assert.equal(view.disabled, false, '「查看」必须可用，否则用户被卡住');
+});
