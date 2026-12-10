@@ -69,7 +69,7 @@ pub(crate) fn handle_login(
                 acc.last_submit_ms = old.last_submit_ms;
             }
             st.book.upsert(acc);
-            st.apply_login(&id, &profile);
+            st.apply_login(&id, &profile, true);
             json_ok(request, json!(profile))
         }
         Ok(LoginOutcome::NeedCaptcha { uuid, message }) => {

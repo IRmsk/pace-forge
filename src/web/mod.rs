@@ -181,6 +181,18 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
             };
             handle_login(request, state, &body)
         }
+        // 工作台状态：没有当前账号也返回 200，只有控制台口令会拦。
+        // 前端用它决定「进工作台 / 解锁控制台」，不再拿 /api/me 当入口闸门。
+        (Method::Get, "/api/console") => {
+            let st = lock_state(&state);
+            json_ok(
+                request,
+                json!({
+                    "consoleAuth": auth_token().is_some(),
+                    "current": st.current.clone(),
+                }),
+            )
+        }
         (Method::Get, "/api/me") => {
             let st = lock_state(&state);
             match st.current_account() {

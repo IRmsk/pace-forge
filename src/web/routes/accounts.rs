@@ -175,7 +175,7 @@ pub(crate) fn handle_add_account(
                 acc.last_submit_ms = old.last_submit_ms;
             }
             st.book.upsert(acc);
-            st.apply_login(&id, &profile);
+            st.apply_login(&id, &profile, false);
             json_ok(
                 request,
                 json!({
@@ -321,7 +321,7 @@ pub(crate) fn handle_login_one(
     match login(&mut client, &username, &password) {
         Ok(LoginOutcome::Ok(profile)) => {
             let mut st = lock_state(&state);
-            st.apply_login(id, &profile);
+            st.apply_login(id, &profile, false);
             json_ok(
                 request,
                 json!({"id": id, "name": profile.name, "uid": profile.uid}),
@@ -362,7 +362,7 @@ pub(crate) fn handle_login_all(request: tiny_http::Request, state: Shared) -> Re
         match login(&mut client, user, pass) {
             Ok(LoginOutcome::Ok(profile)) => {
                 let mut st = lock_state(&state);
-                st.apply_login(id, &profile);
+                st.apply_login(id, &profile, false);
                 results.push(json!({"id": id, "ok": true, "name": profile.name}));
             }
             Ok(LoginOutcome::NeedCaptcha { message, .. }) => {
