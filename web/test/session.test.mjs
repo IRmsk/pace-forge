@@ -66,7 +66,8 @@ test('T2 切号后，旧账号的迟到学期响应被丢弃', async (t) => {
   await c.flush();
 
   assert.equal(c.text('statKm'), '—', '旧账号的学期里程不应写入状态条');
-  assert.match(c.text('semOut'), /切换账号后重新查询/);
+  // 首次进入也走同一段清理，文案不假定「用户切过号」。
+  assert.match(c.text('semOut'), /查学期/);
 
   c.records.respond({ records: [] }); // A 的记录
   c.records.respond({ records: [] }); // B 的记录

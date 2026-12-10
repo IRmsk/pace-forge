@@ -662,7 +662,8 @@ function resetAccountStatus() {
   const bar = $('statBar');
   if (bar) bar.style.width = '0%';
   const semOut = $('semOut');
-  if (semOut) semOut.innerHTML = '<div class="hint">切换账号后重新查询</div>';
+  // 首次进控制台也会走到这里，不能写「切换账号后」——用户根本没切过号。
+  if (semOut) semOut.innerHTML = '<div class="hint">点顶部「查学期」加载</div>';
 }
 
 function setCountdown(lastSubmitMs) {

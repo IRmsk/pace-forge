@@ -387,17 +387,13 @@ pub(crate) fn persistent_device_id_in(base: &std::path::Path, scope: &str) -> St
     // every account would re-create the shared-device signal that batch
     // review looks at. Orphan uid-scoped files left by the old buggy path
     // are ignored -- they never were a stable device either.
-    let marker = base.join(".pace-forge-device-migrated");
     if !scope.is_empty()
-        && !marker.exists()
         && let Some(id) = read_device_file(&device_id_path_in(base, ""))
+        && claim_migration_marker(base)
     {
         if let Err(e) = crate::api::session::write_file_private(&path, id.as_bytes()) {
             eprintln!("[client] 设备标识迁移写盘失败 {}: {e}", path.display());
         }
-        // Claim the default device even if the write above failed: handing it
-        // to a second account is worse than losing it entirely.
-        let _ = crate::api::session::write_file_private(&marker, b"1");
         return id;
     }
 
@@ -408,6 +404,29 @@ pub(crate) fn persistent_device_id_in(base: &std::path::Path, scope: &str) -> St
         eprintln!("[client] 设备标识写盘失败 {}: {e}", path.display());
     }
     id
+}
+
+/// Claim the one-time migration, atomically.
+///
+/// Two accounts logging in at the same moment (login-all, or a console request
+/// landing while the CLI runs) must not both inherit the default device. The
+/// marker is created with `create_new`, so exactly one caller wins; everyone
+/// else generates a fresh id. A marker that already exists means the default
+/// device has been handed out and must never be handed out again.
+fn claim_migration_marker(base: &std::path::Path) -> bool {
+    let marker = base.join(".pace-forge-device-migrated");
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&marker)
+    {
+        Ok(mut f) => {
+            use std::io::Write;
+            let _ = f.write_all(b"1");
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Read a device file, returning `None` unless it holds a valid 32-hex id.
@@ -935,6 +954,32 @@ mod tests {
 
         // 第一个账号重复读仍稳定
         assert_eq!(persistent_device_id_in(t.home(), "13800000000"), old_id);
+    }
+
+    /// 迁移认领必须是原子的：多个账号同时首次登录，默认设备只能给其中一个。
+    #[test]
+    fn migration_hands_the_default_device_to_exactly_one_account() {
+        let t = TestDir::new("client-device-migrate-race");
+        let old_id = "0123456789abcdef0123456789abcdef";
+        std::fs::write(device_id_path_in(t.home(), ""), old_id).unwrap();
+
+        let base = t.home().to_path_buf();
+        let handles: Vec<_> = ["13800000000", "13900000000", "13700000000"]
+            .iter()
+            .map(|scope| {
+                let base = base.clone();
+                let scope = (*scope).to_string();
+                std::thread::spawn(move || persistent_device_id_in(&base, &scope))
+            })
+            .collect();
+        let ids: Vec<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+
+        assert_eq!(
+            ids.iter().filter(|id| *id == old_id).count(),
+            1,
+            "默认设备只能迁移给一个账号，其余必须是各自新生成的"
+        );
+        assert!(ids.iter().all(|id| id.len() == 32));
     }
 
     /// 没有默认设备文件（全新安装）时不迁移，直接生成账号专属设备。
