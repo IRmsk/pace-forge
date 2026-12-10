@@ -115,6 +115,46 @@ document.querySelectorAll('[data-pw-toggle]').forEach(btn => {
   sync();
 });
 
+/* ---------- 深浅色主题 ---------- */
+/* 首屏的 data-theme 已由 /js/theme-boot.js 在样式生效前写好；这里负责按钮、
+ * 手动覆盖与「未手动选择时跟随系统变化」。KEY 与 theme-boot.js 保持一致。
+ * 登录页、账号选择器和顶栏各有一个开关，图标只在这里写一份。 */
+const THEME_KEY = 'pace.theme';
+const THEME_ICONS =
+  '<svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' +
+  '<svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.5 8.5 0 1 0 10.8 10.8Z"/></svg>';
+const savedTheme = () => {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === 'light' || v === 'dark' ? v : '';
+  } catch (_) { return ''; }
+};
+/* 账号选择器是登录后动态渲染的，按钮会晚于初始化出现；统一按属性同步。 */
+function syncThemeButtons(light) {
+  document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+    if (!btn.querySelector('svg')) btn.innerHTML = THEME_ICONS;
+    btn.setAttribute('aria-pressed', String(light));
+    btn.setAttribute('aria-label', light ? '切换到深色主题' : '切换到浅色主题');
+  });
+}
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  syncThemeButtons(theme === 'light');
+}
+document.addEventListener('click', e => {
+  const btn = e.target && e.target.closest && e.target.closest('[data-theme-toggle]');
+  if (!btn) return;
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+  try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+});
+applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+if (window.matchMedia) {
+  const mq = window.matchMedia('(prefers-color-scheme: light)');
+  const follow = e => { if (!savedTheme()) applyTheme(e.matches ? 'light' : 'dark'); };
+  if (mq.addEventListener) mq.addEventListener('change', follow);
+}
+
 /* ---------- 登录 ---------- */
 $('btn').onclick = async () => {
   const u = $('u').value.trim(), p = $('p').value;
@@ -2691,6 +2731,7 @@ function showPicker(list, r) {
   box.style.display = 'flex';
   box.innerHTML = `
     <div class="pick-card">
+      <button class="ghost small theme-btn pick-theme" type="button" data-theme-toggle title="切换深浅色"></button>
       <h1>选择账号</h1>
       <p class="sub">库里存了 ${list.length} 个账号，点一下直接登录</p>
       ${list.map(a => `
@@ -2701,6 +2742,8 @@ function showPicker(list, r) {
       <button class="ghost" id="pickOther" style="width:100%;margin-top:6px">用其他账号登录</button>
       <div class="msg" id="pickMsg"></div>
     </div>`;
+  // picker 是动态渲染的，晚于 theme 初始化；补一次同步让图标和 aria 跟上当前主题。
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 
   box.querySelectorAll('button[data-id]').forEach(b => {
     b.onclick = async () => {

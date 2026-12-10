@@ -26,9 +26,10 @@ pub(super) const INDEX_HTML: &str = include_str!("../../web/dist/index.html");
 ///
 /// 内容一律按字节存：png（Leaflet 的默认图标）没法用 `&str`。
 ///
-/// 浏览器按骨架里的引用逐个拉取。六个源 js 之间的执行顺序（顶层 const/let
+/// 浏览器按骨架里的引用逐个拉取。源 js 之间的执行顺序（顶层 const/let
 /// 不提升，后面文件直接引用 core.js 的绑定）由构建侧 `web/vite.config.js`
-/// 的 ORDER 列表保证，拼接产物是单个 `/js/bundle.js`。本表的行序无关紧要。
+/// 的 ORDER 列表保证，拼接产物是单个 `/js/bundle.js`；`/js/theme-boot.js`
+/// 不参与拼接，由骨架在 `</head>` 前同步加载。本表的行序无关紧要。
 pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
     (
         "/assets/console.css",
@@ -40,6 +41,12 @@ pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
     (
         "/js/bundle.js",
         include_str!("../../web/dist/js/bundle.js").as_bytes(),
+        "application/javascript; charset=utf-8",
+    ),
+    // 主题引导脚本：骨架在 </head> 前引用，首屏绘制前写好 data-theme。
+    (
+        "/js/theme-boot.js",
+        include_str!("../../web/dist/js/theme-boot.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     // Leaflet 1.9.4，BSD-2-Clause，许可证见 vendor/leaflet/LICENSE。
@@ -312,10 +319,51 @@ mod tests {
 
     /// 写操作必须有防重入：账号行写按钮、禁区保存、picker 登录在请求
     /// 结算前再次点击要被忽略或禁用，不能并发重复提交。
+    /// 写操作必须有防重入：账号行写按钮、禁区保存、picker 登录在请求
+    /// 结算前再次点击要被忽略或禁用，不能并发重复提交。
     #[test]
     fn write_actions_guard_reentry() {
         assert!(console_js().contains("accActionBusy"));
         assert!(console_js().contains("busy(btn, true)"));
         assert!(console_js().contains("x.disabled = true"));
+    }
+
+    /// 主题开关：首屏按「本地选择优先、否则跟随系统」写 data-theme；
+    /// 按钮切换后持久化，并继续跟随系统变化（未手动选择时）。
+    #[test]
+    fn theme_switch_persists_choice_and_follows_system() {
+        let boot = STATIC_ASSETS
+            .iter()
+            .find(|(p, ..)| *p == "/js/theme-boot.js")
+            .map(|(_, body, _)| String::from_utf8_lossy(body).into_owned())
+            .expect("theme-boot.js 必须在静态资源表里");
+        assert!(
+            boot.contains("prefers-color-scheme: light"),
+            "首屏没有跟随系统偏好的分支"
+        );
+        assert!(
+            boot.contains("setAttribute('data-theme'"),
+            "首屏没有写 data-theme"
+        );
+        assert!(boot.contains("pace.theme"), "首屏没有读本地选择");
+
+        let js = console_js();
+        assert!(js.contains("[data-theme-toggle]"), "缺少主题按钮的绑定");
+        assert!(
+            js.contains("localStorage.setItem(THEME_KEY"),
+            "切换后没有持久化"
+        );
+        assert!(
+            js.contains("syncThemeButtons"),
+            "按钮没有同步图标与 aria-pressed"
+        );
+        assert!(
+            js.contains("addEventListener('change'"),
+            "没有跟随系统主题变化"
+        );
+        assert!(
+            INDEX_HTML.matches("data-theme-toggle").count() >= 2,
+            "登录页与顶栏都要有主题开关"
+        );
     }
 }
