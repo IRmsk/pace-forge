@@ -20,8 +20,6 @@ const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 /* 验证过的控制台口令保存在当前标签页，并通过 X-Pace-Token 请求头传递。 */
 const CONSOLE_TOKEN_KEY = 'pace_console_token';
 let consoleToken = '';
-// 当前账号的 id（账号簿里的 key），提交确认时用 expectUid 核对，避免切号后写错账号。
-let currentAccountId = '';
 try {
   sessionStorage.removeItem('pf_token'); // 旧版曾直接保存网址中的口令
   consoleToken = sessionStorage.getItem(CONSOLE_TOKEN_KEY) || '';
@@ -122,13 +120,14 @@ $('btn').onclick = async () => {
   $('btn').disabled = true;
   setMsg('登录中…');
   try {
-    const me = await api('/api/login', {
+    await api('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password: p })
     });
     $('p').value = '';
-    enter(me);
+    // 身份与账号列表统一由 boot() 从 /api/me 重新同步，避免登录后列表停留在旧状态。
+    await boot();
   } catch (e) {
     setMsg(e.message, 'err');
   } finally {
@@ -139,17 +138,9 @@ $('p').onkeydown = e => { if (e.key === 'Enter') $('btn').click(); };
 function setMsg(t, cls) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
 
 /* ---------- 进入主界面 ---------- */
-// 状态数据属于哪个账号。currentAccountId 会被 loadAccounts() 提前改写，
-// 单靠它判断会漏掉清理；这里单独记一份，只有 enter() 能更新。
-let statusOwnerId = '';
 function enter(me) {
-  const nextId = (me && (me.id || me.uid)) || '';
-  if (nextId) currentAccountId = nextId;
-  // 状态条按账号隔离；换了账号先清空，查询失败时宁可显示未知，也不能留着旧数字。
-  if (nextId && nextId !== statusOwnerId) {
-    statusOwnerId = nextId;
-    resetAccountStatus();
-  }
+  // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
+  applySession(me);
   // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
   if (typeof closeRunReview === 'function') closeRunReview();
   $('login').style.display = 'none';
@@ -160,105 +151,9 @@ function enter(me) {
   initMap();
   loadRecords();
   loadEgress();
-  syncStatusAnchor();
+  // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
+  renderStatus();
   syncSubmitSummary();
-}
-
-/* ---------- 状态条 ---------- */
-let statusLastSubmitMs = 0;
-// 今天已有记录的里程。-1 表示记录还没加载，0 表示今天没跑。
-let statusTodayKm = -1;
-let statusCountdownTimer = null;
-// 记录缓存：跨过午夜后要按新日期重算「今日」，不能一直用加载时的结果。
-let statusRows = null;
-
-function fmtCountdown(sec) {
-  const s = Math.max(0, Math.ceil(sec));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function renderCountdown() {
-  const el = $('statCountdownValue');
-  const box = $('statCountdown');
-  if (!el) return;
-  // 定时器会跨过午夜；按缓存的记录重算，避免昨天的里程挂到新的一天。
-  if (statusRows) statusTodayKm = sumTodayKm(statusRows);
-  // 今日记录优先于 600 秒冷却：已经跑过就不该再显示「可提交」。
-  if (statusTodayKm > 0) {
-    el.textContent = `已跑 ${statusTodayKm.toFixed(2)} km`;
-    box?.classList.add('done');
-    box?.classList.remove('ready');
-    return;
-  }
-  box?.classList.remove('done');
-  if (!statusLastSubmitMs) {
-    el.textContent = '可提交';
-    box?.classList.add('ready');
-    return;
-  }
-  const left = 600 - (Date.now() - statusLastSubmitMs) / 1000;
-  el.textContent = left > 0 ? `${fmtCountdown(left)} 后可提交` : '可提交';
-  box?.classList.toggle('ready', left <= 0);
-}
-
-/// 今日里程：startTime 服务端有秒和毫秒两种口径。
-function sumTodayKm(rows) {
-  const now = new Date();
-  let sum = 0;
-  for (const r of rows || []) {
-    const st = Number(r.startTime ?? r.start_time) || 0;
-    if (!st) continue;
-    const d = new Date(st < 1e12 ? st * 1000 : st);
-    if (d.getFullYear() !== now.getFullYear() ||
-        d.getMonth() !== now.getMonth() ||
-        d.getDate() !== now.getDate()) continue;
-    sum += km(r, 'totalDistance', 'totalDis', 'total_distance', 'distance');
-  }
-  return sum;
-}
-
-/// 由记录列表刷新「今天跑没跑」。
-function setTodayRecords(rows) {
-  statusRows = rows || [];
-  statusTodayKm = sumTodayKm(statusRows);
-  renderCountdown();
-}
-
-/// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
-function resetAccountStatus() {
-  statusRows = null;
-  statusTodayKm = -1;
-  statusLastSubmitMs = 0;
-  if (statusCountdownTimer) {
-    clearInterval(statusCountdownTimer);
-    statusCountdownTimer = null;
-  }
-  const cd = $('statCountdownValue');
-  if (cd) cd.textContent = '—';
-  $('statCountdown')?.classList.remove('done', 'ready');
-  const km = $('statKm');
-  if (km) km.textContent = '—';
-  const goal = $('statGoal');
-  if (goal) goal.textContent = '待查询';
-  const bar = $('statBar');
-  if (bar) bar.style.width = '0%';
-  const semOut = $('semOut');
-  if (semOut) semOut.innerHTML = '<div class="hint">切换账号后重新查询</div>';
-}
-
-function setCountdown(lastSubmitMs) {
-  statusLastSubmitMs = Number(lastSubmitMs) || 0;
-  renderCountdown();
-  if (statusCountdownTimer) clearInterval(statusCountdownTimer);
-  statusCountdownTimer = setInterval(renderCountdown, 1000);
-}
-
-function syncStatusAnchor() {
-  const el = $('statAnchor');
-  if (!el) return;
-  const lat = ($('llLat')?.value || '').trim();
-  const lng = ($('llLng')?.value || '').trim();
-  el.textContent = lat && lng ? `${lat}, ${lng}` : '配置锚点';
 }
 
 function syncSubmitSummary() {
@@ -434,7 +329,7 @@ function syncDurHint() {
 });
 ['llLat', 'llLng'].forEach(id => {
   const el = $(id);
-  if (el) el.addEventListener('input', syncStatusAnchor);
+  if (el) el.addEventListener('input', renderAnchor);
 });
 syncDurHint();
 
@@ -532,14 +427,14 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
-  // 查询期间可能切账号；响应回来时若账号已变，整段丢弃，避免写入上一账号的数据。
-  const owner = currentAccountId;
+  // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
+  const token = sessionToken();
   btn.disabled = true;
   $('settingsPanel').open = true;
   $('semOut').innerHTML = '<div class="hint"><span class="spin"></span> 查询中…</div>';
   try {
     const r = await api('/api/semester');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     if (r.summaryError) {
       $('semOut').innerHTML = `<div class="msg err">${esc(r.summaryError)}</div>`;
       return;
@@ -570,7 +465,7 @@ $('semBtn').onclick = async () => {
       ` : '<div class="hint" style="margin-top:8px">未取到学期目标</div>'}
       ${r.goalError ? `<div class="msg warn" style="margin-top:6px">${esc(r.goalError)}</div>` : ''}`;
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('semOut').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false;

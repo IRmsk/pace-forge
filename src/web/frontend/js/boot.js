@@ -99,11 +99,9 @@ function showPicker(list, r) {
       m.textContent = '登录中…';
       m.className = 'msg';
       try {
-        const res = await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
-        box.style.display = 'none';
-        $('picker').innerHTML = '';
-        enter({ id: res.id, name: res.name, uid: res.uid });
-        await loadAccounts();
+        await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
+        // 登录后统一从 /api/me 取完整身份与账号列表，不以登录响应里的字段为准。
+        await boot();
       } catch (e) {
         m.textContent = e.message;
         m.className = 'msg err';

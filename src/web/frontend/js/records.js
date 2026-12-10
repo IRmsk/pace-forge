@@ -1,12 +1,12 @@
 /* 记录列表、OBS 轨迹、单条详情与坐标探测。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 记录列表 ---------- */
 async function loadRecords() {
-  // 请求期间可能切账号；旧账号的响应晚到就丢弃，不能写进新账号的列表和状态条。
-  const owner = currentAccountId;
+  // 请求期间可能切账号；代次变化说明响应已过期，直接丢弃，不能写进新账号的列表和状态条。
+  const token = sessionToken();
   $('list').innerHTML = '<div class="empty"><span class="spin"></span> 加载中…</div>';
   try {
     const data = await api('/api/records?page=1&size=20&type=1');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     const rows = pickRows(data);
     setTodayRecords(rows);
     if (!rows.length) {
@@ -46,7 +46,7 @@ async function loadRecords() {
     });
     selectRec(rows[0], document.querySelector('.rec'));
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('list').innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(e.message) + '</div>';
   }
 }

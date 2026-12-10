@@ -6,9 +6,11 @@
   "description": "Console frontend build (bun + vite). Sources live in ../src/web/frontend; built assets are committed under dist/ and embedded into the Rust binary.",
   "scripts": {
     "build": "vite build",
-    "check": "node --check ../src/web/frontend/js/core.js && node --check ../src/web/frontend/js/generate.js && node --check ../src/web/frontend/js/map.js && node --check ../src/web/frontend/js/draw.js && node --check ../src/web/frontend/js/records.js && node --check ../src/web/frontend/js/boot.js"
+    "test": "bun run build && node --test \"test/*.test.mjs\"",
+    "check": "node --check ../src/web/frontend/js/core.js && node --check ../src/web/frontend/js/session.js && node --check ../src/web/frontend/js/generate.js && node --check ../src/web/frontend/js/map.js && node --check ../src/web/frontend/js/draw.js && node --check ../src/web/frontend/js/records.js && node --check ../src/web/frontend/js/boot.js"
   },
   "devDependencies": {
+    "jsdom": "^31.0.1",
     "vite": "^7.0.0"
   }
 }

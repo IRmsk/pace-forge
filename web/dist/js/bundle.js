@@ -20,8 +20,6 @@ const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 /* 验证过的控制台口令保存在当前标签页，并通过 X-Pace-Token 请求头传递。 */
 const CONSOLE_TOKEN_KEY = 'pace_console_token';
 let consoleToken = '';
-// 当前账号的 id（账号簿里的 key），提交确认时用 expectUid 核对，避免切号后写错账号。
-let currentAccountId = '';
 try {
   sessionStorage.removeItem('pf_token'); // 旧版曾直接保存网址中的口令
   consoleToken = sessionStorage.getItem(CONSOLE_TOKEN_KEY) || '';
@@ -122,13 +120,14 @@ $('btn').onclick = async () => {
   $('btn').disabled = true;
   setMsg('登录中…');
   try {
-    const me = await api('/api/login', {
+    await api('/api/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: u, password: p })
     });
     $('p').value = '';
-    enter(me);
+    // 身份与账号列表统一由 boot() 从 /api/me 重新同步，避免登录后列表停留在旧状态。
+    await boot();
   } catch (e) {
     setMsg(e.message, 'err');
   } finally {
@@ -139,17 +138,9 @@ $('p').onkeydown = e => { if (e.key === 'Enter') $('btn').click(); };
 function setMsg(t, cls) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
 
 /* ---------- 进入主界面 ---------- */
-// 状态数据属于哪个账号。currentAccountId 会被 loadAccounts() 提前改写，
-// 单靠它判断会漏掉清理；这里单独记一份，只有 enter() 能更新。
-let statusOwnerId = '';
 function enter(me) {
-  const nextId = (me && (me.id || me.uid)) || '';
-  if (nextId) currentAccountId = nextId;
-  // 状态条按账号隔离；换了账号先清空，查询失败时宁可显示未知，也不能留着旧数字。
-  if (nextId && nextId !== statusOwnerId) {
-    statusOwnerId = nextId;
-    resetAccountStatus();
-  }
+  // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
+  applySession(me);
   // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
   if (typeof closeRunReview === 'function') closeRunReview();
   $('login').style.display = 'none';
@@ -160,105 +151,9 @@ function enter(me) {
   initMap();
   loadRecords();
   loadEgress();
-  syncStatusAnchor();
+  // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
+  renderStatus();
   syncSubmitSummary();
-}
-
-/* ---------- 状态条 ---------- */
-let statusLastSubmitMs = 0;
-// 今天已有记录的里程。-1 表示记录还没加载，0 表示今天没跑。
-let statusTodayKm = -1;
-let statusCountdownTimer = null;
-// 记录缓存：跨过午夜后要按新日期重算「今日」，不能一直用加载时的结果。
-let statusRows = null;
-
-function fmtCountdown(sec) {
-  const s = Math.max(0, Math.ceil(sec));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-}
-
-function renderCountdown() {
-  const el = $('statCountdownValue');
-  const box = $('statCountdown');
-  if (!el) return;
-  // 定时器会跨过午夜；按缓存的记录重算，避免昨天的里程挂到新的一天。
-  if (statusRows) statusTodayKm = sumTodayKm(statusRows);
-  // 今日记录优先于 600 秒冷却：已经跑过就不该再显示「可提交」。
-  if (statusTodayKm > 0) {
-    el.textContent = `已跑 ${statusTodayKm.toFixed(2)} km`;
-    box?.classList.add('done');
-    box?.classList.remove('ready');
-    return;
-  }
-  box?.classList.remove('done');
-  if (!statusLastSubmitMs) {
-    el.textContent = '可提交';
-    box?.classList.add('ready');
-    return;
-  }
-  const left = 600 - (Date.now() - statusLastSubmitMs) / 1000;
-  el.textContent = left > 0 ? `${fmtCountdown(left)} 后可提交` : '可提交';
-  box?.classList.toggle('ready', left <= 0);
-}
-
-/// 今日里程：startTime 服务端有秒和毫秒两种口径。
-function sumTodayKm(rows) {
-  const now = new Date();
-  let sum = 0;
-  for (const r of rows || []) {
-    const st = Number(r.startTime ?? r.start_time) || 0;
-    if (!st) continue;
-    const d = new Date(st < 1e12 ? st * 1000 : st);
-    if (d.getFullYear() !== now.getFullYear() ||
-        d.getMonth() !== now.getMonth() ||
-        d.getDate() !== now.getDate()) continue;
-    sum += km(r, 'totalDistance', 'totalDis', 'total_distance', 'distance');
-  }
-  return sum;
-}
-
-/// 由记录列表刷新「今天跑没跑」。
-function setTodayRecords(rows) {
-  statusRows = rows || [];
-  statusTodayKm = sumTodayKm(statusRows);
-  renderCountdown();
-}
-
-/// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
-function resetAccountStatus() {
-  statusRows = null;
-  statusTodayKm = -1;
-  statusLastSubmitMs = 0;
-  if (statusCountdownTimer) {
-    clearInterval(statusCountdownTimer);
-    statusCountdownTimer = null;
-  }
-  const cd = $('statCountdownValue');
-  if (cd) cd.textContent = '—';
-  $('statCountdown')?.classList.remove('done', 'ready');
-  const km = $('statKm');
-  if (km) km.textContent = '—';
-  const goal = $('statGoal');
-  if (goal) goal.textContent = '待查询';
-  const bar = $('statBar');
-  if (bar) bar.style.width = '0%';
-  const semOut = $('semOut');
-  if (semOut) semOut.innerHTML = '<div class="hint">切换账号后重新查询</div>';
-}
-
-function setCountdown(lastSubmitMs) {
-  statusLastSubmitMs = Number(lastSubmitMs) || 0;
-  renderCountdown();
-  if (statusCountdownTimer) clearInterval(statusCountdownTimer);
-  statusCountdownTimer = setInterval(renderCountdown, 1000);
-}
-
-function syncStatusAnchor() {
-  const el = $('statAnchor');
-  if (!el) return;
-  const lat = ($('llLat')?.value || '').trim();
-  const lng = ($('llLng')?.value || '').trim();
-  el.textContent = lat && lng ? `${lat}, ${lng}` : '配置锚点';
 }
 
 function syncSubmitSummary() {
@@ -434,7 +329,7 @@ function syncDurHint() {
 });
 ['llLat', 'llLng'].forEach(id => {
   const el = $(id);
-  if (el) el.addEventListener('input', syncStatusAnchor);
+  if (el) el.addEventListener('input', renderAnchor);
 });
 syncDurHint();
 
@@ -532,14 +427,14 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
-  // 查询期间可能切账号；响应回来时若账号已变，整段丢弃，避免写入上一账号的数据。
-  const owner = currentAccountId;
+  // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
+  const token = sessionToken();
   btn.disabled = true;
   $('settingsPanel').open = true;
   $('semOut').innerHTML = '<div class="hint"><span class="spin"></span> 查询中…</div>';
   try {
     const r = await api('/api/semester');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     if (r.summaryError) {
       $('semOut').innerHTML = `<div class="msg err">${esc(r.summaryError)}</div>`;
       return;
@@ -570,7 +465,7 @@ $('semBtn').onclick = async () => {
       ` : '<div class="hint" style="margin-top:8px">未取到学期目标</div>'}
       ${r.goalError ? `<div class="msg warn" style="margin-top:6px">${esc(r.goalError)}</div>` : ''}`;
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('semOut').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   } finally {
     btn.disabled = false;
@@ -590,11 +485,179 @@ document.addEventListener('keydown', e => {
 
 
 ;
+/* 会话核心：账号身份、异步代次与状态条派生。
+ *
+ * 硬性规则：
+ *  - 身份只由 applySession() 从 /api/me 写入；/api/accounts 不得改写身份。
+ *  - 账号相关异步先取 sessionToken()，写回前用 sessionIsCurrent() 校验。
+ *  - 状态条只由 renderStatus() 重绘；锚点输入框只由 setAnchor()/clearAnchor() 写。
+ * 加载顺序见 core.js 头注释：本文件排在 core 之后、业务脚本之前。
+ */
+let sessionId = '';
+let sessionEpoch = 0;
+
+/// 应用 /api/me 的身份。只有 id 变化时才递增代次并清掉上一账号的状态。
+function applySession(me) {
+  const nextId = (me && (me.id || me.uid)) || '';
+  if (!nextId || nextId === sessionId) return;
+  sessionId = nextId;
+  sessionEpoch += 1;
+  // 状态条、学期面板属于上一账号，先清空；查询失败时宁可显示未知。
+  resetAccountStatus();
+}
+
+/// 发起账号相关请求时记下当前代次。
+function sessionToken() {
+  return sessionEpoch;
+}
+
+/// 响应回来时，账号是否仍是发起请求时的那个。
+function sessionIsCurrent(token) {
+  return token === sessionEpoch;
+}
+
+/// 当前账号 id。提交前核对、测试断言都走这里。
+function sessionUid() {
+  return sessionId;
+}
+
+/* ---------- 账号状态：全部由会话派生 ---------- */
+let statusLastSubmitMs = 0;
+// 今天已有记录的里程。-1 表示记录还没加载，0 表示今天没跑。
+let statusTodayKm = -1;
+let statusCountdownTimer = null;
+// 记录缓存：跨过午夜后要按新日期重算「今日」，不能一直用加载时的结果。
+let statusRows = null;
+
+function fmtCountdown(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/// 状态条唯一的重绘入口：今日里程、提交冷却、锚点文字都从这里出。
+function renderStatus() {
+  const el = $('statCountdownValue');
+  const box = $('statCountdown');
+  if (!el) return;
+  // 定时器会跨过午夜；按缓存的记录重算，避免昨天的里程挂到新的一天。
+  if (statusRows) statusTodayKm = sumTodayKm(statusRows);
+  box?.classList.remove('done');
+  // 今日记录优先于 600 秒冷却：已经跑过就不该再显示「可提交」。
+  if (statusTodayKm > 0) {
+    el.textContent = `已跑 ${statusTodayKm.toFixed(2)} km`;
+    box?.classList.add('done');
+    box?.classList.remove('ready');
+  } else if (statusTodayKm < 0) {
+    // 记录还没回来。没有冷却信息时保持未知，不能先宣称「可提交」。
+    if (statusLastSubmitMs > 0) renderCountdownText(el, box);
+    else {
+      el.textContent = '—';
+      box?.classList.remove('ready');
+    }
+  } else {
+    renderCountdownText(el, box);
+  }
+  renderAnchor();
+}
+
+/// 只画提交冷却这一行；调用方已经处理过「今天跑过」。
+function renderCountdownText(el, box) {
+  if (!statusLastSubmitMs) {
+    el.textContent = '可提交';
+    box?.classList.add('ready');
+    return;
+  }
+  const left = 600 - (Date.now() - statusLastSubmitMs) / 1000;
+  el.textContent = left > 0 ? `${fmtCountdown(left)} 后可提交` : '可提交';
+  box?.classList.toggle('ready', left <= 0);
+}
+
+/// 今日里程：startTime 服务端有秒和毫秒两种口径。
+function sumTodayKm(rows) {
+  const now = new Date();
+  let sum = 0;
+  for (const r of rows || []) {
+    const st = Number(r.startTime ?? r.start_time) || 0;
+    if (!st) continue;
+    const d = new Date(st < 1e12 ? st * 1000 : st);
+    if (d.getFullYear() !== now.getFullYear() ||
+        d.getMonth() !== now.getMonth() ||
+        d.getDate() !== now.getDate()) continue;
+    sum += km(r, 'totalDistance', 'totalDis', 'total_distance', 'distance');
+  }
+  return sum;
+}
+
+/// 由记录列表刷新「今天跑没跑」。
+function setTodayRecords(rows) {
+  statusRows = rows || [];
+  statusTodayKm = sumTodayKm(statusRows);
+  renderStatus();
+}
+
+/// 停止状态条倒计时。换号或页面销毁时调用，避免定时器继续跑。
+function stopSessionTimers() {
+  if (statusCountdownTimer) {
+    clearInterval(statusCountdownTimer);
+    statusCountdownTimer = null;
+  }
+}
+
+/// 账号切换时把状态条恢复成未知，避免查询失败仍显示上一账号的数据。
+function resetAccountStatus() {
+  statusRows = null;
+  statusTodayKm = -1;
+  statusLastSubmitMs = 0;
+  stopSessionTimers();
+  const cd = $('statCountdownValue');
+  if (cd) cd.textContent = '—';
+  $('statCountdown')?.classList.remove('done', 'ready');
+  const kmEl = $('statKm');
+  if (kmEl) kmEl.textContent = '—';
+  const goal = $('statGoal');
+  if (goal) goal.textContent = '待查询';
+  const bar = $('statBar');
+  if (bar) bar.style.width = '0%';
+  const semOut = $('semOut');
+  if (semOut) semOut.innerHTML = '<div class="hint">切换账号后重新查询</div>';
+}
+
+function setCountdown(lastSubmitMs) {
+  statusLastSubmitMs = Number(lastSubmitMs) || 0;
+  renderStatus();
+  if (statusCountdownTimer) clearInterval(statusCountdownTimer);
+  statusCountdownTimer = setInterval(renderStatus, 1000);
+}
+
+/// 锚点文字只从输入框派生；手动输入与程序赋值都走这里。
+function renderAnchor() {
+  const el = $('statAnchor');
+  if (!el) return;
+  const lat = ($('llLat')?.value || '').trim();
+  const lng = ($('llLng')?.value || '').trim();
+  el.textContent = lat && lng ? `${lat}, ${lng}` : '配置锚点';
+}
+
+/// 唯一允许写锚点输入框的入口：地图点选、围栏切换都走它。
+function setAnchor(lat, lng, coord) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  $('llLat').value = lat.toFixed(6);
+  $('llLng').value = lng.toFixed(6);
+  if (coord) $('llCoord').value = coord;
+  renderAnchor();
+}
+
+function clearAnchor() {
+  $('llLat').value = '';
+  $('llLng').value = '';
+  renderAnchor();
+}
+;
 /* 真跑生成、账号管理、起点时间。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 真跑 ---------- */
 let pendingRun = null;
-// 提交请求进行中。面板此时不允许关闭，否则用户会以为取消成功。
-let submittingRun = false;
+// 确认层状态：idle（关闭）/ review（等确认）/ submitting（请求已发出，不可取消）。
+let reviewState = 'idle';
 
 async function prepareRun() {
   const dist = parseFloat($('rDist').value);
@@ -623,7 +686,7 @@ function anchorText() {
 function openRunReview(p) {
   pendingRun = p;
   // 记下弹层展示的账号；提交时用它做服务端核对。
-  p.accountId = currentAccountId;
+  p.accountId = sessionUid();
   $('reviewSummary').innerHTML = `
     <div><span>账号</span><b>${esc($('uname').textContent || '—')}</b></div>
     <div><span>跑法</span><b>${esc(p.modeName)}</b></div>
@@ -632,16 +695,23 @@ function openRunReview(p) {
     <div><span>锚点</span><b class="mono">${esc(anchorText())}</b></div>
     ${p.caution ? `<div class="msg warn">${esc(p.caution)}</div>` : ''}`;
   const d = $('runReview');
+  reviewState = 'review';
   if (!d.open) d.showModal();
   $('reviewConfirm').focus({ preventScroll: true });
 }
 
-function closeRunReview(force) {
-  // 请求已经发出后，关闭面板并不能撤回提交；这里直接忽略，避免用户以为取消了。
-  if (submittingRun && !force) return;
+/// 用户取消：请求已发出时无效，避免看起来像撤回了提交。
+function closeRunReview() {
+  if (reviewState === 'submitting') return;
+  finishRunReview();
+}
+
+/// 强制收尾：请求结束或换号时清掉弹层与待提交数据。
+function finishRunReview() {
   const d = $('runReview');
-  if (d.open) d.close();
+  if (d && d.open) d.close();
   pendingRun = null;
+  reviewState = 'idle';
   $('runBtn')?.focus({ preventScroll: true });
 }
 
@@ -649,7 +719,7 @@ async function submitRun(p) {
   const btn = $('runBtn');
   const okBtn = $('reviewConfirm');
   const cancelBtn = $('reviewCancel');
-  submittingRun = true;
+  reviewState = 'submitting';
   if (cancelBtn) cancelBtn.disabled = true;
   busy(btn, true);
   busy(okBtn, true);
@@ -682,7 +752,7 @@ async function submitRun(p) {
           : undefined
       })
     });
-    closeRunReview(true);
+    finishRunReview();
     $('planOut').innerHTML = `
       <div class="msg ok result-headline">
         ${r.submitted ? '✓ 提交成功' : '未提交'}</div>
@@ -696,11 +766,10 @@ async function submitRun(p) {
     loadAccounts({ force: true });
     revealResult();
   } catch (e) {
-    closeRunReview(true);
+    finishRunReview();
     $('planOut').innerHTML = `<div class="msg err">提交失败</div><pre class="mono logpre" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc(e.message)}</pre>`;
     revealResult();
   } finally {
-    submittingRun = false;
     if (cancelBtn) cancelBtn.disabled = false;
     busy(btn, false);
     busy(okBtn, false);
@@ -713,7 +782,7 @@ $('runBtn').onclick = async () => {
 };
 $('reviewCancel').onclick = () => closeRunReview();
 $('reviewConfirm').onclick = async () => {
-  if (!pendingRun) return;
+  if (reviewState !== 'review' || !pendingRun) return;
   await submitRun(pendingRun);
 };
 $('runReview').addEventListener('click', (e) => {
@@ -983,15 +1052,20 @@ const accSummaryCache = new Map();    // id -> { at, data }
 const accSummaryInflight = new Map(); // id -> Promise<data>
 
 async function loadAccounts(opts) {
+  // 账号列表只负责展示；身份由 /api/me 经 enter() 写入。
+  // 请求期间切号时，这份响应已经过期，不能改列表或倒计时。
+  const token = sessionToken();
   try {
     const r = await api('/api/accounts');
-    if (r.current) currentAccountId = r.current;
+    if (!sessionIsCurrent(token)) return;
     renderAccounts(r);
-    const cur = (r.accounts || []).find(a => a.current);
+    // 倒计时挂在当前身份上，不跟响应里的 current 走——身份只认 /api/me。
+    const cur = (r.accounts || []).find(a => a.id === sessionUid());
     setCountdown(cur ? cur.lastSubmitMs : 0);
     loadAccountSummaries(r.accounts, opts && opts.force);
     return r;
   } catch (e) {
+    if (!sessionIsCurrent(token)) return;
     $('accList').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
   }
 }
@@ -1509,9 +1583,8 @@ function setPickMode(on) {
 }
 
 function setPickLocation(lat, lng, fromMap) {
-  $('llLat').value = lat.toFixed(6);
-  $('llLng').value = lng.toFixed(6);
-  if (fromMap) $('llCoord').value = 'gcj02';
+  // 锚点输入框只由 setAnchor 写；状态条文字随这一次赋值一起重绘。
+  setAnchor(lat, lng, fromMap ? 'gcj02' : null);
   if (map) {
     if (locMarker) map.removeLayer(locMarker);
     // 用十字 + 常显标签，**不要**再用圆圈：打卡点是圆圈（绿/红/灰），
@@ -1526,16 +1599,12 @@ function setPickLocation(lat, lng, fromMap) {
     }).addTo(map);
   }
   $('llInfo').textContent = fromMap ? '已取到地图点（GCJ-02），提交时自动换算' : '';
-  // 程序赋值不会触发 input 事件，状态条要在这里手动同步。
-  syncStatusAnchor();
 }
 
 function clearLoc() {
-  $('llLat').value = '';
-  $('llLng').value = '';
+  clearAnchor();
   if (locMarker && map) { map.removeLayer(locMarker); locMarker = null; }
   $('llInfo').textContent = '已清空，改回用围栏中心';
-  syncStatusAnchor();
 }
 
 // 把输入框里的坐标同步到地图：画标记 + 把视野移过去。
@@ -2181,12 +2250,12 @@ document.addEventListener('change', (e) => {
 /* 记录列表、OBS 轨迹、单条详情与坐标探测。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 记录列表 ---------- */
 async function loadRecords() {
-  // 请求期间可能切账号；旧账号的响应晚到就丢弃，不能写进新账号的列表和状态条。
-  const owner = currentAccountId;
+  // 请求期间可能切账号；代次变化说明响应已过期，直接丢弃，不能写进新账号的列表和状态条。
+  const token = sessionToken();
   $('list').innerHTML = '<div class="empty"><span class="spin"></span> 加载中…</div>';
   try {
     const data = await api('/api/records?page=1&size=20&type=1');
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     const rows = pickRows(data);
     setTodayRecords(rows);
     if (!rows.length) {
@@ -2226,7 +2295,7 @@ async function loadRecords() {
     });
     selectRec(rows[0], document.querySelector('.rec'));
   } catch (e) {
-    if (owner !== currentAccountId) return;
+    if (!sessionIsCurrent(token)) return;
     $('list').innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(e.message) + '</div>';
   }
 }
@@ -2711,11 +2780,9 @@ function showPicker(list, r) {
       m.textContent = '登录中…';
       m.className = 'msg';
       try {
-        const res = await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
-        box.style.display = 'none';
-        $('picker').innerHTML = '';
-        enter({ id: res.id, name: res.name, uid: res.uid });
-        await loadAccounts();
+        await api('/api/accounts/' + encodeURIComponent(b.dataset.id) + '/login', { method: 'POST' });
+        // 登录后统一从 /api/me 取完整身份与账号列表，不以登录响应里的字段为准。
+        await boot();
       } catch (e) {
         m.textContent = e.message;
         m.className = 'msg err';

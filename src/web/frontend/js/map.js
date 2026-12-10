@@ -211,9 +211,8 @@ function setPickMode(on) {
 }
 
 function setPickLocation(lat, lng, fromMap) {
-  $('llLat').value = lat.toFixed(6);
-  $('llLng').value = lng.toFixed(6);
-  if (fromMap) $('llCoord').value = 'gcj02';
+  // 锚点输入框只由 setAnchor 写；状态条文字随这一次赋值一起重绘。
+  setAnchor(lat, lng, fromMap ? 'gcj02' : null);
   if (map) {
     if (locMarker) map.removeLayer(locMarker);
     // 用十字 + 常显标签，**不要**再用圆圈：打卡点是圆圈（绿/红/灰），
@@ -228,16 +227,12 @@ function setPickLocation(lat, lng, fromMap) {
     }).addTo(map);
   }
   $('llInfo').textContent = fromMap ? '已取到地图点（GCJ-02），提交时自动换算' : '';
-  // 程序赋值不会触发 input 事件，状态条要在这里手动同步。
-  syncStatusAnchor();
 }
 
 function clearLoc() {
-  $('llLat').value = '';
-  $('llLng').value = '';
+  clearAnchor();
   if (locMarker && map) { map.removeLayer(locMarker); locMarker = null; }
   $('llInfo').textContent = '已清空，改回用围栏中心';
-  syncStatusAnchor();
 }
 
 // 把输入框里的坐标同步到地图：画标记 + 把视野移过去。
