@@ -9,6 +9,7 @@ import { useDialog } from 'naive-ui';
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../composables/useConsole';
 import { sessionDisplayName, sessionUid } from '../composables/useConsoleSession';
+import { invalidateMapSize } from '../composables/useMapControl';
 import type { CoordPair, PaceItem } from '../lib/track';
 import type { Checkpoint, Fence, PlanResult, RunResult, StartAt } from '../types/api';
 import PaceChart from './PaceChart.vue';
@@ -119,6 +120,8 @@ watch(mode, (v) => {
     window.paceInitDrawing?.();
     window.paceSetDrawMode?.(true);
     document.getElementById('map')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // 对齐上游：手绘切换要等滚动开始后再让地图按当前容器重排一次。
+    requestAnimationFrame(() => invalidateMapSize());
   } else {
     window.paceSetDrawMode?.(false);
   }

@@ -208,7 +208,6 @@ function enter(next: Me): void {
   window.paceCloseRunReview?.();
   entered.value = true;
   phase.value = 'ready';
-  window.paceInitMap?.();
   reloadRecords();
   void loadEgress();
   syncAnchor();
@@ -225,7 +224,6 @@ function enterWorkspace(reason: string): void {
   window.paceCloseRunReview?.();
   entered.value = true;
   phase.value = 'ready';
-  window.paceInitMap?.();
   reloadRecords();
   void loadEgress();
   syncAnchor();

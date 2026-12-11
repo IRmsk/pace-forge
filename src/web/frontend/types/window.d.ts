@@ -13,7 +13,6 @@ declare global {
     resolveStartAt?: () => Promise<StartAt | null>;
     paceCloseRunReview?: () => void;
 
-    paceInitMap?: () => void;
     paceInitDrawing?: () => void;
     paceSetDrawMode?: (on: boolean) => void;
     paceDrawPreview?: (coords: unknown, fence: Fence | null, checkpoints?: Checkpoint[]) => void;

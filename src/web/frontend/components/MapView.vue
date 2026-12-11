@@ -10,9 +10,10 @@ import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import { useDialog } from 'naive-ui';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../composables/useConsole';
 import { useConsoleSession } from '../composables/useConsoleSession';
+import { registerMapInvalidator } from '../composables/useMapControl';
 import { type CoordPair, coordOf, isPlaceholderCoord } from '../lib/track';
 import type {
   BlockersResult,
@@ -23,7 +24,7 @@ import type {
   PointsResult,
 } from '../types/api';
 
-const { setAnchor, clearAnchor } = useConsoleSession();
+const { entered, sessionId, setAnchor, clearAnchor } = useConsoleSession();
 
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: markerIcon2x,
@@ -55,6 +56,7 @@ let map: L.Map | null = null;
 let layer: L.LayerGroup | null = null;
 let previewLayer: L.LayerGroup | null = null;
 let trackLayer: L.LayerGroup | null = null;
+let unregisterMapInvalidator: (() => void) | null = null;
 let lastCheckpoints: Checkpoint[] = [];
 let lastFence: Fence | null = null;
 
@@ -96,7 +98,6 @@ function initMap() {
   initDrawing();
   initBlockers();
   initLoc();
-  void fitToAccountArea();
 }
 
 /* ---------- 围栏与视野 ---------- */
@@ -1082,8 +1083,23 @@ watch(showTrack, (on) => {
   else map.removeLayer(trackLayer);
 });
 
+/* 地图在登录层后面挂载，容器当时是 display:none。可见后必须让它重新量
+ * 尺寸，并按当前账号重取围栏；Leaflet 会缓存第一次读到的 0×0。 */
+watch(
+  [entered, sessionId],
+  ([visible]) => {
+    if (!visible) return;
+    void nextTick(() => {
+      if (!map) initMap();
+      if (!map) return;
+      map.invalidateSize();
+      void fitToAccountArea();
+    });
+  },
+  { immediate: true },
+);
+
 onMounted(() => {
-  window.paceInitMap = initMap;
   window.paceInitDrawing = initDrawing;
   window.paceSetDrawMode = setDrawMode;
   window.paceDrawPreview = (coords, fence, checkpoints) =>
@@ -1094,6 +1110,7 @@ onMounted(() => {
   window.paceClearLoc = clearLoc;
   window.useDrawing = useDrawing;
   window.drawRecordTrack = drawRecordTrack;
+  unregisterMapInvalidator = registerMapInvalidator(() => map?.invalidateSize());
   initMap();
   const sel = document.getElementById('fenceSel');
   if (sel) sel.onchange = onFenceChange;
@@ -1101,7 +1118,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimeout(locSyncTimer);
-  delete window.paceInitMap;
+  unregisterMapInvalidator?.();
+  unregisterMapInvalidator = null;
   delete window.paceInitDrawing;
   delete window.paceSetDrawMode;
   delete window.paceDrawPreview;
