@@ -99,8 +99,14 @@ jobs:
       # 不能只在 Linux 跑。网络探针测试带 #[ignore]，--workspace 离线安全。
       - name: Run workspace tests
         run: cargo test --locked --workspace --target $env:BUILD_TARGET
+      # Windows 产物带桌面窗口（双击 exe 直接出控制台窗口，不经浏览器）。
+      # Linux 不带：窗口层依赖 webkit2gtk，与 musl 静态链接不相容。
       - name: Build release binary
-        run: cargo build --locked --release --target $env:BUILD_TARGET
+        run: |
+          $features = @()
+          if ($env:BUILD_TARGET -eq 'x86_64-pc-windows-msvc') { $features = @('--features', 'desktop') }
+          cargo build --locked --release --target $env:BUILD_TARGET @features
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check Linux static linkage
         if: runner.os == 'Linux'
         run: |

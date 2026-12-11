@@ -62,6 +62,14 @@ impl Drop for InflightGuard {
     }
 }
 
+/// 已绑定监听的地址文本，用于启动提示与桌面窗口的加载地址。
+fn server_addr_hint(server: &Server) -> String {
+    server
+        .server_addr()
+        .to_ip()
+        .map_or_else(|| "127.0.0.1".to_owned(), |addr| addr.to_string())
+}
+
 fn try_admit() -> Option<InflightGuard> {
     let prev = INFLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if prev >= MAX_INFLIGHT {
@@ -79,11 +87,30 @@ fn try_admit() -> Option<InflightGuard> {
 /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
 /// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn serve(addr: &str) -> Result<(), Error> {
-    let server =
-        Server::http(addr).map_err(|e| ErrorKind::client(format!("监听 {addr} 失败: {e}")))?;
+    serve_on(&bind(addr)?)
+}
+
+/// 在 `addr` 上绑定控制台监听，但不开始服务。
+///
+/// 桌面窗口模式先用 `127.0.0.1:0` 拿一个空闲端口，把实际端口交给窗口加载，
+/// 再把监听交回 [`serve_on`]，避免端口写死或先探测后占用的竞态。
+///
+/// # Errors
+///
+/// 端口被占用或无权限监听时返回 [`Error`]（`ErrorKind::Client`）。
+pub fn bind(addr: &str) -> Result<Server, Error> {
+    Server::http(addr).map_err(|e| ErrorKind::client(format!("监听 {addr} 失败: {e}")))
+}
+
+/// 在已绑定的监听上开始服务，直到监听关闭。
+///
+/// # Errors
+///
+/// 监听本身异常时返回 [`Error`]。
+pub fn serve_on(server: &Server) -> Result<(), Error> {
     let state: Shared = Arc::new(Mutex::new(State::restore()));
 
-    println!("Web 控制台已启动: http://{addr}");
+    println!("Web 控制台已启动: http://{}", server_addr_hint(server));
     match auth_token() {
         Some(_) => println!("已启用口令（PACE_FORGE_TOKEN），远程访问需在请求头带 X-Pace-Token"),
         None => println!(
@@ -360,8 +387,19 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{INFLIGHT, MAX_INFLIGHT, try_admit};
+    use super::{INFLIGHT, MAX_INFLIGHT, bind, server_addr_hint, try_admit};
     use std::sync::atomic::Ordering;
+
+    /// 桌面窗口靠 `127.0.0.1:0` 拿空闲端口：绑完之后必须能读出真实端口，
+    /// 否则窗口会加载一个 `:0` 的地址。
+    #[test]
+    fn bind_zero_reports_a_real_port() {
+        let server = bind("127.0.0.1:0").unwrap();
+        let addr = server_addr_hint(&server);
+        assert!(addr.starts_with("127.0.0.1:"), "地址应为回环: {addr}");
+        let port: u16 = addr.rsplit(':').next().unwrap().parse().unwrap();
+        assert_ne!(port, 0, "系统分配的端口不能是 0: {addr}");
+    }
 
     /// 名额发满后新请求立刻被拒；处理完归还后名额恢复。
     #[test]

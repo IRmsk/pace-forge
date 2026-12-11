@@ -150,6 +150,16 @@ fn main() {
         }
     };
     pace_forge::config::store(cfg);
+    // Windows 双击 exe（无参数）直接开窗口：这是桌面版的主入口。带参数时
+    // 行为与命令行完全一致，`web` 子命令仍由 `start-web.cmd` 使用。
+    #[cfg(all(windows, feature = "desktop"))]
+    if args.is_empty() {
+        if let Err(e) = pace_forge::desktop::run() {
+            eprintln!("桌面模式启动失败: {e}");
+            std::process::exit(exit_code_for(&e));
+        }
+        return;
+    }
     let cmd = args.first().map_or("web", std::string::String::as_str);
 
     match cmd {

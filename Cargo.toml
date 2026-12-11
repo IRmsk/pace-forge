@@ -51,9 +51,16 @@ crate-type = ["rlib"]
 [features]
 default = ["cli"]
 cli = []
+# 桌面窗口：Windows 上把控制台装进 WebView2 窗口，双击 exe 即用，不经浏览器。
+# 只在 Windows 目标上引入依赖，Linux/musl 构建照旧，不拖 webkit2gtk。
+desktop = ["dep:wry", "dep:tao"]
 
 [[bin]]
 name = "pace-forge"
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "0.58", optional = true }
+tao = { version = "0.38", optional = true }
 
 [dependencies]
 # --- 配置层 ---
