@@ -12,36 +12,28 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-11
+
+2.0 起版本号改为 2.x。Windows、Linux、Android 三端由同一份 Rust 二进制产出，网页控制台嵌在二进制里；手机版在本机启动服务端，桌面版双击即开控制台，不再依赖浏览器。
+
 ### 新增
 
-- **[仅新增]** 控制台「更多设置 → 硬跑闸门」：每日上限与违规名单两道闸门可以在界面上开关，状态保存在 `<数据目录>/gates.json`，重启后仍然生效。手机 APK 没有终端，此前只能改环境变量或配置文件，现在打开开关即可继续提交，流程日志照旧保留警告。
+- **[新增]** 控制台「更多设置 → 硬跑闸门」：每日上限与违规名单两道闸门可以在界面上开关，状态保存在 `<数据目录>/gates.json`，重启后仍然生效。手机端没有终端，不必再改环境变量或配置文件；`config.toml` 或环境变量已打开时，界面显示为已开。
+- **[新增]** Android 版：手机本地运行服务端，前台服务启动后 WebView 打开 `127.0.0.1` 上系统分配的空闲端口，账号数据与缓存留在应用私有目录；arm64-v8a 与 x86_64 双 ABI，release 构建，随发版产出 APK。
+- **[新增]** 桌面窗口：Windows 双击 `pace-forge-desktop.exe` 直接打开控制台窗口，记住上次的大小与位置，最小尺寸 900×600；关掉 WebView2 的浏览器快捷键，刷新、缩放与主题跟随由页面接管，界面内容仍是同一份控制台。
+
+### 变更
+
+- 一次发版产出五份文件：Windows zip、Windows 安装器、Linux tar.gz、Android APK 与 `SHA256SUMS`；`publish` 在挂出前校验四份产物的校验和。
+- Windows 产物在打包前签名：配置了 `SIGNING_PFX_BASE64` / `SIGNING_PFX_PASSWORD` 时使用正式证书并 `signtool verify /pa` 复核，未配置时退回一次性自签名，并在日志中给出警告；自签名不消除 SmartScreen 提示。
+- attestation 失败按降级处理，仅记录警告，不阻断构建与发布；资产完整性以 `SHA256SUMS` 为准。
+- 预览新增「路网」一行：说明本次按 OSM 道路、按高德瓦片道路，还是未走路网；未走时给出最后一条降级原因，无需展开完整日志。
+- 发版流程加固：版本号、`CHANGELOG` 与发版说明的断言集中到 `tools/release_preflight.py`，`git push` 时由 `pre-push` 钩子拦截 `v*` tag，`publish` 挂到 `release` environment。
 
 ### 修复
 
-- 瓦片请求改走与提交链路同一套 HTTPS agent（内置根 ∪ 系统根 ∪ 额外 CA，并跟随网页保存的出口代理）。裸 `ureq` 在 Android 上取不到系统根库，36 张瓦片全部 TLS 失败，路网退化为几何规划；同时把首张瓦片的真实错误带进「全部拉取失败」的提示里，不再只剩一句笼统的失败。
-
-- 瓦片路网的严格掩膜只认近乎纯白，校园内部路（244~247 的浅灰）会被整片漏掉，围栏里凑不够 300m 就退回几何规划；严格阈值失败或覆盖不足时改用宽松掩膜重试，两套都要过下游的跳变与里程门槛。
-
-### 变更
-
-- 预览里新增「路网」一行：直接说明这次是按 OSM、按高德瓦片，还是没走路网；没走时把日志里最后一条降级原因摊出来，不用再展开几十条日志找。
-
-### 开发
-
-- 发版链路合并出 APK：`release.yml` 新增 `android` job（arm64-v8a + x86_64、release 构建、固定测试签名），`publish` 校验它的 sha256 后与两个平台包、安装器一起挂到 release，`SHA256SUMS` 变成四条。
-
-- Android 工作流改为 release 构建、arm64-v8a + x86_64 双 ABI，并用仓库内固定的测试签名，CI 之间可以互相覆盖安装；顺带加并发取消与签名校验。
-
-- **[仅开发]** Android 壳：arm64 的 `pace-forge` 以 `libpace_forge.so` 进 `jniLibs`，前台服务启动、WebView 打开 `127.0.0.1`，数据留在应用私有目录；`.github/workflows/android.yml` 出 debug APK artifact，暂不挂 release。
-
-### 开发
-
-- **[仅开发]** Windows 产物接入签名：`tools/release/sign_windows.ps1` 在打包前给两个 exe 与安装器签名；配了 `SIGNING_PFX_BASE64` / `SIGNING_PFX_PASSWORD` 就用正式证书并 `signtool verify /pa` 复核，没配就退回一次性自签名并在日志里 warning。自签名不消除 SmartScreen，只保证链路可用，等证书到手只换 secret。
-
-### 变更
-
-- **[仅开发]** attestation 失败不再阻断构建与发布：GitHub 的 transparency log 会整段时间返回 500（0.1.17 发布后的两次 main 构建都栽在这），资产本身有 `SHA256SUMS` 兜底，这一步改为降级并在日志里显式警告，重跑 job 可补签。
-- **[仅新增]** 桌面窗口的外观与手感按桌面应用走：Windows UI 字体（Segoe UI Variable / 微软雅黑 UI）、更克制的控件圆角、窄滚动条、正文不可拖选；关掉 WebView2 的浏览器快捷键，F5 / Ctrl+R 刷新、Ctrl+±/0 缩放（记住比例）由页面自己接管；首帧背景色与系统主题一致，不再闪白。网页版（`pace-forge web`）不受影响。窗口行为同时收口：记住上次的大小与位置（`%APPDATA%\pace-forge\window.json`，首次居中打开）、最小尺寸 900×600。标题栏深浅色沿用 tao 跟随系统设置的能力，不引 Win32 调用（本仓 `forbid(unsafe_code)`）。界面内容仍是同一份控制台，不是第二套 UI。
+- 瓦片请求改走与提交链路同一套 HTTPS agent（内置 Mozilla 根 ∪ 系统根 ∪ `PACE_EXTRA_CA`，并跟随网页保存的出口代理）。裸 `ureq` 依赖 `native-certs`，Android 上没有 `/etc/ssl/certs`，根库为空导致全部瓦片 TLS 失败、路网退化为几何规划；「全部拉取失败」的提示同时带上首张瓦片的真实错误。
+- 瓦片路网的严格掩膜只认近乎纯白，校园内部路（244~247 的浅灰）会被整片漏掉，围栏内凑不够 300m 就退回几何规划；严格阈值失败或覆盖不足时改用宽松掩膜重试，两套掩膜都要通过下游的跳变与里程门槛。
 
 ## [0.1.17] - 2026-12-11
 
@@ -533,7 +525,8 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...HEAD
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...v2.0.0
 [0.1.17]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/IRmsk/pace-forge/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/IRmsk/pace-forge/compare/v0.1.14...v0.1.15
