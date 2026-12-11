@@ -63,7 +63,7 @@ jobs:
       # 发布链脚本（package_release / verify_release / check_secrets）是
       # release.yml 的承重墙，改语法改炸了会在发版时才暴露；编译门提前到 CI。
       - name: 发布链脚本编译门
-        run: python3 -m py_compile tools/check_secrets.py tools/package_release.py tools/verify_release.py
+        run: python3 -m py_compile tools/check_secrets.py tools/package_release.py tools/verify_release.py tools/release_notes.py
       # 扫描器本来就有自测（tools/test_check_secrets.py），但从未进 CI；接上。
       - name: 凭证扫描器自测
         run: python3 -m unittest discover -s tools -p "test_*.py" -v

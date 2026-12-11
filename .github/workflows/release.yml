@@ -144,12 +144,13 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      # 必须 checkout：手写发版说明在 `docs/release-notes/<tag>.md`，
-      # 不 checkout 的话工作目录里只有 download-artifact 拉下来的 dist，
-      # `Test-Path` 永远 false，于是每次都退回 --generate-notes。
+      # 必须 checkout：手写发版说明在 `docs/release-notes/<tag>.md`。
+      # fetch-depth 0 是为了让 tools/release_notes.py 能用 `git describe`
+      # 找到上一个 release tag，拼出完整变更的 compare 链接。
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           pattern: pace-forge-*-${{ github.sha }}
@@ -177,17 +178,18 @@ jobs:
           $assets = @($archives.FullName) + @((Resolve-Path dist/SHA256SUMS).Path)
           gh release view $env:RELEASE_TAG --json isDraft 2>$null
           if ($LASTEXITCODE -ne 0) {
-            # 优先用手写的说明：`--generate-notes` 只看得见 PR，而本仓绝大多数
+            # 发版说明手写、必须存在：`--generate-notes` 只看得见 PR，而本仓绝大多数
             # 提交是直接 push 到 main，自动生成的说明基本只剩零星几个 PR，
             # 连仓库 owner 自己都不会出现在 Contributors 里。
-            # 约定路径：docs/release-notes/<tag>.md，存在就整份采用。
+            # 约定路径：docs/release-notes/<tag>.md，缺失时直接失败而不是静默降级。
             $notesFile = "docs/release-notes/$($env:RELEASE_TAG).md"
-            $releaseArgs = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--title', $env:RELEASE_TAG, '--draft')
-            if (Test-Path $notesFile) {
-              $releaseArgs += @('--notes-file', $notesFile)
-            } else {
-              $releaseArgs += '--generate-notes'
+            if (-not (Test-Path $notesFile)) {
+              throw "Missing hand-written release notes: $notesFile"
             }
+            $finishedNotes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+            python3 tools/release_notes.py finish --tag $env:RELEASE_TAG --notes-file $notesFile --out $finishedNotes --repo $env:GH_REPO
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $releaseArgs = @('release', 'create', $env:RELEASE_TAG, '--verify-tag', '--title', $env:RELEASE_TAG, '--draft', '--notes-file', $finishedNotes)
             if ($env:RELEASE_TAG -match '^v\d+\.\d+\.\d+-') { $releaseArgs += '--prerelease' }
             gh @releaseArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

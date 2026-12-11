@@ -38,6 +38,7 @@
 
 ### 文档
 
+- **[仅开发]** 发版说明成为发布硬门：`docs/release-notes/<tag>.md` 缺失时发布流水线直接失败，不再退回 `--generate-notes`；`tools/release_notes.py` 校验标题、分节与「不是提交流水」，并自动追加 `**完整变更**` 的 compare 链接，写作约定同步进 `AGENTS.md`。
 - **[仅修复]** 发布包补齐文档：`zip` / `tar.gz` 里现在带 `docs/`、`evidence/`、`THIRD-PARTY-LICENSES/`、`AGENTS.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`THIRD-PARTY.md` 与 `config.example.toml`，README 里 6 个原本解压后无法打开的链接可以直接点。`tools/verify_release.py` 增加包内清单与「面向使用者的文档链接必须可达」两道检查，发版时缺文件或死链直接失败。
 - **[仅文档]** 文档写作约定固化到根目录 `AGENTS.md`（#110，@heimenkyou）：现行手册只描述当前状态、术语贴合实际技术动作、标题面向目录检索，附正反对照；`CONTRIBUTING.md` 指向该文件而不是复制一份，避免两处表述随后续改动漂移。
 - **[仅文档]** 文档按读者场景拆成四份（#107，@heimenkyou）：根 `README.md` 只留项目定位、核心流程、模块状态、导航与完整免责声明；日常用法落到 `docs/使用说明.md`，建模与协议口径落到 `docs/技术原理与协议说明.md`。顺带修正 `config.example.toml` 的一条误导：网页控制台坐标框显示的是 GCJ-02，转换只在生成轨迹时发生、不会写回配置，直接抄会整体偏移 500～700 米。
