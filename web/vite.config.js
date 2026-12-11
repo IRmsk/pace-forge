@@ -1,4 +1,4 @@
-/* 控制台前端构建（bun + vite）。
+/* 控制台前端构建（pnpm + vite）。
  *
  * 源文件仍是 src/web/frontend 下的经典 script：七个 js 按骨架顺序共享全局
  * 词法作用域（core.js 头注释有说明）。这里不把它们改造成 ES module——那会
@@ -12,7 +12,7 @@
  *      data-theme，所以放在页头同步执行。
  *
  * 产物名固定（不带 hash），dist/ 随仓库提交：cargo 用 include_bytes! 嵌入，
- * 本地没装 bun 也能编；CI 里重新构建并 diff dist，钉住「提交的产物 == 源构建」。
+ * 本地不装 Node 工具链也能编；CI 里重新构建并 diff dist，钉住「提交的产物 == 源构建」。
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

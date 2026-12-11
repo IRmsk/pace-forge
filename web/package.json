@@ -3,13 +3,15 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Console frontend build (bun + vite). Sources live in ../src/web/frontend; built assets are committed under dist/ and embedded into the Rust binary.",
+  "description": "Console frontend build (vite). Sources live in ../src/web/frontend; built assets are committed under dist/ and embedded into the Rust binary.",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "build": "vite build",
-    "test": "bun run build && node --test \"test/*.test.mjs\"",
+    "test": "pnpm run build && node --test \"test/*.test.mjs\"",
     "check": "node --check ../src/web/frontend/js/core.js && node --check ../src/web/frontend/js/session.js && node --check ../src/web/frontend/js/generate.js && node --check ../src/web/frontend/js/map.js && node --check ../src/web/frontend/js/draw.js && node --check ../src/web/frontend/js/records.js && node --check ../src/web/frontend/js/boot.js"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "jsdom": "^31.0.1",
     "vite": "^7.0.0"
   }

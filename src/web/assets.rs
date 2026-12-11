@@ -9,9 +9,9 @@
 
 //! 控制台前端静态资源表：骨架页、css 与打包后的 js，经 `respond_static` 下发。
 //!
-//! 内容来自 `web/dist`（bun + vite 构建产物，随仓库提交）：源在
+//! 内容来自 `web/dist`（vite 构建产物，随仓库提交）：源在
 //! `src/web/frontend`，`web/vite.config.js` 负责拼接/压缩/拷贝；CI 重新构建
-//! 并 diff `web/dist`，保证嵌入的产物与源一致。本地没装 bun 也能直接 cargo build。
+//! 并 diff `web/dist`，保证嵌入的产物与源一致。本地不装 Node 工具链也能直接 cargo build。
 
 /// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用
 /// `STATIC_ASSETS` 里的本地静态路由，引用与路由的双向一致性由
