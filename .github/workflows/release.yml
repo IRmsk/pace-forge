@@ -181,13 +181,21 @@ jobs:
       # 供应链出处证明：把「这些字节由本仓库本 workflow 本 sha 构建」签进 attestation，
       # 用户可用 gh attestation verify 校验下载包。签在构建 job，覆盖打包刚结束的时刻。
       - name: Attest build provenance
+        id: attest
         # fork 来的 PR 拿不到 OIDC token；用户私有仓库则根本没有这个能力
         # （"Feature not available for user-owned private repositories"）。
-        # 公开仓库上仍然每一次构建都签。
+        # 公开仓库上每一次构建都签。但签名服务（transparency log）会整段时间
+        # 500，那时把「构建成功」判成失败、连带发布起不来，是最差的结果：
+        # 资产本身还有 SHA256SUMS 兜底，所以这一步失败只降级、不阻断。
         if: github.event_name != 'pull_request' && github.event.repository.visibility == 'public'
+        continue-on-error: true
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*
+      - name: Warn when attestation is missing
+        if: steps.attest.outcome == 'failure'
+        shell: bash
+        run: echo "::warning::attestation 未生成（transparency log 不可用），本次只有 SHA256SUMS 兜底；重跑该 job 可补签"
       - name: Upload verified package
         uses: actions/upload-artifact@v7
         with:
