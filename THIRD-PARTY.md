@@ -89,7 +89,7 @@
 
 - 协议字段名（`reason`、`count`、`rrid`、`createTime` 等）、RSA 模数、`setLeft` 换算常数来自服务端报文或官方 JS，属于协议事实，不是任何人的表达。审计后仍保留的字段名枚举只有三处，均已在源码就地注明出处：
   - `src/api/policy.rs`：围栏响应候选键名（`pointList`/`runPointList`/…，服务端实测字段）
-  - `src/api/flow.rs`：提交报文顶层键名清单（真机抓包）
+  - `src/api/flow/upload.rs`：OBS 明细顶层键名清单（真机抓包）
   - `src/api/ai.rs`：AI 成绩提交报文键名（厂商接口）
 - 文档 `docs/` 与上游 `docs/` 无连续 3 行以上的重合。
 - 若原作者认为还有未标注的来源，指出文件与函数即可，这边会补署名或直接重写。

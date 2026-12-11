@@ -33,9 +33,6 @@ pub(super) fn rerun_start_ms(local_t: i64, skew: Option<i64>) -> i64 {
     local_t + skew.unwrap_or(0)
 }
 
-/// ① 拉取策略串（记分跑在时段外会 11016，允许按配置兜底）。
-///
-/// 提出来是为了让 [`dry_run`] 只剩「哪一步、什么顺序」，降级规则留在这里。
 /// 沿边界绕圈前先说清「这个围栏最多能跑多少」（#21）。
 ///
 /// 圈数上限是 3 圈，目标超过 `3 × 内缩周长` 就一定生成不到。以前只在结果里
@@ -55,6 +52,9 @@ pub(super) fn log_fence_capacity(fence: &[(f64, f64)], want_m: f64, inset_m: f64
     }
 }
 
+/// ① 拉取策略串（记分跑在时段外会 11016，允许按配置兜底）。
+///
+/// 提出来是为了让 [`super::dry_run`] 只剩「哪一步、什么顺序」，降级规则留在这里。
 pub(super) fn stage_policy(
     client: &Client,
     p: &RunParams,
