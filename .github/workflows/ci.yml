@@ -119,8 +119,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # target 必须装到 rust-toolchain.toml 钉住的那个版本上：不带 toolchain
+      # 参数时 dtolnay 装到默认 stable，cargo 却按文件切到钉死版本，于是
+      # `can't find crate for core`。
+      - name: Read pinned toolchain
+        run: echo "RUST_TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@v2
         with:
