@@ -1,0 +1,38 @@
+#!/bin/sh
+# 拦截 `git push` 里的 v* tag：tag 推出去就不可逆，所有断言必须在推之前跑完。
+#
+# 这是唯一一道不依赖自觉的门——`git push --follow-tags` 会经过它，不需要
+# 记得先运行 tools/release_preflight.py。钩子同时检查 tag 是否为附注 tag：
+# 预检单跑时 tag 还不存在，只有在这里才判断得到。
+#
+# 安装：git config --local core.hooksPath .githooks
+
+set -u
+
+preflight() {
+  tag=$1
+  for launcher in python3 python py; do
+    set -- "$launcher"
+    if [ "$launcher" = py ]; then
+      set -- "$@" -3
+    fi
+    if "$@" -c 'import sys, tomllib; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+      PYTHONIOENCODING=utf-8 "$@" tools/release_preflight.py --tag "$tag" --pushing
+      exit $?
+    fi
+  done
+  echo "pre-push 未运行：需要 Python 3.10 或以上版本（含 tomllib）。" >&2
+  exit 1
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # 删除远端引用（local_sha 全 0）不是发版，放行。
+  case "$local_sha" in
+    0000000000000000000000000000000000000000) continue ;;
+  esac
+  case "$remote_ref" in
+    refs/tags/v*) preflight "${remote_ref#refs/tags/}" ;;
+  esac
+done
+
+exit 0

@@ -27,6 +27,27 @@ GOOD = """# 变更记录
 """
 
 
+class NotesConsistencyTest(unittest.TestCase):
+    def test_issue_numbers_must_reach_the_notes(self) -> None:
+        changelog = GOOD.replace("修好了。", "修好了（#111）。")
+        errors = release_preflight.check_notes_cover_changelog(changelog, "0.1.17", "说明里没提这个号")
+        self.assertTrue(any("#111" in e for e in errors), errors)
+
+    def test_covered_issue_numbers_pass(self) -> None:
+        changelog = GOOD.replace("修好了。", "修好了（#111）。")
+        self.assertEqual(
+            release_preflight.check_notes_cover_changelog(changelog, "0.1.17", "修好了（#111）"),
+            [],
+        )
+
+    def test_missing_section_is_not_a_consistency_error(self) -> None:
+        # 小节缺席由 check_changelog 报，这里不重复报同一个问题。
+        self.assertEqual(
+            release_preflight.check_notes_cover_changelog(GOOD, "9.9.9", "任意说明"),
+            [],
+        )
+
+
 class ChangelogTest(unittest.TestCase):
     def test_good_changelog_passes(self) -> None:
         self.assertEqual(release_preflight.check_changelog(GOOD, "0.1.17"), [])

@@ -95,6 +95,28 @@ def check_changelog(changelog: str, version: str) -> list[str]:
     return errors
 
 
+def check_notes_cover_changelog(
+    changelog: str, version: str, notes_text: str
+) -> list[str]:
+    """The note file and the CHANGELOG section describe the same release.
+
+    Nothing else checks that: the preflight can force both to exist while they
+    talk about different things. Every issue number the CHANGELOG section names
+    must appear in the notes, so a copied-from-last-time section is caught.
+    """
+    for heading, body in sections(changelog):
+        if heading.startswith(f"[{version}]"):
+            issues = sorted({f"#{n}" for n in re.findall(r"#(\d+)", body)})
+            missing = [issue for issue in issues if issue not in notes_text]
+            if missing:
+                return [
+                    f"CHANGELOG 的 [{version}] 小节提到 {', '.join(missing)}，"
+                    "发版说明里没有出现：两份内容说的不是同一件事"
+                ]
+            return []
+    return []
+
+
 def check_notes(tag: str, notes_path: Path) -> list[str]:
     if not notes_path.is_file():
         return [f"缺发版说明 {notes_path.as_posix()}（发布流水线会直接失败）"]
@@ -105,11 +127,11 @@ def check_notes(tag: str, notes_path: Path) -> list[str]:
     return []
 
 
-def check_git(tag: str, *, ci: bool) -> list[str]:
+def check_git(tag: str, *, ci: bool, pushing: bool) -> list[str]:
     errors = []
-    if git("rev-parse", "--verify", f"refs/tags/{tag}").returncode == 0:
+    if not (ci or pushing) and git("rev-parse", "--verify", f"refs/tags/{tag}").returncode == 0:
         errors.append(f"本地已存在 tag {tag}：先确认它是不是打错了，删掉再重来")
-    if ci:
+    if ci or pushing:
         return errors
     dirty = git("status", "--porcelain").stdout.strip()
     if dirty:
@@ -140,6 +162,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True, help="准备发布的 tag，例如 v0.1.17")
     parser.add_argument("--ci", action="store_true", help="跳过工作区/远端检查，只验内容")
+    parser.add_argument(
+        "--pushing",
+        action="store_true",
+        help="由 pre-push 钩子调用：tag 已建好、还没推出去",
+    )
     args = parser.parse_args()
 
     root = package_release.REPO_ROOT
@@ -149,20 +176,26 @@ def main() -> None:
 
     errors: list[str] = []
     version = tag[1:]
+    # 预发布（v0.1.17-rc.1）用来自检整条链路，正式的 CHANGELOG 小节属于
+    # 最终版本，这里只要求发版说明存在且结构合规。
+    prerelease = "-" in version
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     try:
         manifest_version = package_release.package_version(tag)
     except ValueError as error:
         errors.append(str(error))
         manifest_version = version
-    if manifest_version == version:
+    if manifest_version == version and not prerelease:
+        errors.extend(check_changelog(changelog, version))
+    notes_path = root / "docs" / "release-notes" / f"{tag}.md"
+    errors.extend(check_notes(tag, notes_path))
+    if not prerelease and notes_path.is_file():
         errors.extend(
-            check_changelog(
-                (root / "CHANGELOG.md").read_text(encoding="utf-8"),
-                version,
+            check_notes_cover_changelog(
+                changelog, version, notes_path.read_text(encoding="utf-8")
             )
         )
-    errors.extend(check_notes(tag, root / "docs" / "release-notes" / f"{tag}.md"))
-    errors.extend(check_git(tag, ci=args.ci))
+    errors.extend(check_git(tag, ci=args.ci, pushing=args.pushing))
     errors.extend(check_tag_is_annotated(tag))
 
     if errors:

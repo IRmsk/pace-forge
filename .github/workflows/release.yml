@@ -22,7 +22,9 @@ env:
 
 defaults:
   run:
-    shell: pwsh
+    # 经过统一入口：pwsh 默认不会因外部命令非零失败，漏写一处
+    # `if ($LASTEXITCODE -ne 0)` 就是假绿。包装脚本打开严格模式再执行本步脚本。
+    shell: pwsh -NoProfile -File .github/scripts/pwsh-strict.ps1 {0}
 
 jobs:
   version:
@@ -235,10 +237,9 @@ jobs:
           }
           Get-Content $checksums.FullName | Set-Content dist/SHA256SUMS -Encoding utf8NoBOM
           $assets = @($archives.FullName) + @($installers.FullName) + @((Resolve-Path dist/SHA256SUMS).Path)
-          # PowerShell 不会因为外部命令非零就失败，`2>$null` 又会吞掉诊断信息：
-          # 判错一次就会跳过 create 直接 upload。这里让非零退出变成可 catch 的异常，
-          # 并且只在「确实读到了 release JSON」时才认为它已存在。
-          $PSNativeCommandUseErrorActionPreference = $true
+          # release 是否已存在只能靠「拿到了 JSON」判断：`2>$null` 会吞掉
+          # 诊断信息，判错一次就会跳过 create 直接 upload。非零退出由步骤外层的
+          # 严格模式转成可 catch 的异常（见 workflow 顶部的 defaults.run.shell）。
           $existing = $null
           try { $existing = gh release view $env:RELEASE_TAG --json isDraft } catch { $existing = $null }
           if (-not $existing) {
