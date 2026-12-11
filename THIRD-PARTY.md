@@ -44,7 +44,7 @@
 | `src/track/kinematics.rs` | 参数注释、热身 ramp 写法、`fit_capped` 局部名与容差常量重写；数值行为不变 |
 | `src/api/ai.rs` | 列表解析改为显式循环；报文键名保留（协议事实，见「其它」） |
 | `crates/pace-forge-protocol/src/crypto/sign.rs` | 规范化拼接改为显式循环；排序与输出字节不变 |
-| `src/api/submit.rs` | 分段循环局部变量改名；输出报文不变 |
+| `src/api/submit/` | 分段循环局部变量改名；输出报文不变 |
 
 重写由 610 个测试（含字节级 golden）护栏验证，全部通过。
 
