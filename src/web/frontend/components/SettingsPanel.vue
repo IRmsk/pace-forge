@@ -16,6 +16,7 @@ import type {
   DeviceState,
   EgressIp,
   EgressSaved,
+  GateState,
   SemesterState,
 } from '../types/api';
 
@@ -179,6 +180,49 @@ async function saveEgress() {
   }
 }
 
+/* ---------- 硬跑闸门 ---------- */
+/// 两道闸门的运行期开关。`fromConfig` 为真的那项不可编辑：配置级授权
+/// 不能被网页撤销，这是上游的语义。
+const gates = reactive({
+  ignoreDailyLimit: false,
+  ignoreCheatFlag: false,
+  fromConfig: { ignoreDailyLimit: false, ignoreCheatFlag: false },
+});
+const gateMsg = ref('');
+const gateMsgError = ref(false);
+
+function renderGates(d: GateState) {
+  gates.ignoreDailyLimit = !!d.ignoreDailyLimit;
+  gates.ignoreCheatFlag = !!d.ignoreCheatFlag;
+  gates.fromConfig.ignoreDailyLimit = !!d.fromConfig?.ignoreDailyLimit;
+  gates.fromConfig.ignoreCheatFlag = !!d.fromConfig?.ignoreCheatFlag;
+}
+
+async function loadGates() {
+  try {
+    renderGates(await api.get<GateState>('/api/gates'));
+  } catch (e) {
+    gateMsg.value = `读取失败：${(e as Error).message}`;
+    gateMsgError.value = true;
+  }
+}
+
+async function saveGates() {
+  gateMsg.value = '';
+  try {
+    const d = await api.post<GateState>('/api/gates', {
+      ignoreDailyLimit: gates.ignoreDailyLimit,
+      ignoreCheatFlag: gates.ignoreCheatFlag,
+    });
+    renderGates(d);
+    gateMsg.value = d.note || '已保存';
+    gateMsgError.value = false;
+  } catch (e) {
+    gateMsg.value = `保存失败：${(e as Error).message}`;
+    gateMsgError.value = true;
+  }
+}
+
 /* ---------- 学期进度 ---------- */
 const session = useSession();
 const semester = reactive<{
@@ -251,6 +295,7 @@ onMounted(() => {
   document.addEventListener('pace:session-reset', resetSemester);
   void initDevice();
   void loadEgress();
+  void loadGates();
 });
 
 onBeforeUnmount(() => {
@@ -324,6 +369,37 @@ onBeforeUnmount(() => {
         <div class="msg" :class="egressMsg ? (egressMsgError ? 'err' : 'ok') : ''">
           {{ egressMsg }}
         </div>
+      </section>
+
+      <section class="settings-section">
+        <h3>硬跑闸门</h3>
+        <p class="hint">
+          两道闸门默认拦截提交。打开后仍会提交，流程日志里保留警告：每日上限超出部分不计入有效里程，违规名单会继续累计违规记录。
+        </p>
+        <div class="runform">
+          <label class="check">
+            <input
+              v-model="gates.ignoreDailyLimit"
+              type="checkbox"
+              aria-label="忽略每日上限"
+              :disabled="gates.fromConfig.ignoreDailyLimit"
+              :title="gates.fromConfig.ignoreDailyLimit ? 'config.toml 或环境变量已打开' : ''"
+            />
+            忽略每日上限
+          </label>
+          <label class="check">
+            <input
+              v-model="gates.ignoreCheatFlag"
+              type="checkbox"
+              aria-label="忽略违规名单"
+              :disabled="gates.fromConfig.ignoreCheatFlag"
+              :title="gates.fromConfig.ignoreCheatFlag ? 'config.toml 或环境变量已打开' : ''"
+            />
+            忽略违规名单
+          </label>
+          <button @click="saveGates">保存</button>
+        </div>
+        <div class="msg" :class="gateMsg ? (gateMsgError ? 'err' : 'ok') : ''">{{ gateMsg }}</div>
       </section>
 
       <section class="settings-section">

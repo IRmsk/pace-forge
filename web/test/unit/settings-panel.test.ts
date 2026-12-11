@@ -31,6 +31,9 @@ function routeDeviceGet(url: string, params?: Record<string, string>) {
   if (url === '/api/egress-ip') {
     return Promise.resolve({ ok: true, ip: '1.2.3.4', source: 'test', proxy: null });
   }
+  if (url === '/api/gates') {
+    return Promise.resolve({ ignoreDailyLimit: false, ignoreCheatFlag: false, fromConfig: {} });
+  }
   return Promise.resolve({ ...deviceState, ...(params || {}) });
 }
 
@@ -97,6 +100,54 @@ describe('SettingsPanel', () => {
       ?.trigger('click');
     await flushPromises();
     expect(mocks.post).toHaveBeenLastCalledWith('/api/egress', { proxy: null });
+    wrapper.unmount();
+  });
+
+  it('硬跑闸门：回显开关，配置级开启的那项不可编辑', async () => {
+    mocks.get.mockImplementation((url: string, params?: Record<string, string>) => {
+      if (url === '/api/gates') {
+        return Promise.resolve({
+          ignoreDailyLimit: true,
+          ignoreCheatFlag: false,
+          fromConfig: { ignoreDailyLimit: true, ignoreCheatFlag: false },
+        });
+      }
+      return routeDeviceGet(url, params);
+    });
+
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+
+    const daily = wrapper.find('input[aria-label="忽略每日上限"]');
+    const cheat = wrapper.find('input[aria-label="忽略违规名单"]');
+    expect((daily.element as HTMLInputElement).checked).toBe(true);
+    expect((daily.element as HTMLInputElement).disabled).toBe(true);
+    expect(daily.attributes('title')).toBe('config.toml 或环境变量已打开');
+    expect((cheat.element as HTMLInputElement).disabled).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('硬跑闸门：保存提交两个开关并按返回回显', async () => {
+    mocks.post.mockResolvedValue({
+      ignoreDailyLimit: true,
+      ignoreCheatFlag: true,
+      fromConfig: {},
+      note: '已保存，下一次提交生效',
+    });
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+
+    await wrapper.find('input[aria-label="忽略每日上限"]').setValue(true);
+    await wrapper.find('input[aria-label="忽略违规名单"]').setValue(true);
+    const gateSection = wrapper.findAll('.settings-section')[2];
+    await gateSection.find('button').trigger('click');
+    await flushPromises();
+
+    expect(mocks.post).toHaveBeenCalledWith('/api/gates', {
+      ignoreDailyLimit: true,
+      ignoreCheatFlag: true,
+    });
+    expect(wrapper.text()).toContain('已保存，下一次提交生效');
     wrapper.unmount();
   });
 

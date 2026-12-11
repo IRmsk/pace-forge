@@ -142,3 +142,15 @@ export interface RecordsPayload {
   data?: RecordRow[];
   items?: RecordRow[];
 }
+
+/// GET/POST /api/gates：运行期开关与配置层的「或」。
+/// `fromConfig` 为真的那项在界面上不可编辑——配置级授权不能被网页撤销。
+export interface GateState {
+  ignoreDailyLimit?: boolean;
+  ignoreCheatFlag?: boolean;
+  fromConfig?: {
+    ignoreDailyLimit?: boolean;
+    ignoreCheatFlag?: boolean;
+  };
+  note?: string;
+}
