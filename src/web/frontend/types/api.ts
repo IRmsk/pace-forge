@@ -213,3 +213,58 @@ export interface BatchResult {
     error?: string;
   }>;
 }
+
+/// /api/fences 与 /api/points 返回的围栏。ring 是 BD-09，ringGcj 是 GCJ-02。
+export interface Fence {
+  id?: string | number;
+  name?: string;
+  ring?: Array<[number, number]>;
+  ringGcj?: Array<[number, number]>;
+  fallback?: boolean;
+  distance?: number;
+  [key: string]: unknown;
+}
+
+/// 打卡点：gcjLat/gcjLng 是底图坐标，passed 为 null 表示还没生成轨迹。
+export interface Checkpoint {
+  index: number;
+  gcjLat?: number;
+  gcjLng?: number;
+  lat?: number;
+  lng?: number;
+  glat?: number;
+  glon?: number;
+  name?: string;
+  pointName?: string;
+  passed?: boolean | null;
+  nearest?: number | null;
+  [key: string]: unknown;
+}
+
+export interface FencesResult {
+  fences?: Fence[];
+}
+
+export interface PointsResult {
+  fence?: Fence | null;
+  points?: Checkpoint[];
+  anchorFrom?: string;
+}
+
+export interface NetcheckItem {
+  ok?: boolean;
+  name?: string;
+  ms?: number;
+  detail?: string;
+}
+
+export interface NetcheckResult {
+  items?: NetcheckItem[];
+  hint?: string;
+  version?: string;
+}
+
+export interface BlockersResult {
+  polys?: Array<Array<[number, number]>>;
+  saved?: number;
+}

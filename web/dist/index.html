@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>运动世界校园 · 控制台</title>
-<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/assets/app.css">
   <link rel="stylesheet" crossorigin href="/assets/console.css">
 <script src="/js/theme-boot.js"></script>
@@ -291,20 +290,7 @@
   </dialog>
     </section>
 
-    <section class="panel map-panel">
-      <div class="panel-head">
-        <div>
-          <h2>轨迹地图</h2>
-          <p>点一条记录看轨迹</p>
-        </div>
-      </div>
-      <div class="trackbar">
-        <label><input type="checkbox" id="showTrack"> 预览轨迹</label>
-        <label><input type="checkbox" id="showRec" checked> 记录轨迹</label>
-      </div>
-      <div id="map"></div>
-      <div id="detail" class="hint">点一条记录看轨迹</div>
-    </section>
+    <div id="vue-map"></div>
 
     <div class="col-right">
       <section class="panel result-panel" id="resultPanel">
@@ -337,7 +323,6 @@
   <div id="vue-root"></div>
 </div>
 
-<script src="/vendor/leaflet/leaflet.js"></script>
 <!-- 本地脚本按拆分文件顺序引入；顺序即原单文件的分节顺序，顶层
      const/let 不提升，后面的文件直接引用 core.js 的绑定，不能乱。 -->
 <script src="/js/bundle.js"></script>

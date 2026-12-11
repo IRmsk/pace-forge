@@ -9,10 +9,11 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "jsx": "preserve",
-    "types": ["vite/client"],
+    "types": ["vite/client", "leaflet"],
     "baseUrl": ".",
     "paths": {
-      "*": ["node_modules/*"]
+      "*": ["node_modules/*"],
+      "leaflet": ["node_modules/@types/leaflet"]
     }
   },
   "include": [

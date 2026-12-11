@@ -101,18 +101,18 @@ test('T5 状态条跨过午夜后按新日期重算今日里程', async (t) => {
   assert.ok(!c.text('statCountdownValue').includes('已跑'), '昨日的里程不应挂到新的一天');
 });
 
-test('T6 地图点选与清空锚点同步状态条和输入框', async (t) => {
+test('T6 锚点写回输入框并同步状态条', async (t) => {
   const c = await setup(t);
   c.enter('A');
   await c.flush();
 
-  c.window.setPickLocation(31.2304, 121.4737, true);
+  c.window.setAnchor(31.2304, 121.4737, 'gcj02');
   assert.equal(c.document.getElementById('llLat').value, '31.230400');
   assert.equal(c.document.getElementById('llLng').value, '121.473700');
   assert.equal(c.document.getElementById('llCoord').value, 'gcj02');
   assert.equal(c.text('statAnchor'), '31.230400, 121.473700');
 
-  c.window.clearLoc();
+  c.window.clearAnchor();
   assert.equal(c.document.getElementById('llLat').value, '');
   assert.equal(c.text('statAnchor'), '配置锚点');
 

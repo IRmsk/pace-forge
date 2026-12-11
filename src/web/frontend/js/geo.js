@@ -176,3 +176,13 @@ function pace(km, sec) {
   return `${m}′${String(s).padStart(2, '0')}″/km`;
 }
 
+/* 两点间距离（米），haversine。预演曲线按几何坐标反推配速时用。 */
+function metersBetween(a, b) {
+  const R = 6371000;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(b[0] - a[0]);
+  const dLng = rad(b[1] - a[1]);
+  const x = dLng * Math.cos(rad((a[0] + b[0]) / 2));
+  return R * Math.sqrt(x * x + dLat * dLat);
+}
+

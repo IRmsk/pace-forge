@@ -170,7 +170,7 @@ function enter(me) {
   const info = $('uinfo');
   info.textContent = [me.campus_name, me.depart, me.grade_class].filter(Boolean).join(' · ') || '—';
   info.title = '';
-  initMap();
+  window.paceInitMap?.();
   reloadRecords();
   loadEgress();
   // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
@@ -195,7 +195,7 @@ function enterWorkspace(reason) {
     : '在账号列表点「查看」，选一个账号';
   info.title = reason || '';
   reloadRecords();
-  initMap();
+  window.paceInitMap?.();
   loadEgress();
   renderStatus();
   syncSubmitSummary();
@@ -307,15 +307,15 @@ $('rMode').onchange = () => {
   $('drawWrap').style.display = v === 'draw' ? '' : 'none';
   if (v === 'draw') {
     // 手绘必须看得见地图，滚过去并确保地图已初始化
-    initMap();
+    window.paceInitMap?.();
     setTimeout(() => {
-      initDrawing();
+      window.paceInitDrawing?.();
       $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (map) map.invalidateSize();
     }, 60);
     setOut('已切到手绘：在地图上按住拖动画出路线，画完点「用这条轨迹」');
   } else {
-    setDrawMode(false);
+    window.paceSetDrawMode?.(false);
     if (v === 'stadium') {
       setOut('已切到操场绕圈：按服务端点位编号生成');
     } else if (v === 'stadium_spatial') {
@@ -427,10 +427,10 @@ $('planBtn').onclick = async () => {
         sportType: parseInt($('rRunMode').value, 10) || 1,
         runMode: (parseInt($('rRunMode').value, 10) || 1) === 1 ? 1 : 2,
         startAtMs: (st ? st.startMs : undefined),
-        ...locBody(),
-        ...endBody(),
+        ...(window.paceLocBody?.() || {}),
+        ...(window.paceEndBody?.() || {}),
         customPath: $('rMode').value === 'draw'
-          ? (() => { const m = useDrawing(); return m && m.length >= 2 ? m : undefined; })()
+          ? (() => { const m = window.useDrawing?.(); return m && m.length >= 2 ? m : undefined; })()
           : undefined
       })
     });
@@ -513,7 +513,7 @@ $('planBtn').onclick = async () => {
         return paceChartHtml(est, 'planPaceChart') +
           '<div class="note">预览曲线按几何轨迹估算，不含提交时叠加的 GPS 冻结仿真；实际上报会有少量点偏离。</div>';
       })()}`;
-    drawPreview(r.coords, r.fence, r.checkpoints);
+    window.paceDrawPreview?.(r.coords, r.fence, r.checkpoints);
     renderPaceChart(paceChartData.get('planPaceChart'), 'planPaceChart');
     revealResult();
   } catch (e) {

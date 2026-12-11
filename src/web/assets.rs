@@ -63,43 +63,6 @@ pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
         include_str!("../../web/dist/js/theme-boot.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
-    // Leaflet 1.9.4，BSD-2-Clause，许可证见 vendor/leaflet/LICENSE。
-    // 构建时原样拷贝（不改字节），css 的 url(images/…) 与运行期图标路径都按此路由。
-    (
-        "/vendor/leaflet/leaflet.js",
-        include_bytes!("../../web/dist/vendor/leaflet/leaflet.js"),
-        "application/javascript; charset=utf-8",
-    ),
-    (
-        "/vendor/leaflet/leaflet.css",
-        include_bytes!("../../web/dist/vendor/leaflet/leaflet.css"),
-        "text/css; charset=utf-8",
-    ),
-    (
-        "/vendor/leaflet/images/marker-icon.png",
-        include_bytes!("../../web/dist/vendor/leaflet/images/marker-icon.png"),
-        "image/png",
-    ),
-    (
-        "/vendor/leaflet/images/marker-icon-2x.png",
-        include_bytes!("../../web/dist/vendor/leaflet/images/marker-icon-2x.png"),
-        "image/png",
-    ),
-    (
-        "/vendor/leaflet/images/marker-shadow.png",
-        include_bytes!("../../web/dist/vendor/leaflet/images/marker-shadow.png"),
-        "image/png",
-    ),
-    (
-        "/vendor/leaflet/images/layers.png",
-        include_bytes!("../../web/dist/vendor/leaflet/images/layers.png"),
-        "image/png",
-    ),
-    (
-        "/vendor/leaflet/images/layers-2x.png",
-        include_bytes!("../../web/dist/vendor/leaflet/images/layers-2x.png"),
-        "image/png",
-    ),
 ];
 
 #[cfg(test)]
@@ -143,33 +106,10 @@ mod tests {
                 "骨架引用 {p} 没有对应静态路由，浏览器会拿到 404"
             );
         }
-        // vendor 里的图片由 leaflet.css 的 `url(images/…)` 拉取，骨架里不出现；
-        // 其余路由必须被骨架引用，否则是永远不会被拉取的死路由。
-        let from_css = css_referenced_vendor_paths();
-        for p in &from_css {
-            assert!(
-                STATIC_ASSETS.iter().any(|(route, ..)| route == p),
-                "leaflet.css 引用了 {p}，但静态路由表里没有它（图标会 404）"
-            );
-        }
-        // 图标有两个来源：`leaflet.css` 里的 `url(images/…)`（marker-icon.png），
-        // 以及 Leaflet JS 运行时自己拼的 `imagePath + shadowUrl/iconRetinaUrl`
-        // （shadow、marker-icon-2x）——后者在 JS 里只有文件名，静态扫不到。
-        let runtime_icon = |route: &str| route.starts_with("/vendor/leaflet/images/");
-        let referenced_routes = referenced
-            .iter()
-            .map(String::as_str)
-            .chain(from_css.iter().map(String::as_str))
-            .chain(
-                STATIC_ASSETS
-                    .iter()
-                    .map(|(route, ..)| *route)
-                    .filter(|route| runtime_icon(route)),
-            );
-        let referenced_routes: Vec<&str> = referenced_routes.collect();
+        // 每个静态路由都必须被骨架引用，否则是永远不会被拉取的死路由。
         for (route, ..) in STATIC_ASSETS {
             assert!(
-                referenced_routes.contains(route),
+                referenced.iter().any(|p| p.as_str() == *route),
                 "静态路由 {route} 骨架里没有引用，是永远不会被拉取的死路由"
             );
         }
@@ -209,24 +149,6 @@ mod tests {
         );
     }
 
-    /// `leaflet.css` 里 `url(images/…)` 的相对路径，换算成静态路由。
-    fn css_referenced_vendor_paths() -> Vec<String> {
-        let css = STATIC_ASSETS
-            .iter()
-            .find(|(p, ..)| *p == "/vendor/leaflet/leaflet.css")
-            .map(|(_, body, _)| String::from_utf8_lossy(body).into_owned())
-            .expect("leaflet.css 必须在静态资源表里");
-        let mut out = Vec::new();
-        let mut rest = css.as_str();
-        while let Some(i) = rest.find("url(images/") {
-            let start = i + "url(".len();
-            let end = rest[start..].find(')').expect("url() 缺右括号");
-            out.push(format!("/vendor/leaflet/{}", &rest[start..start + end]));
-            rest = &rest[start + end..];
-        }
-        out
-    }
-
     /// 与前端 esc() 同一套实体表的镜像，用来跑注射样例回归：
     /// 样例里的尖括号/引号必须全部变成实体，不留可解析成标签的裸 `<`。
     fn esc_mirror(s: &str) -> String {
@@ -251,13 +173,18 @@ mod tests {
     #[test]
     fn empty_checkpoint_array_must_not_overwrite() {
         assert!(
-            console_js().contains("Array.isArray(checkpoints) && checkpoints.length"),
+            map_view_source().contains("Array.isArray(checkpoints) && checkpoints.length"),
             "drawPreview 必须判非空才更新 lastCheckpoints"
         );
         assert!(
-            !console_js().contains("if (checkpoints) lastCheckpoints = checkpoints;"),
+            !map_view_source().contains("if (checkpoints) lastCheckpoints = checkpoints;"),
             "旧的 truthy 判断还在，空数组照样会覆盖"
         );
+    }
+
+    /// Vue 组件源码：app.js 是压缩产物，变量名会被缩短，源码级断言对着这里。
+    fn map_view_source() -> &'static str {
+        include_str!("../../src/web/frontend/components/MapView.vue")
     }
 
     /// 多校区要有可切换的入口。
@@ -269,16 +196,16 @@ mod tests {
     fn multi_campus_selector_exists() {
         assert!(INDEX_HTML.contains("id=\"fenceSel\""), "缺少校区/场地下拉");
         assert!(
-            console_js().contains("function fillFenceSelect"),
+            map_view_source().contains("function fillFenceSelect"),
             "缺少填充下拉的函数"
         );
         assert!(
-            console_js().contains("window.__fences"),
+            map_view_source().contains("window.__fences"),
             "下拉的 change 处理要能拿到围栏数组"
         );
         // 选中后必须真的改锚点，否则 select_by_anchor 还是选原来那个
         assert!(
-            console_js().contains("setPickLocation(gl, go, false)"),
+            map_view_source().contains("setPickLocation(gl, go, false)"),
             "选中校区后要把锚点挪过去"
         );
     }
@@ -310,13 +237,17 @@ mod tests {
         // 这里不再列 sm.* 与账号字段。
         for sink in [
             "esc(r.fence.name)",
-            "esc(c.name)",
             "esc(r.issueSummary)",
             "esc(r.logs.join('\\n'))",
             "esc(e.message)",
         ] {
             assert!(console_js().contains(sink), "缺少转义包裹: {sink}");
         }
+        // 地图的打卡点弹窗仍是 HTML 拼接（Leaflet popup），在 Vue 组件里。
+        assert!(
+            map_view_source().contains("esc(c.name)"),
+            "MapView 的打卡点弹窗缺少转义"
+        );
     }
 
     /// api() 必须带超时与取消：上游挂起时不能让按钮永久停在 busy 态。
