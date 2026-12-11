@@ -2637,7 +2637,7 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
     // 换成报文 JSON 反解的结果，两者物理上是同一份数据。
     // uid/unid 用占位符——校验不看身份字段。
     let probe = super::submit::SubmitParams {
-        uid: "probe".into(),
+        uid: "10000000".into(),
         unid: "0".into(),
         uuid: "00000000-0000-4000-8000-000000000000".into(),
         sport_type: p.sport_type,
@@ -4720,7 +4720,7 @@ mod tests {
     /// 自检那份的参数（`flow::dry_run` 里的 `probe`：身份是占位符、围栏 -1）。
     pub(super) fn probe_params(f: &Fixture) -> SubmitParams {
         SubmitParams {
-            uid: "probe".into(),
+            uid: "10000000".into(),
             unid: "0".into(),
             uuid: "00000000-0000-4000-8000-000000000000".into(),
             sport_type: 1,
@@ -4731,7 +4731,7 @@ mod tests {
             stop_time_ms: START_MS + DURATION_SEC * 1000,
             sel_distance_m: 1500,
             sel_run_time_sec: DURATION_SEC,
-            policy: "test-policy".into(),
+            policy: "0".into(),
             run_area_id: -1,
             geo_fences_json: "[]".into(),
             total_ascent: 0,

@@ -2086,6 +2086,29 @@ pub fn build_points(
     Ok(items)
 }
 
+/// 把实体里的整型字段从内部字符串转成数字。
+///
+/// 真机 `UploadFormatEntity.uid` / `selectedUnid` / `policy` 都是 `int`
+/// （7.4.30 脱壳确认），报文里是数字字面量。空串只对 `selectedUnid` 合法
+/// （未选学校时服务端也给 0），其它字段空串或非十进制内容一律报错——
+/// 静默发 0 会把记录挂到别的账号上。
+fn entity_int(field: &str, raw: &str, empty_is_zero: bool) -> Result<i64, Error> {
+    let s = raw.trim();
+    if s.is_empty() {
+        if empty_is_zero {
+            return Ok(0);
+        }
+        return Err(ErrorKind::client(format!(
+            "{field} 为空，无法按真机 int 发送"
+        )));
+    }
+    s.parse::<i64>().map_err(|_| {
+        ErrorKind::client(format!(
+            "{field}={raw:?} 不是十进制整数，无法按真机 int 发送"
+        ))
+    })
+}
+
 /// 用**已经造好的点位数组**组装报文。
 ///
 /// `loc_items` 必须是 [`build_points`] 的产物，并且会被原样放进
@@ -2198,7 +2221,17 @@ pub fn build_from_points(
     //
     // 签名侧和 body 侧必须引用同一个 String，否则签名串和回执体里的
     // token 不一致，服务端直接 10501。
-    let gee_token = crate::crypto::geetoken::token_for_run(&params.uid, &params.uuid);
+    // ---- 身份与策略：真机实体是 int ----
+    //
+    // `UploadFormatEntity.uid` / `selectedUnid` / `policy` 都是 `int`，报文里
+    // 必须是数字；以前一路按 String 拼，签名串的十进制文本虽然一样，但报文体
+    // 的 JSON 类型和真机对不上。改完签名串逐字不变（`String.valueOf(int)`）。
+    let uid_num = entity_int("uid", &params.uid, false)?;
+    let unid_num = entity_int("selectedUnid", &params.unid, true)?;
+    let policy_num = entity_int("policy", &params.policy, false)?;
+    let uid_text = uid_num.to_string();
+
+    let gee_token = crate::crypto::geetoken::token_for_run(&uid_text, &params.uuid);
 
     // ---- 签名（31 字段）----
     let sign_fields: SignFields = vec![
@@ -2214,7 +2247,7 @@ pub fn build_from_points(
         ("getPrize".into(), Some("false".into())),
         // 签名侧固定字符串 "null"，body 侧才是 JSON null
         ("goalId".into(), Some("null".into())),
-        ("policy".into(), Some(params.policy.clone())),
+        ("policy".into(), Some(policy_num.to_string())),
         (
             "selDistance".into(),
             Some(params.sel_distance_m.to_string()),
@@ -2223,7 +2256,7 @@ pub fn build_from_points(
             "selRunTime".into(),
             Some(params.sel_run_time_sec.to_string()),
         ),
-        ("selectedUnid".into(), Some(params.unid.clone())),
+        ("selectedUnid".into(), Some(unid_num.to_string())),
         ("speed".into(), Some(speed_val.to_string())),
         ("sportType".into(), Some(params.sport_type.to_string())),
         ("startTime".into(), Some(params.start_time_ms.to_string())),
@@ -2234,7 +2267,7 @@ pub fn build_from_points(
         ("totalDis".into(), Some(params.total_distance_m.to_string())),
         ("totalSteps".into(), Some(params.total_steps.to_string())),
         ("totalTime".into(), Some(params.total_time_sec.to_string())),
-        ("uid".into(), Some(params.uid.clone())),
+        ("uid".into(), Some(uid_text.clone())),
         (
             "unCompleteReason".into(),
             Some(un_complete_reason.to_string()),
@@ -2279,7 +2312,7 @@ pub fn build_from_points(
         // 服务端从策略里取，客户端传 0
         max_run_time: 0,
         min_steps: 0,
-        policy: params.policy.clone(),
+        policy: policy_num,
         record_url: String::new(),
         room_id: 0,
         // 顶层**不发** `runAreaId`：7.4.21 的 `UploadFormatEntity` 47 个字段里
@@ -2290,14 +2323,16 @@ pub fn build_from_points(
         segment_json: String::new(),
         sel_distance: params.sel_distance_m,
         sel_run_time: params.sel_run_time_sec,
-        selected_unid: params.unid.clone(),
+        selected_unid: unid_num,
         // 两份脱壳证据冲突，**不要**按单份改：
         // - JustLikeCheese fork 3616b217（7.4.20 /proc/mem carve）：true
         // - Inverx FridaDump（7.4.20，8 dex 明文，见 FRIDADUMP-7420-CHECK.md）：
         //   全量只有一个 setMore 调用点，在补传路径，取值来自服务端 bean.isMore()；
         //   正常运行路径里没有写入，字段保持默认 false。该包盲区是 classes7 有
         //   2,354 个 com/zjwh 方法被抽成 native，写入点可能就在里面。
-        //   先保持 true，等一次真机报文定案。
+        // 7.4.30 的 `UploadFormatEntity` 直接写着 `private boolean more = true;`
+        // （字段初始化，不是 setter），即正常运行路径默认 true —— 与 JustLikeCheese
+        // 那份一致，所以保持 true。
         more: true,
         original_sign: crate::crypto::sign::original_sign(&sign_fields),
         signature,
@@ -2313,7 +2348,7 @@ pub fn build_from_points(
         total_dis: params.total_distance_m,
         total_steps: params.total_steps,
         total_time: params.total_time_sec,
-        uid: params.uid.clone(),
+        uid: uid_num,
         un_complete_reason,
         unauthorized: 0,
         use_mobility_tools: 0,
@@ -2484,7 +2519,7 @@ mod tests {
             stop_time_ms: 1_730_000_720_000,
             sel_distance_m: 1800,
             sel_run_time_sec: 600,
-            policy: "policy_str".into(),
+            policy: "1".into(),
             run_area_id: 7,
             geo_fences_json: "[]".into(),
             total_ascent: 0,
@@ -2712,7 +2747,7 @@ mod tests {
             stop_time_ms: 1_790_000_720_000,
             sel_distance_m: 1800,
             sel_run_time_sec: 600,
-            policy: "policy_str".into(),
+            policy: "1".into(),
             run_area_id: 7,
             geo_fences_json: "[]".into(),
             total_ascent: 0,
@@ -3963,15 +3998,7 @@ mod tests {
         let sub = build(&p, &t, &[], &sim).unwrap();
 
         // 这些是字符串/标识字段，允许非数字
-        let text_keys = [
-            "address",
-            "geeToken",
-            "goalId",
-            "policy",
-            "uuid",
-            "selectedUnid",
-            "uid",
-        ];
+        let text_keys = ["address", "geeToken", "goalId", "uuid"];
         for kv in sub.canonical.split('&') {
             let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
             if text_keys.contains(&k) {
@@ -3980,6 +4007,24 @@ mod tests {
             assert!(
                 !v.contains('.'),
                 "签名串字段 {k}={v} 带小数点：服务端整型会截断，重算签名与这里不一致（10501）"
+            );
+        }
+
+        // 身份/策略在真机实体里是 `int`：签名串里是十进制文本，报文里必须是数字。
+        // 发成字符串服务端也收，但和真机报文不是同一种类型。
+        for (k, want) in [
+            ("uid", p.uid.as_str()),
+            ("selectedUnid", p.unid.as_str()),
+            ("policy", p.policy.as_str()),
+        ] {
+            assert!(
+                sub.canonical.contains(&format!("{k}={want}")),
+                "签名串缺 {k}={want}"
+            );
+            assert!(
+                sub.save_record[k].is_i64(),
+                "报文里 {k} 必须是数字，实际是 {}",
+                sub.save_record[k]
             );
         }
     }

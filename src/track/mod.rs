@@ -2663,7 +2663,7 @@ mod tests {
         };
         let sim = simulate(&timed, &sp).expect("simulate");
         let params = SubmitParams {
-            uid: "probe".into(),
+            uid: "10000000".into(),
             unid: "0".into(),
             uuid: "00000000-0000-4000-8000-000000000000".into(),
             sport_type: 1,
@@ -3045,7 +3045,7 @@ mod tests {
         };
         let sim = simulate(&timed, &sp).expect("simulate");
         let params = SubmitParams {
-            uid: "probe".into(),
+            uid: "10000000".into(),
             unid: "0".into(),
             uuid: "00000000-0000-4000-8000-000000000000".into(),
             sport_type: 1,

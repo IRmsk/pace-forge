@@ -464,7 +464,7 @@ fn respond_local(
     // 相同，步数退化成常数序列（一阶自相关 ≈ 0），正是 README 说「一眼假」
     // 的那种机器指纹。现在 build 直接取 sim 的桶，不再吃 jitter。
     let params = crate::api::submit::SubmitParams {
-        uid: "preview".into(),
+        uid: "10000000".into(),
         unid: "0".into(),
         uuid: "00000000-0000-4000-8000-000000000000".into(),
         sport_type,
@@ -475,7 +475,7 @@ fn respond_local(
         stop_time_ms: start_ms + total_sec * 1000,
         sel_distance_m: crate::number::f64_to_i64(real_len as f64 * 0.9).unwrap_or(0),
         sel_run_time_sec: crate::number::f64_to_i64(total_sec as f64 * 0.9).unwrap_or(0),
-        policy: "preview".into(),
+        policy: "0".into(),
         run_area_id: 0,
         alt_range: None,
         geo_fences_json: "[]".into(),
