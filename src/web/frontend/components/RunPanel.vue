@@ -125,18 +125,38 @@ watch(mode, (v) => {
 });
 
 /* ---------- 确认框 ---------- */
+let activeDialogCloser: (() => void) | null = null;
+
 function confirmDialog(title: string, content: string, positiveText: string): Promise<boolean> {
   return new Promise((resolve) => {
-    dialog.warning({
+    let settled = false;
+    const finish = (value: boolean): void => {
+      if (settled) return;
+      settled = true;
+      activeDialogCloser = null;
+      resolve(value);
+    };
+    const dlg = dialog.warning({
       title,
       content: () => h('div', { style: 'white-space: pre-wrap' }, content),
       positiveText,
       negativeText: '取消',
-      onPositiveClick: () => resolve(true),
-      onNegativeClick: () => resolve(false),
-      onClose: () => resolve(false),
+      onPositiveClick: () => finish(true),
+      onNegativeClick: () => finish(false),
+      onClose: () => finish(false),
     });
+    // 创建过程中就被同步确认的测试替身不会再留可关闭的句柄。
+    if (settled) return;
+    activeDialogCloser = () => {
+      dlg.destroy();
+      finish(false);
+    };
   });
+}
+
+/// 账号切换时收起尚未确认的提交/时间对话框，避免把旧账号的参数提交出去。
+function closeRunReview(): void {
+  activeDialogCloser?.();
 }
 
 /* ---------- 起点时间 ---------- */
@@ -425,7 +445,7 @@ onMounted(() => {
   window.readDur = readDur;
   window.altBody = altBody;
   window.resolveStartAt = resolveStartAt;
-  window.paceCloseRunReview = () => {};
+  window.paceCloseRunReview = closeRunReview;
 });
 
 onBeforeUnmount(() => {

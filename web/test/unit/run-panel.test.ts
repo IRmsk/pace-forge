@@ -155,4 +155,23 @@ describe('RunPanel', () => {
     expect(mocks.post).not.toHaveBeenCalled();
     wrapper.unmount();
   });
+
+  it('切号时关闭未确认的提交对话框', async () => {
+    const destroy = vi.fn();
+    mocks.warning.mockImplementation(() => ({ destroy }));
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const runBtn = wrapper.findAll('button').find((b) => b.text() === '提交记录');
+    await runBtn?.trigger('click');
+    await flushPromises();
+
+    expect(mocks.warning).toHaveBeenCalled();
+    window.paceCloseRunReview?.();
+    await flushPromises();
+
+    expect(destroy).toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
 });
