@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 预览里新增「路网」一行：直接说明这次是按 OSM、按高德瓦片，还是没走路网；没走时把日志里最后一条降级原因摊出来，不用再展开几十条日志找。
+
 ### 开发
 
 - **[仅开发]** Android 壳：arm64 的 `pace-forge` 以 `libpace_forge.so` 进 `jniLibs`，前台服务启动、WebView 打开 `127.0.0.1`，数据留在应用私有目录；`.github/workflows/android.yml` 出 debug APK artifact，暂不挂 release。

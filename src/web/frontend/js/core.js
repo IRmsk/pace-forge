@@ -451,6 +451,24 @@ $('planBtn').onclick = async () => {
     const fenceHtml = r.fence
       ? `<div class="kv"><span>围栏</span><b class="${r.fence.fallback ? 'warn' : 'ok'}">${esc(r.fence.name)}${r.fence.fallback ? `（兜底 ${Math.round(r.fence.distance)}m）` : ''}</b></div>`
       : '<div class="kv"><span>围栏</span><b class="warn">未取到</b></div>';
+    // 到底走没走路网，只看「实际路线」是看不出来的：几何规划也叫「围栏路线」。
+    // 把日志里的结论提一行到界面上，省得为了找原因展开几十条日志。
+    const roadHtml = (() => {
+      const logs = r.logs || [];
+      const joined = logs.join('\n');
+      if (/\[tiles\] 沿瓦片道路/.test(joined)) {
+        return '<div class="kv"><span>路网</span><b class="ok">按高德瓦片道路</b></div>';
+      }
+      if (/\[roads\] 路网 .*按真实道路规划/.test(joined)) {
+        return '<div class="kv"><span>路网</span><b class="ok">按 OSM 真实道路</b></div>';
+      }
+      const reasons = logs.filter(l =>
+        /^\[(roads|tiles|track)\]/.test(l) &&
+        /(失败|没拿到|只有|改走|跳变|不连通|退回|不按)/.test(l));
+      const why = reasons.length ? reasons[reasons.length - 1] : '没有路网数据';
+      return `<div class="kv"><span>路网</span><b class="warn">未按路网</b></div>
+        <div class="msg warn" style="margin-top:4px">${esc(why)}<br>几何规划只在围栏里铺线，不认道路和楼，轨迹会穿过去。</div>`;
+    })();
     const spatialNote = $('rMode').value === 'stadium_spatial'
       ? '<div class="msg warn">空间顺序可能与服务端点位编号顺序不同；请核对预演地图与结果。</div>'
       : '';
@@ -477,6 +495,7 @@ $('planBtn').onclick = async () => {
         const warn = r.stadiumFallback;
         return `<div class="kv"><span>实际路线</span><b class="${warn ? 'err' : 'ok'}">${esc(m)}${warn ? '（操场判定失败，已退回路线规划）' : ''}</b></div>`;
       })()}
+      ${roadHtml}
       <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
       ${issueHtml}
       ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${r.logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}
