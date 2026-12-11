@@ -42,6 +42,10 @@ def validate(text: str, tag: str) -> None:
         fail(f"{tag}: note file has no `## v{version}` heading", 2)
     if len(re.findall(r"^#{2,3} ", text, re.MULTILINE)) < 2:
         fail(f"{tag}: note file needs at least two sections", 2)
+    first_section = re.search(r"^#{2,3} ", text, re.MULTILINE)
+    head = text[: first_section.start()] if first_section else text
+    if not re.search(r"^> ", head, re.MULTILINE):
+        fail(f"{tag}: note file needs a leading summary as a blockquote", 2)
     if GENERATED_LINE.search(text):
         fail(f"{tag}: note file contains a generated commit list", 2)
 

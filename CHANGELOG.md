@@ -23,6 +23,12 @@
 
 - **[仅修复]** 控制台会话收敛为单一状态源（#104，@heimenkyou）：账号身份只由 `/api/me` 写入，`/api/accounts` 不再改写身份；账号相关异步请求带会话代次，写回前校验，切号后旧账号的迟到响应直接丢弃；状态条统一由一个重绘入口派生；确认层改为 `idle/review/submitting` 显式状态机，提交中 Esc 与点遮罩不再能取消。新增 jsdom 行为测试 10 条（切号竞态、跨午夜重算、锚点同步、提交中关闭无效），CI frontend job 加 Node 24 + `bun run test`，加载的是真实构建产物而不是 mock。
 
+### 新增
+
+- **[仅开发]** 打 tag 前的断言独立成 `tools/release_preflight.py`（`docs/发布流程.md`）：版本号、`CHANGELOG` 的版本小节与链接表、发版说明结构、工作区与远端状态、tag 是否为附注 tag 一次查完，把唯一的不可逆动作排在校验之后；`release.yml` 的 `version` job 用 `--ci` 再跑一遍，断言失败在 30 秒内报出来，不用等构建。顺带补齐 `CHANGELOG` 底部从 0.1.12 起缺失的链接行，`[Unreleased]` 的 compare 基数改回 `v0.1.16`。
+- **[仅开发]** `publish` job 挂到 `release` environment 上，配好必需审批人后资产上传与 attestation 需要人工批准；release 是否已存在的判断改成「拿到 JSON 才算存在」，不再依赖 `2>$null` 加 `$LASTEXITCODE` 的脆弱分支。
+- **[仅开发]** CI 新增 `desktop` job：用 `x86_64-pc-windows-gnu` 目标对 `--features desktop` 做类型检查。此前 Windows 窗口层只在发布构建里编译，主平台的界面入口第一次编译就发生在发版那次。
+
 ### 修复
 
 - **[仅修复]** 采样点配速不再超出真机范围（#111，@heimenkyou）：此前只把「位移恰好为 0」的 GPS 掉点换成本地兜底档，`0.2m/5s` 这种极小非零位移仍按 `位移 ÷ 时间` 算出 600 分/公里以上，App 配速图纵轴被一个孤点拉高到不可读（真机样本最慢 364）。现在凡算出的速度低于真机最慢档（`MIN_REPORTED_SPEED_MPS`）一律走同一套「几乎静止」兜底，报文里的 `speed` / `avgSpeed` / `bdS` 保持三档一致。
@@ -472,7 +478,12 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.1.11...HEAD
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...HEAD
+[0.1.16]: https://github.com/IRmsk/pace-forge/compare/v0.1.15...v0.1.16
+[0.1.15]: https://github.com/IRmsk/pace-forge/compare/v0.1.14...v0.1.15
+[0.1.14]: https://github.com/IRmsk/pace-forge/compare/v0.1.13...v0.1.14
+[0.1.13]: https://github.com/IRmsk/pace-forge/compare/v0.1.12...v0.1.13
+[0.1.12]: https://github.com/IRmsk/pace-forge/compare/v0.1.11...v0.1.12
 [0.1.11]: https://github.com/IRmsk/pace-forge/compare/v0.1.10...v0.1.11
 [0.1.10]: https://github.com/IRmsk/pace-forge/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/IRmsk/pace-forge/compare/v0.1.8...v0.1.9
