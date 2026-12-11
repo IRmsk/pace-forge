@@ -383,6 +383,14 @@ function renderPaceChart(items, id) {
   const cs = getComputedStyle(document.documentElement);
   const c = n => cs.getPropertyValue(n).trim();
 
+  // 压缩带底色：没有它，顶端那 16% 会被误读成「0 附近」，最慢的点看着像贴着 0'
+  if (hasTail) {
+    ctx.fillStyle = 'rgba(210,153,34,.09)';
+    ctx.fillRect(padL, padT, w, tailH);
+    ctx.strokeStyle = 'rgba(210,153,34,.35)';
+    ctx.beginPath(); ctx.moveTo(padL, padT + tailH); ctx.lineTo(padL + w, padT + tailH); ctx.stroke();
+  }
+
   // 区间带：一眼能看出曲线有没有跑出去
   ctx.fillStyle = 'rgba(74,158,255,.10)';
   ctx.fillRect(padL, Y(PACE_FLOOR), w, Y(PACE_CEIL) - Y(PACE_FLOOR));
@@ -411,6 +419,9 @@ function renderPaceChart(items, id) {
     ctx.restore();
     ctx.fillStyle = c('--warn') || '#d29922';
     ctx.fillText(`↑ 最慢 ${maxV.toFixed(0)}'`, padL + 4, padT + 9);
+    ctx.textAlign = 'right';
+    ctx.fillText(`＞${PACE_BODY_MAX.toFixed(0)}'`, padL + w - 4, padT + tailH - 3);
+    ctx.textAlign = 'left';
   }
 
   // 曲线：逐段判色，超区间的段标红用细线——满屏红线会让「正不正常」更难判断，
