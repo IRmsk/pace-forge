@@ -306,14 +306,11 @@ mod tests {
             assert!(console_js().contains(ent), "esc 实体映射缺失: {ent}");
         }
         // 上游可控字段进入 innerHTML / 弹窗的拼接点必须走 esc()，漏包任一即红。
-        // 学期面板改为 Vue 模板渲染后不再拼 HTML（模板自动转义），这里不再列 sm.*。
+        // 学期面板与账号列表改为 Vue 模板渲染后不再拼 HTML（模板自动转义），
+        // 这里不再列 sm.* 与账号字段。
         for sink in [
             "esc(r.fence.name)",
             "esc(c.name)",
-            "esc(a.label)",
-            "esc(a.username)",
-            "esc(a.school",
-            "esc(x.error)",
             "esc(r.issueSummary)",
             "esc(r.logs.join('\\n'))",
             "esc(e.message)",
@@ -331,13 +328,11 @@ mod tests {
         assert!(console_js().contains("请求超时"));
     }
 
-    /// 写操作必须有防重入：账号行写按钮、批量操作在请求结算前再次点击
-    /// 要被忽略或禁用，不能并发重复提交。
+    /// 写操作必须有防重入：经典脚本的生成/提交用 busy 态，账号面板用 Vue 的
+    /// busy ref（组件测试覆盖），两边都不能在请求结算前重复提交。
     #[test]
     fn write_actions_guard_reentry() {
-        assert!(console_js().contains("accActionBusy"));
         assert!(console_js().contains("busy(btn, true)"));
-        assert!(console_js().contains("btns.forEach(b => { b.disabled = true; })"));
     }
 
     /// 主题开关：首屏按「本地选择优先、否则跟随系统」写 data-theme；

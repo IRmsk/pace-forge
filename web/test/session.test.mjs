@@ -17,68 +17,14 @@ async function setup(t) {
   return c;
 }
 
-test('T3 切号后，旧账号的账号列表响应不改身份与倒计时', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-  c.window.loadAccounts();
-  await c.flush();
-  assert.equal(c.accounts.pending, 1);
-
-  c.enter('B');
-  await c.flush();
-
-  // 这份响应属于 A（current=A），此时页面已经是 B。
-  c.accounts.respond({
-    current: 'A',
-    count: 1,
-    ready: 1,
-    accounts: [{ id: 'A', current: true, label: 'A', lastSubmitMs: Date.now() }],
-  });
-  await c.flush();
-
-  assert.equal(c.read('sessionUid()'), 'B');
-  assert.equal(c.text('statCountdownValue'), '—', '旧账号的提交冷却不应挂到新账号');
-
-  await c.flush();
-});
-
-test('T3b 同一账号的账号列表响应仍会更新倒计时', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-  c.window.loadAccounts();
-  await c.flush();
-
-  c.accounts.respond({
-    current: 'A',
-    count: 1,
-    ready: 1,
-    accounts: [{ id: 'A', current: true, label: 'A', lastSubmitMs: Date.now() }],
-  });
-  await c.flush();
-
-  assert.equal(c.read('sessionUid()'), 'A');
-  assert.match(c.text('statCountdownValue'), /后可提交/);
-
-  await c.flush();
-});
-
 test('T7 身份只取 /api/me，账号列表的 current 不改写身份', async (t) => {
   const c = await setup(t);
   c.setMe({ id: 'A', uid: 'A', name: 'Alice', username: 'alice' });
 
   const p = c.window.boot();
   await c.flush();
-  assert.equal(c.accounts.pending, 1, 'boot 应在取到 /api/me 后刷新账号列表');
 
-  // 服务端账号列表里的 current 与 /api/me 不一致时，以 /api/me 为准。
-  c.accounts.respond({
-    current: 'B', count: 1, ready: 1,
-    accounts: [{ id: 'B', current: true, label: 'Bob', lastSubmitMs: Date.now() }],
-  });
+  // 账号列表由 Vue 面板刷新，这里只验证身份只认 /api/me。
   await p;
   await c.flush();
 
@@ -207,10 +153,6 @@ test('T10 退出当前账号后留在工作台，账号列表仍可用', async (
   c.setMe({ id: 'A', uid: 'A', name: 'Alice' });
   const p = c.window.boot();
   await c.flush();
-  c.accounts.respond({
-    count: 1, ready: 1,
-    accounts: [{ id: 'A', current: true, label: 'Alice', loggedIn: true, hasPassword: true }],
-  });
   await p;
   await c.flush();
   assert.equal(c.read('sessionUid()'), 'A');
@@ -224,13 +166,6 @@ test('T10 退出当前账号后留在工作台，账号列表仍可用', async (
   assert.equal(c.read('sessionUid()'), '');
   assert.equal(c.document.getElementById('app').style.display, 'block');
   assert.equal(c.document.getElementById('login').style.display, 'none');
-
-  c.accounts.respond({
-    count: 1, ready: 0,
-    accounts: [{ id: 'A', current: false, label: 'Alice', username: 'alice', loggedIn: false, hasPassword: true, enabled: true }],
-  });
-  await c.flush();
-  assert.match(c.text('accList'), /待登录/);
 });
 test('T11 /api/me 失败时不按列表的 current 标数据范围', async (t) => {
   const c = await setup(t);
@@ -238,18 +173,10 @@ test('T11 /api/me 失败时不按列表的 current 标数据范围', async (t) =
 
   const p = c.window.boot();
   await c.flush();
-  c.accounts.respond({
-    count: 1, ready: 1,
-    accounts: [{ id: 'A', current: true, label: 'Alice', username: 'alice', loggedIn: true, hasPassword: true, enabled: true }],
-  });
   await p;
   await c.flush();
 
   assert.equal(c.read('sessionUid()'), '', '身份只认 /api/me');
-  assert.equal(c.document.querySelectorAll('.accrow.current').length, 0);
-  assert.ok(!c.text('accList').includes('数据范围'), '列表不能自己标数据范围');
-  const view = c.document.querySelector('button[data-act="switch"]');
-  assert.equal(view.disabled, false, '「查看」必须可用，否则用户被卡住');
 });
 test('T12 /api/me 失败时状态条给出原因，不是静默空范围', async (t) => {
   const c = await setup(t);

@@ -100,7 +100,7 @@ async function boot(candidate) {
     }
   }
   if (me) enter(me); else enterWorkspace(scopeError);
-  await loadAccounts();
+  document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
 }
 
 $('consoleUnlock').onsubmit = async (e) => {

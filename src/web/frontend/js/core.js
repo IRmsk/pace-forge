@@ -177,6 +177,7 @@ function enter(me) {
   renderStatus();
   syncSubmitSummary();
   syncScopeControls();
+  document.dispatchEvent(new CustomEvent('pace:session-entered', { detail: { id: sessionUid() } }));
 }
 
 /// 工作台没有数据范围时：账号列表和提交表单都在，只是数据面板空着。
@@ -199,6 +200,7 @@ function enterWorkspace(reason) {
   renderStatus();
   syncSubmitSummary();
   syncScopeControls();
+  document.dispatchEvent(new CustomEvent('pace:session-cleared'));
 }
 
 /// 数据范围决定退出账号、提交、查学期是否可用；账号管理不受它影响。
@@ -296,7 +298,7 @@ $('lock').onclick = () => {
 
 $('reload').onclick = () => {
   reloadRecords();
-  loadAccounts({ force: true });
+  document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
 };
 
 $('rMode').onchange = () => {

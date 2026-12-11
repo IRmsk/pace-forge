@@ -154,3 +154,62 @@ export interface GateState {
   };
   note?: string;
 }
+
+/// GET /api/accounts 的单行。身份由 /api/me 决定，这一行的 current 只作展示。
+export interface Account {
+  id: string;
+  label?: string;
+  username?: string;
+  school?: string;
+  current?: boolean;
+  loggedIn?: boolean;
+  hasPassword?: boolean;
+  enabled?: boolean;
+  lastSubmitMs?: number;
+}
+
+export interface AccountList {
+  count: number;
+  ready: number;
+  accounts: Account[];
+}
+
+/// GET /api/accounts/{id}/summary。
+export interface AccountSummary {
+  todayKm?: number;
+  todayError?: string;
+  semester?: {
+    validDis?: number;
+    targetDis?: number;
+    daysLeft?: number;
+  };
+  semesterError?: string;
+}
+
+/// POST /api/accounts/{id} 删除的返回。
+export interface AccountRemoved {
+  needConfirm?: boolean;
+  warning?: string;
+  remoteLogout?: boolean;
+  removed?: boolean;
+}
+
+/// POST /api/accounts/login-all 的返回。
+export interface LoginAllResult {
+  ok: number;
+  total: number;
+  results?: Array<{ ok: boolean; error?: string }>;
+}
+
+/// POST /api/batch 的返回。
+export interface BatchResult {
+  submitted: number;
+  total: number;
+  results?: Array<{
+    ok: boolean;
+    submitted?: boolean;
+    id?: string;
+    recordId?: number | string;
+    error?: string;
+  }>;
+}

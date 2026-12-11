@@ -177,6 +177,7 @@ function enter(me) {
   renderStatus();
   syncSubmitSummary();
   syncScopeControls();
+  document.dispatchEvent(new CustomEvent('pace:session-entered', { detail: { id: sessionUid() } }));
 }
 
 /// 工作台没有数据范围时：账号列表和提交表单都在，只是数据面板空着。
@@ -199,6 +200,7 @@ function enterWorkspace(reason) {
   renderStatus();
   syncSubmitSummary();
   syncScopeControls();
+  document.dispatchEvent(new CustomEvent('pace:session-cleared'));
 }
 
 /// 数据范围决定退出账号、提交、查学期是否可用；账号管理不受它影响。
@@ -296,7 +298,7 @@ $('lock').onclick = () => {
 
 $('reload').onclick = () => {
   reloadRecords();
-  loadAccounts({ force: true });
+  document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
 };
 
 $('rMode').onchange = () => {
@@ -1212,7 +1214,7 @@ async function submitRun(p) {
       <div class="kv"><span>明细 key</span><b>${r.obsKeys || 0} 个已上传</b></div>
       ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono logpre" style="max-height:240px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}`;
     reloadRecords();
-    loadAccounts({ force: true });
+    document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
     revealResult();
   } catch (e) {
     finishRunReview();
@@ -1359,208 +1361,6 @@ function drawPreview(coords, fence, checkpoints) {
 }
 
 
-/* ---------- 账号管理 ---------- */
-
-/* 每个账号的概况要各自打一次上游（记录 + 学期），列表每轮重渲染都重查会
-   撞上游限频。按 id 缓存 90 秒，提交/刷新时强制重查。 */
-const ACC_SUMMARY_TTL_MS = 90 * 1000;
-const accSummaryCache = new Map();    // id -> { at, data }
-const accSummaryInflight = new Map(); // id -> Promise<data>
-
-async function loadAccounts(opts) {
-  // 账号列表只负责展示；身份由 /api/me 经 enter() 写入。
-  // 请求期间切号时，这份响应已经过期，不能改列表或倒计时。
-  const token = sessionToken();
-  try {
-    const r = await api('/api/accounts');
-    if (!sessionIsCurrent(token)) return;
-    renderAccounts(r);
-    // 倒计时挂在当前身份上，不跟响应里的 current 走——身份只认 /api/me。
-    // 没有数据范围时保持未知，不能显示「可提交」。
-    if (sessionUid()) {
-      const cur = (r.accounts || []).find(a => a.id === sessionUid());
-      setCountdown(cur ? cur.lastSubmitMs : 0);
-    }
-    loadAccountSummaries(r.accounts, opts && opts.force);
-    return r;
-  } catch (e) {
-    if (!sessionIsCurrent(token)) return;
-    $('accList').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
-  }
-}
-
-/* 概况是账号列表本身的内容：没有数据范围也照常展示，用来挑账号。
-   只查已登录账号，按 id 缓存 90 秒、并发压到 3，重复渲染不会重新打上游。 */
-function loadAccountSummaries(accounts, force) {
-  const queue = (accounts || []).filter(a => a.loggedIn);
-  const worker = async () => {
-    while (queue.length) await fillAccountSummary(queue.shift().id, force);
-  };
-  Promise.all([worker(), worker(), worker()]);
-}
-
-async function fillAccountSummary(id, force) {
-  const hit = accSummaryCache.get(id);
-  if (!force && hit && Date.now() - hit.at < ACC_SUMMARY_TTL_MS) {
-    paintAccountSummary(id, hit.data, null);
-    return;
-  }
-  let p = accSummaryInflight.get(id);
-  if (!p) {
-    p = api('/api/accounts/' + encodeURIComponent(id) + '/summary')
-      .then(data => {
-        accSummaryCache.set(id, { at: Date.now(), data });
-        return data;
-      })
-      .finally(() => accSummaryInflight.delete(id));
-    accSummaryInflight.set(id, p);
-  }
-  try {
-    paintAccountSummary(id, await p, null);
-  } catch (e) {
-    // 查失败就沿用上一次成功的数据，不要把已经有数的行刷成占位符
-    paintAccountSummary(id, hit ? hit.data : null, e.message);
-  }
-}
-
-/* 账号行里的一行概况；`d` 为空时只显示占位符。 */
-function summaryHtml(d) {
-  if (!d) return '<span class="dimtxt">—</span>';
-  const bits = [];
-  if (d.todayKm != null) {
-    bits.push(`<span><i>今日</i>${(Number(d.todayKm) || 0).toFixed(2)} km</span>`);
-  } else {
-    bits.push(`<span class="dimtxt" title="${esc(d.todayError || '')}"><i>今日</i>—</span>`);
-  }
-  const sm = d.semester || null;
-  if (sm) {
-    const done = (Number(sm.validDis) || 0) / 1000;
-    const target = (Number(sm.targetDis) || 0) / 1000;
-    if (target > 0) {
-      const pct = Math.min(100, Math.round(done / target * 100));
-      bits.push(`<span><i>学期有效</i>${done.toFixed(2)} / ${target.toFixed(2)} km · ${pct}%</span>`);
-    } else {
-      bits.push(`<span><i>学期有效</i>${done.toFixed(2)} km</span>`);
-    }
-    if (sm.daysLeft > 0) bits.push(`<span class="dimtxt"><i>剩</i>${sm.daysLeft} 天</span>`);
-  } else {
-    bits.push(`<span class="dimtxt" title="${esc(d.semesterError || '')}"><i>学期有效</i>—</span>`);
-  }
-  return bits.join('<span class="accsep">·</span>');
-}
-
-function paintAccountSummary(id, data, err) {
-  const row = Array.from(document.querySelectorAll('#accList .accrow'))
-    .find(el => el.dataset.id === id);
-  const meter = row && row.querySelector('.accmeter');
-  if (!meter) return; // 列表已重渲染，这一行已卸载
-  meter.innerHTML = summaryHtml(data);
-  meter.title = err ? '概况刷新失败：' + err : '';
-}
-
-function renderAccounts(r) {
-  $('accCount').textContent = `${r.count} 个 · ${r.ready} 个就绪`;
-  const list = $('accList');
-  if (!r.accounts || !r.accounts.length) {
-    list.innerHTML = '<div class="empty">还没有账号 · 在下面填手机号和密码，点「添加」；添加后即可查看数据</div>';
-    return;
-  }
-    // 账号列表仅负责展示；当前范围只认 /api/me 写入的身份。
-    // 不能读响应里的 `current`：/api/me 失败时那会标出一个「查看」被禁用的假范围。
-    const curId = sessionUid();
-    list.innerHTML = r.accounts.map(a => {
-      const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
-      const state = a.loggedIn ? '已登录'
-        : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
-      const hit = accSummaryCache.get(a.id);
-      const meter = !a.loggedIn ? '<span class="dimtxt">—</span>'
-        : (hit ? summaryHtml(hit.data) : '<span class="dimtxt">读取中…</span>');
-      const cur = a.id === curId;
-      return `<div class="accrow${cur ? ' current' : ''}" data-id="${esc(a.id)}">
-        <span class="accdot" style="background:${dot}"></span>
-        <div class="accname">
-          <b>${esc(a.label)}${cur ? ' <span class="cur">数据范围</span>' : ''}</b>
-          <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
-          <div class="accmeter">${meter}</div>
-        </div>
-        <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" title="把数据范围切到这个账号" ${cur ? 'disabled' : ''}>查看</button>
-        <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
-        <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出登录</button>
-        <button class="ghost mini" data-act="toggle"  data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
-        <button class="ghost mini" data-act="del"     data-id="${esc(a.id)}" style="color:var(--danger)">删除</button>
-      </div>`;
-    }).join('');
-
-  list.querySelectorAll('button[data-act]').forEach(b => {
-    b.onclick = () => accountAction(b.dataset.act, b.dataset.id);
-  });
-}
-
-/* 账号写操作进行中标记：一次请求没结算前，连点其余写按钮直接忽略，
-   避免切换/重登/退出/停用/删除并发打到后端。 */
-let accActionBusy = false;
-async function accountAction(act, id) {
-  if (accActionBusy) return;
-  accActionBusy = true;
-  // 记下每个按钮原本的可用状态：失败或用户取消时按原样恢复，
-  // 不能一律恢复成可用（「退出登录」对未登录账号本来就该是禁用的）。
-  const btns = Array.from(document.querySelectorAll('#accList button[data-act]'));
-  const prevDisabled = btns.map(b => b.disabled);
-  btns.forEach(b => { b.disabled = true; });
-  const m = $('accMsg');
-  try {
-    if (act === 'del') {
-      if (!confirm('删除这个账号？\n\n会先退出登录再删（不然服务端会话留活，下次登要锁一小时），存盘的密码也会一起删掉。\n\n只是想停止使用某个账号的话，用旁边的「退出登录」——密码留着，随时重登。')) return;
-      m.textContent = '退出登录中…';
-      const url = '/api/accounts/' + encodeURIComponent(id);
-      let r = await api(url, { method: 'DELETE' });
-      // 服务端没确认退出时后端不会真删，先让用户知道后果再决定
-      if (r.needConfirm) {
-        if (!confirm((r.warning || '服务端未确认退出登录。') + '\n\n仍要删除这个账号？')) {
-          m.textContent = '已取消删除，账号还在';
-          m.className = 'msg';
-          return;
-        }
-        r = await api(url + '?force=1', { method: 'DELETE' });
-      }
-      m.textContent = r.remoteLogout
-        ? '已退出登录并删除'
-        : (r.removed ? '已删除（服务端未确认退出，建议半小时内别重登）' : '已取消删除');
-    } else if (act === 'switch') {
-      await api('/api/accounts/' + encodeURIComponent(id) + '/switch', { method: 'POST' });
-      m.textContent = '已切换数据范围';
-      await boot();
-    } else if (act === 'login') {
-      m.textContent = '登录中…';
-      const r = await api('/api/accounts/' + encodeURIComponent(id) + '/login', { method: 'POST' });
-      m.textContent = '登录成功：' + (r.name || r.uid);
-    } else if (act === 'logout') {
-      // 退出登录：通知服务端让 token 失效，本地只清登录态，密码留着。
-      // 不走这一步直接删账号的话，服务端会话还活着，账号仍被标记「已登录」，
-      // 下次登录触发 10121 并锁一小时。
-      const r = await api('/api/accounts/' + encodeURIComponent(id) + '/logout', { method: 'POST' });
-      m.textContent = r.remoteLogout
-        ? '已退出登录，密码已保留，随时可以重登'
-        : '本地已退出，服务端未确认（半小时内别重登）';
-    } else if (act === 'toggle') {
-      await api('/api/accounts/' + encodeURIComponent(id) + '/toggle', { method: 'POST' });
-      m.textContent = '';
-    }
-    m.className = 'msg';
-    // 切换、退出当前账号、删除或首次登录都可能改变数据范围；统一走 boot()，
-    // 让顶部身份、记录和账号列表一起刷新。
-    await boot();
-  } catch (e) {
-    m.textContent = e.message;
-    m.className = 'msg err';
-  } finally {
-    // 成功路径已经由 loadAccounts() 重渲染出新按钮，这里的旧按钮已脱落，
-    // 恢复它们无副作用；失败/取消路径则靠这一步把按钮放回原状态。
-    btns.forEach((b, i) => { b.disabled = prevDisabled[i]; });
-    accActionBusy = false;
-  }
-}
-
 /* ---------- 何时跑 ---------- */
 $('rWhen').onchange = () => {
   const v = $('rWhen').value;
@@ -1592,106 +1392,6 @@ async function resolveStartAt() {
   return r;
 }
 
-$('accAdd').onclick = async () => {
-  const u = $('accUser').value.trim();
-  const p = $('accPass').value;
-  const m = $('accMsg');
-  if (!u || !p) { m.textContent = '手机号和密码都要填'; m.className = 'msg err'; return; }
-  const btn = $('accAdd');
-  busy(btn, true);
-  m.textContent = '登录中（极验本地求解，可能要几秒）…';
-  m.className = 'msg';
-  try {
-    const r = await api('/api/accounts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: u, password: p })
-    });
-    m.textContent = `已添加：${r.name || r.uid}`;
-    $('accUser').value = '';
-    $('accPass').value = '';
-    // 添加成功即完成登录；没有数据范围时服务端会把新账号设为默认范围。
-    // 先 boot 才能让 enter() 看到 id 变化并清空上一账号的状态。
-    await boot();
-  } catch (e) {
-    m.textContent = e.message;
-    m.className = 'msg err';
-  } finally {
-    busy(btn, false);
-  }
-};
-
-$('accLoginAll').onclick = async () => {
-  const m = $('accMsg');
-  const btn = $('accLoginAll');
-  busy(btn, true);
-  m.textContent = '批量登录中…';
-  m.className = 'msg';
-  try {
-    const r = await api('/api/accounts/login-all', { method: 'POST' });
-    m.textContent = `完成：${r.ok}/${r.total} 个成功`;
-    const bad = (r.results || []).filter(x => !x.ok);
-    if (bad.length) {
-      m.textContent += ' · 失败：' + bad.map(x => x.error).slice(0, 3).join('；');
-      m.className = 'msg warn';
-    }
-    // 批量登录只补会话，不挪正在查看的数据范围；原来没有范围时用第一个成功的账号。
-    if (r.ok > 0) await boot(); else await loadAccounts();
-  } catch (e) {
-    m.textContent = e.message;
-    m.className = 'msg err';
-  } finally {
-    busy(btn, false);
-  }
-};
-
-$('accBatch').onclick = async () => {
-  const dist = parseFloat($('rDist').value);
-  const dur = readDur(dist);
-  const mode = parseInt($('rRunMode').value, 10) || 1;
-  const modeName = {1: '记分跑', 4: '户外跑'}[mode] || '记分跑';
-  if (!(dist > 0) || !(dur > 0)) { $('accMsg').textContent = '先在上面的表单填好距离和时长'; return; }
-  let st = null;
-  try { st = await resolveStartAt(); } catch (e) { if (e.message !== '已取消') return; }
-  const when = st ? `${st.startText} ~ ${st.stopText}` : '现在开始';
-  if (!confirm(`所有已登录账号都跑 ${dist} km / ${dur} 分钟（${modeName}）？\n时间：${when}\n\n账号之间间隔 8 秒，避免同 IP 高频。`)) return;
-
-  const m = $('accMsg');
-  const btn = $('accBatch');
-  busy(btn, true);
-  m.textContent = '批量提交中，别关页面…';
-  m.className = 'msg';
-  try {
-    const r = await api('/api/batch', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        distance: dist, duration: dur,
-        runMode: mode === 1 ? 1 : 2,
-        // 跑法选什么就发什么：1 记分跑 / 4 户外跑（自由跑，实测同一类）。
-        sportType: mode, gapMs: 8000,
-        ...altBody(),
-        // 批量跑同样要带中心点：不带的话后端只能用默认兜底坐标（成都），
-        // 外地的打卡点会围出一个上千公里的闭环（#85）。
-        ...locBody(),
-        startAtMs: (st ? st.startMs : undefined)
-      })
-    });
-    const lines = (r.results || []).map(x => {
-      if (x.ok && x.submitted) return `✓ ${esc(x.id)} → 记录 #${esc(x.recordId)}`;
-      if (x.ok) return `· ${esc(x.id)} 未提交`;
-      return `✗ ${esc(x.id)} → ${esc(x.error)}`;
-    });
-    m.innerHTML = `<b>完成：${r.submitted}/${r.total} 个已提交</b><pre class="mono logpre" style="white-space:pre-wrap;max-height:240px;overflow:auto;margin-top:6px">${lines.join('\n')}</pre>`;
-    m.className = r.submitted === r.total ? 'msg ok' : 'msg warn';
-    await loadAccounts({ force: true });
-  } catch (e) {
-    m.textContent = e.message;
-    m.className = 'msg err';
-  } finally {
-    busy(btn, false);
-  }
-};
 
 
 ;
@@ -2687,7 +2387,7 @@ async function boot(candidate) {
     }
   }
   if (me) enter(me); else enterWorkspace(scopeError);
-  await loadAccounts();
+  document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
 }
 
 $('consoleUnlock').onsubmit = async (e) => {

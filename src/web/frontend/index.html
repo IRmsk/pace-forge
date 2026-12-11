@@ -83,26 +83,9 @@
     </details>
   </section>
 
-  <details class="panel account-panel" id="accPanel" open>
-    <summary>账号 <span id="accCount" class="hint"></span></summary>
-    <div class="account-body">
-      <div id="accList"><div class="empty"><span class="spin"></span> 读取账号…</div></div>
-      <div class="runform accrow-inputs">
-        <input id="accUser" type="tel" placeholder="手机号" aria-label="手机号">
-        <div class="pw accrow-pass">
-          <input id="accPass" type="password" placeholder="密码" aria-label="密码">
-          <button type="button" class="pw-eye" data-pw-toggle="accPass" aria-label="显示密码">
-            <svg class="pw-eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C7 5 3 8.3 1.7 11.3a1.8 1.8 0 0 0 0 1.4C3 15.7 7 19 12 19s9-3.3 10.3-6.3a1.8 1.8 0 0 0 0-1.4C21 8.3 17 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/></svg>
-            <svg class="pw-eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C7 5 3 8.3 1.7 11.3a1.8 1.8 0 0 0 0 1.4C3 15.7 7 19 12 19s9-3.3 10.3-6.3a1.8 1.8 0 0 0 0-1.4C21 8.3 17 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/><path d="M4 3.6 20.4 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
-        </div>
-        <button id="accAdd">添加</button>
-        <button class="ghost" id="accLoginAll">全部登录</button>
-        <button class="ghost" id="accBatch">批量刷</button>
-      </div>
-      <div id="accMsg" class="msg"></div>
-    </div>
-  </details>
+  <!-- Vue 接管账号面板；App.vue 用 Teleport 渲染到这里。 -->
+  <div id="vue-accounts"></div>
+
 
   <main class="workspace">
     <section class="panel form-panel" id="runPanel">

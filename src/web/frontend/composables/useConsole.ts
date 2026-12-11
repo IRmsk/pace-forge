@@ -77,4 +77,5 @@ export const api = {
   get: <T>(url: string, params?: Record<string, string>) =>
     unwrap<T>(http.get<ApiEnvelope<T>>(url, { params })),
   post: <T>(url: string, body?: unknown) => unwrap<T>(http.post<ApiEnvelope<T>>(url, body)),
+  del: <T>(url: string) => unwrap<T>(http.delete<ApiEnvelope<T>>(url)),
 };
