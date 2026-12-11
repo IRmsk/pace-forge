@@ -26,7 +26,7 @@
 ### 新增
 
 - **[仅开发]** 打 tag 前的断言独立成 `tools/release_preflight.py`（`docs/发布流程.md`）：版本号、`CHANGELOG` 的版本小节与链接表、发版说明结构、工作区与远端状态、tag 是否为附注 tag 一次查完，把唯一的不可逆动作排在校验之后；`release.yml` 的 `version` job 用 `--ci` 再跑一遍，断言失败在 30 秒内报出来，不用等构建。顺带补齐 `CHANGELOG` 底部从 0.1.12 起缺失的链接行，`[Unreleased]` 的 compare 基数改回 `v0.1.16`。
-- **[仅开发]** `publish` job 挂到 `release` environment 上，配好必需审批人后资产上传与 attestation 需要人工批准；release 是否已存在的判断改成「拿到 JSON 才算存在」，不再依赖 `2>$null` 加 `$LASTEXITCODE` 的脆弱分支。
+- **[仅开发]** `publish` job 挂到 `release` environment 上，配好必需审批人后资产上传需要人工批准；release 是否已存在的判断改成「拿到 JSON 才算存在」，不再依赖 `2>$null` 加 `$LASTEXITCODE` 的脆弱分支。attestation 从 publish 挪到 build job：签的是打包刚结束的那份字节，不再把「artifact 存储」这一段留在证明外面。
 - **[仅开发]** CI 新增 `desktop` job：用 `x86_64-pc-windows-gnu` 目标对 `--features desktop` 做类型检查。此前 Windows 窗口层只在发布构建里编译，主平台的界面入口第一次编译就发生在发版那次。
 
 ### 修复

@@ -62,6 +62,12 @@ jobs:
         include: ${{ fromJson(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","platform":"linux-x86_64"}]' || '[{"os":"windows-latest","target":"x86_64-pc-windows-msvc","platform":"windows-x86_64"},{"os":"ubuntu-latest","target":"x86_64-unknown-linux-musl","platform":"linux-x86_64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # attestation 放在构建 job：签的是刚打包出来的字节，晚一步到 publish 就只能
+    # 证明"我从 artifact 存储里取到的这份是这些字节"，覆盖不到存储那一段。
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       BUILD_TARGET: ${{ matrix.target }}
       # Apply to the explicit target, including native C code in dependencies.
@@ -170,6 +176,14 @@ jobs:
           if ($version -notmatch 'pace-forge \d+\.\d+\.\d+') { throw "installed CLI failed: $version" }
           Start-Process -FilePath (Join-Path $target 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
           if (Test-Path $target) { throw 'uninstaller left files behind' }
+      # 供应链出处证明：把「这些字节由本仓库本 workflow 本 sha 构建」签进 attestation，
+      # 用户可用 gh attestation verify 校验下载包。签在构建 job，覆盖打包刚结束的时刻。
+      - name: Attest build provenance
+        # fork 来的 PR 拿不到 OIDC token，这一步在 PR 上跳过，其余构建都签。
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
       - name: Upload verified package
         uses: actions/upload-artifact@v7
         with:
@@ -189,9 +203,6 @@ jobs:
     environment: release
     permissions:
       contents: write
-      # provenance attestation 需要 OIDC 与 attestations 写权限。
-      id-token: write
-      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -209,12 +220,6 @@ jobs:
           pattern: pace-forge-*-${{ github.sha }}
           merge-multiple: true
           path: dist
-      # 供应链出处证明：把「资产由本仓库本 workflow 本 sha 构建」签进 attestation，
-      # 用户可用 gh attestation verify 校验下载包未被中途替换。
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: dist/*
       - name: Verify all packages and publish release
         run: |
           $archives = @(Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(zip|tar\.gz)$' } | Sort-Object Name)
