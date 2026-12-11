@@ -169,7 +169,9 @@ async function obsTrack(rrid, detail) {
       const pts = parseCoordArray(arr);
       if (pts.length > 1) {
         console.log('[obs] 命中 key:', key, '点数', pts.length);
-        return pts;
+        // 一并把原始点带出去：轨迹图只要坐标，但配速曲线要逐点的
+        // `speed` / `totalTime`（见 renderPaceChart），重复下载一次不值当。
+        return { pts, arr };
       }
     } catch (e) {
       // 404 就是没这个对象，继续试下一个
@@ -191,6 +193,7 @@ async function selectRec(r, el) {
   try {
     const d = await api('/api/record/' + rrid);
     let pts = findTrack(d);
+    let obsItems = null;
     // 服务端详情不带轨迹点（jsonFromObs=1 时 App 也去查手机本地库），
     // 但轨迹对象一直在 OBS 里：key 是 run_data/{rrid/1000000}/{rrid}.json。
     // 拉下来 → gzip 解压 → 取 run_data.allLocJson → 就能画线。
@@ -203,7 +206,7 @@ async function selectRec(r, el) {
     if (pts.length === 0) {
       $('detail').innerHTML = '<span class="spin"></span> 从 OBS 拉轨迹…';
       const obs = await obsTrack(rrid, d);
-      if (obs && obs.length) pts = obs;
+      if (obs && obs.pts.length) { pts = obs.pts; obsItems = obs.arr; }
     }
     if (pts.length > 1) {
       const line = L.polyline(pts, { color: '#4493f8', weight: 4, opacity: .9 }).addTo(layer);
@@ -211,7 +214,16 @@ async function selectRec(r, el) {
       L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#f85149', fillOpacity: 1 }).addTo(layer);
       map.fitBounds(line.getBounds(), { padding: [24, 24] });
       map.invalidateSize();
-      $('detail').innerHTML = detailHtml(d, pts.length);
+      $('detail').innerHTML = detailHtml(d, pts.length) + paceChartHtml(obsItems);
+      renderPaceChart(obsItems);
+      const modeBtn = document.querySelector('.pace-mode');
+      if (modeBtn) {
+        modeBtn.addEventListener('click', () => {
+          paceChartMode = paceChartMode === 'detail' ? 'full' : 'detail';
+          modeBtn.textContent = paceChartMode === 'detail' ? '看全览' : '看细节';
+          renderPaceChart(paceChartItems);
+        });
+      }
     } else {
       // 画不出线时**不要移动地图**。这里原来 setView 到成都 (30.5,104.0)，
       // 一个东北某平原校区的记录点进去，地图直接跳到四川，比不画线更迷惑。
@@ -267,6 +279,142 @@ function detailHtml(d, n) {
   return '<div class="detail-grid">' + rows.map(([k, v]) =>
     `<div class="stat${wide.has(k) ? ' wide' : ''}"><span>${k}</span><b${mono.has(k) ? ' class="mono"' : ''}>${esc(String(v))}</b></div>`
   ).join('') + '</div>';
+}
+
+/* ---------- 配速曲线 ----------
+ * 对标 App「跑步数据总览」里的配速图，但纵轴不再被极端值撑爆：
+ * 只画到合理上限（区间上限的 1.6 倍，至少 20 分/公里），超出的点压到顶端
+ * 并标红——既能一眼看出「有没有超出学校区间」，又不至于整张图被一个
+ * 4000+ 的孤点压成贴顶直线（真机记录最慢也只到 364）。
+ *
+ * 数据来自 OBS 明细的逐点 `speed`（分/公里）与 `totalTime`（秒）；起步窗口
+ * 里 speed 写 0，那是「还没进测速窗口」而不是真配速，直接跳过。
+ */
+const PACE_FLOOR = 4.0; // 学校要求的配速区间下限（分/公里）
+const PACE_CEIL = 10.0; // 上限
+const PACE_BODY_MAX = 20.0; // 细节视图主体刻度上限；更高的值进顶端压缩带
+// 两种视图：
+//   detail —— 0~20 断轴，看清区间分布（默认）
+//   full   —— 纵轴跟随最大值，看极端值到底有多深（对齐 App 的观感）
+let paceChartMode = 'detail';
+let paceChartItems = null;
+
+function paceChartHtml(items) {
+  if (!Array.isArray(items) || items.length < 3) return '';
+  paceChartItems = items;
+  return '<div class="pace-chart"><div class="pace-chart-hd">' +
+    '<span class="pace-summary">配速（分/公里）</span>' +
+    '<button type="button" class="pace-mode" data-pace-mode="toggle">' +
+    (paceChartMode === 'detail' ? '看全览' : '看细节') + '</button>' +
+    '</div><canvas id="paceChart"></canvas></div>';
+}
+
+function renderPaceChart(items) {
+  const canvas = document.getElementById('paceChart');
+  if (!canvas || !Array.isArray(items)) return;
+
+  const pts = [];
+  let t0 = null;
+  for (const p of items) {
+    const t = Number(p.totalTime ?? 0);
+    if (t0 === null) t0 = t;
+    const sp = Number(p.speed);
+    if (!Number.isFinite(sp) || sp <= 0) continue;
+    pts.push([t - t0, sp]);
+  }
+  if (pts.length < 3) { canvas.parentElement.remove(); return; }
+
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.parentElement.clientWidth || 480;
+  const cssH = 148;
+  canvas.style.height = cssH + 'px';
+  canvas.width = cssW * dpr;
+  canvas.height = cssH * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const padL = 40, padR = 10, padT = 10, padB = 18;
+  const w = cssW - padL - padR, h = cssH - padT - padB;
+  const maxT = Math.max(...pts.map(p => p[0])) || 1;
+  const maxV = Math.max(...pts.map(p => p[1]));
+  const fullView = paceChartMode === 'full';
+  const yMax = fullView ? Math.max(maxV, PACE_CEIL) : PACE_BODY_MAX;
+  // 细节视图的断轴：主体 0~20 用等比刻度，超过 20 的点挤进顶部压缩带。
+  // 全览视图则直接跟随最大值——和 App 一样，能看出极端值到底有多深。
+  const hasTail = !fullView && maxV > PACE_BODY_MAX;
+  const tailH = hasTail ? Math.max(12, h * 0.16) : 0;
+  const bodyH = h - tailH;
+  const X = t => padL + (t / maxT) * w;
+  const Y = v => {
+    if (fullView) return padT + (Math.min(v, yMax) / yMax) * h;
+    if (v <= PACE_BODY_MAX) return padT + tailH + (v / PACE_BODY_MAX) * bodyH;
+    const span = Math.max(1e-6, maxV - PACE_BODY_MAX);
+    const t = Math.min(1, (v - PACE_BODY_MAX) / span);
+    return padT + tailH * (1 - t * 0.65); // 压缩带内从下往上排
+  };
+
+  const cs = getComputedStyle(document.documentElement);
+  const c = n => cs.getPropertyValue(n).trim();
+
+  // 区间带：一眼能看出曲线有没有跑出去
+  ctx.fillStyle = 'rgba(74,158,255,.10)';
+  ctx.fillRect(padL, Y(PACE_FLOOR), w, Y(PACE_CEIL) - Y(PACE_FLOOR));
+
+  // 横向网格与刻度
+  ctx.font = '10px system-ui, sans-serif';
+  ctx.lineWidth = 1;
+  const ticks = fullView
+    ? [0, PACE_FLOOR, PACE_CEIL, Math.round(yMax / 2), yMax]
+    : [0, PACE_FLOOR, PACE_CEIL, PACE_BODY_MAX];
+  for (const v of ticks) {
+    const y = Y(v);
+    ctx.strokeStyle = c('--line-soft') || '#21262d';
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
+    ctx.fillStyle = c('--dim') || '#8b93a1';
+    ctx.fillText(v.toFixed(0) + "'", 2, y + 3);
+  }
+
+  // 断轴只在细节视图里有意义
+  if (hasTail) {
+    const yb = Y(PACE_BODY_MAX);
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = c('--warn') || '#d29922';
+    ctx.beginPath(); ctx.moveTo(padL, yb); ctx.lineTo(padL + w, yb); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = c('--warn') || '#d29922';
+    ctx.fillText(`↑ 最慢 ${maxV.toFixed(0)}'`, padL + 4, padT + 9);
+  }
+
+  // 曲线：逐段判色，超区间的段标红用细线——满屏红线会让「正不正常」更难判断，
+  // 真正要一眼看到的是「红的有多少」，所以同时把点数统计写进标题。
+  for (let i = 1; i < pts.length; i++) {
+    const [t1, v1] = pts[i - 1], [t2, v2] = pts[i];
+    const out = v1 > PACE_CEIL || v2 > PACE_CEIL || v1 < PACE_FLOOR || v2 < PACE_FLOOR;
+    ctx.strokeStyle = out ? (c('--bad') || '#f85149') : (c('--accent') || '#4a9eff');
+    ctx.lineWidth = out ? 0.8 : 1.6;
+    ctx.beginPath(); ctx.moveTo(X(t1), Y(v1)); ctx.lineTo(X(t2), Y(v2)); ctx.stroke();
+  }
+
+  // 统计写进标题：偏快/偏慢分开数，合在一起给个百分比看不出问题性质。
+  // 最慢值单独列出来——细节视图里它被断轴压缩过，需要文字补足。
+  const fast = pts.filter(([, v]) => v < PACE_FLOOR).length;
+  const slow = pts.filter(([, v]) => v > PACE_CEIL).length;
+  const summary = canvas.parentElement.querySelector('.pace-summary');
+  if (summary) {
+    const inRange = pts.length - fast - slow;
+    summary.textContent = `配速（分/公里）· 区间内 ${inRange}/${pts.length}` +
+      (fast ? ` · 偏快 ${fast}` : '') +
+      (slow ? ` · 偏慢 ${slow}（最慢 ${maxV.toFixed(0)}'）` : '');
+  }
+
+  // 时间轴
+  ctx.fillStyle = c('--dim') || '#8b93a1';
+  const mins = Math.round(maxT / 60);
+  const step = Math.max(1, Math.round(mins / 4));
+  for (let m = 0; m <= mins; m += step) {
+    ctx.fillText(m + '′', X(m * 60) - 6, cssH - 4);
+  }
 }
 
 /* ---------- 轨迹自动探测 ----------
