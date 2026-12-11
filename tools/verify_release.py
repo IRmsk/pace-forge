@@ -84,6 +84,7 @@ def verify(archive: Path) -> None:
             launcher_name = "start-web.sh"
         else:
             raise ValueError("Expected a .zip or .tar.gz release archive")
+        desktop_name = "pace-forge-desktop.exe" if archive.name.endswith(".zip") else None
 
         directories = list(extracted.iterdir())
         if len(directories) != 1 or not directories[0].is_dir():
@@ -104,6 +105,8 @@ def verify(archive: Path) -> None:
             "evidence",
             "THIRD-PARTY-LICENSES",
         }
+        if desktop_name is not None:
+            required.add(desktop_name)
         actual = {path.name for path in package.iterdir()}
         if missing := required - actual:
             raise ValueError(f"Package is missing {sorted(missing)}")

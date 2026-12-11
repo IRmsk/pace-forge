@@ -58,6 +58,12 @@ desktop = ["dep:wry", "dep:tao"]
 [[bin]]
 name = "pace-forge"
 
+# 双击用的窗口外壳，与 `pace-forge` 共用同一个库；没有命令行入口。
+[[bin]]
+name = "pace-forge-desktop"
+path = "src/bin/pace-forge-desktop.rs"
+required-features = ["desktop"]
+
 [target.'cfg(windows)'.dependencies]
 wry = { version = "0.58", optional = true }
 tao = { version = "0.38", optional = true }

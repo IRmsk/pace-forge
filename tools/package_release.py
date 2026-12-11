@@ -29,6 +29,9 @@ TARGETS = {
     "x86_64-pc-windows-msvc": ("windows-x86_64", "pace-forge.exe", "start-web.cmd"),
     "x86_64-unknown-linux-musl": ("linux-x86_64", "pace-forge", "start-web.sh"),
 }
+
+# 双击用的窗口外壳（Windows 专用）。命令行版在，外壳也在，两者共用同一份控制台。
+DESKTOP_BINARIES = {"x86_64-pc-windows-msvc": "pace-forge-desktop.exe"}
 VERSION_PATTERN = re.compile(
     r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 )
@@ -79,6 +82,9 @@ def release_files(target: str, version: str, revision: str) -> dict[str, tuple[b
         "LICENSE": (REPO_ROOT / "LICENSE", 0o644),
         launcher_name: (REPO_ROOT / "tools" / "release" / launcher_name, 0o755),
     }
+    desktop_name = DESKTOP_BINARIES.get(target)
+    if desktop_name is not None:
+        inputs[desktop_name] = (REPO_ROOT / "target" / target / "release" / desktop_name, 0o755)
     files: dict[str, tuple[bytes, int]] = {}
     for name, (path, mode) in inputs.items():
         if not path.is_file():
