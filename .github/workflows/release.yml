@@ -222,8 +222,91 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  android:
+    needs: version
+    # PR 不跑：CI 里已有桌面与测试门，APK 只在 main 与 tag 上出。
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Resolve the Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK" || { echo "::error::Android SDK not found at $SDK"; exit 1; }
+          NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)}"
+          test -n "$NDK" || { echo "::error::Android NDK not found under $SDK/ndk"; exit 1; }
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+      - name: Read pinned toolchain
+        shell: bash
+        run: echo "RUST_TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-${{ env.RUST_TOOLCHAIN }}
+      - name: Install cargo-ndk
+        run: |
+          cargo install cargo-ndk --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the server for arm64 and x86_64
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo ndk -t arm64-v8a -t x86_64 build --locked --release --bin pace-forge
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/x86_64
+          cp target/aarch64-linux-android/release/pace-forge \
+             android/app/src/main/jniLibs/arm64-v8a/libpace_forge.so
+          cp target/x86_64-linux-android/release/pace-forge \
+             android/app/src/main/jniLibs/x86_64/libpace_forge.so
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build the APK
+        run: |
+          $version = (python tools/package_release.py version).Trim()
+          gradle -p android assembleRelease --no-daemon -PversionName=$version -PversionCode=$env:GITHUB_RUN_NUMBER
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package the APK and its checksum
+        run: |
+          $version = (python tools/package_release.py version).Trim()
+          $apk = 'android/app/build/outputs/apk/release/app-release.apk'
+          unzip -l $apk | Select-String 'lib/arm64-v8a/libpace_forge.so|lib/x86_64/libpace_forge.so'
+          if (((unzip -l $apk | Select-String 'libpace_forge.so').Count) -ne 2) { throw 'APK is missing one ABI' }
+          $apksigner = (Get-ChildItem "$env:ANDROID_HOME/build-tools" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '/apksigner'
+          & $apksigner verify --print-certs $apk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = "pace-forge-v$version-android.apk"
+          Copy-Item $apk "dist/$name"
+          $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content "dist/$name.sha256" "$hash  $name" -Encoding utf8NoBOM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pace-forge-apk-${{ github.sha }}
+          path: |
+            dist/*.apk
+            dist/*.apk.sha256
+          if-no-files-found: error
+
   publish:
-    needs: build
+    needs: [build, android]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -254,17 +337,18 @@ jobs:
         run: |
           $archives = @(Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(zip|tar\.gz)$' } | Sort-Object Name)
           $installers = @(Get-ChildItem dist -File -Filter '*setup.exe' | Sort-Object Name)
+          $apks = @(Get-ChildItem dist -File -Filter '*-android.apk' | Sort-Object Name)
           $checksums = @(Get-ChildItem dist -File -Filter '*.sha256' | Sort-Object Name)
-          if ($archives.Count -ne 2 -or $installers.Count -ne 1 -or $checksums.Count -ne 3) {
-            throw 'Expected both platform archives, the Windows installer and their checksums'
+          if ($archives.Count -ne 2 -or $installers.Count -ne 1 -or $apks.Count -ne 1 -or $checksums.Count -ne 4) {
+            throw 'Expected both platform archives, the Windows installer, the Android APK and their checksums'
           }
-          foreach ($artifact in @($archives) + @($installers)) {
+          foreach ($artifact in @($archives) + @($installers) + @($apks)) {
             $expected = (Get-Content ($artifact.FullName + '.sha256') -Raw).Split(' ')[0]
             $actual = (Get-FileHash $artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected) { throw "Checksum mismatch: $($artifact.Name)" }
           }
           Get-Content $checksums.FullName | Set-Content dist/SHA256SUMS -Encoding utf8NoBOM
-          $assets = @($archives.FullName) + @($installers.FullName) + @((Resolve-Path dist/SHA256SUMS).Path)
+          $assets = @($archives.FullName) + @($installers.FullName) + @($apks.FullName) + @((Resolve-Path dist/SHA256SUMS).Path)
           # release 是否已存在只能靠「拿到了 JSON」判断：`2>$null` 会吞掉
           # 诊断信息，判错一次就会跳过 create 直接 upload。非零退出由步骤外层的
           # 严格模式转成可 catch 的异常（见 workflow 顶部的 defaults.run.shell）。

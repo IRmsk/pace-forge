@@ -22,6 +22,8 @@
 
 ### 开发
 
+- 发版链路合并出 APK：`release.yml` 新增 `android` job（arm64-v8a + x86_64、release 构建、固定测试签名），`publish` 校验它的 sha256 后与两个平台包、安装器一起挂到 release，`SHA256SUMS` 变成四条。
+
 - Android 工作流改为 release 构建、arm64-v8a + x86_64 双 ABI，并用仓库内固定的测试签名，CI 之间可以互相覆盖安装；顺带加并发取消与签名校验。
 
 - **[仅开发]** Android 壳：arm64 的 `pace-forge` 以 `libpace_forge.so` 进 `jniLibs`，前台服务启动、WebView 打开 `127.0.0.1`，数据留在应用私有目录；`.github/workflows/android.yml` 出 debug APK artifact，暂不挂 release。
