@@ -27,6 +27,7 @@
 
 - **[仅开发]** `git push` 阶段补上代码保证的门：`.githooks/pre-push` 拦下所有 `refs/tags/v*`，用 `--pushing` 跑预检并在这里判断附注 tag（打 tag 之前无从判断，之前那项检查放错了时机）。预检同时新增「`CHANGELOG` 小节里的 `#编号` 必须出现在发版说明里」的一致性检查，避免两份内容各写各的；预发布 tag（`vX.Y.Z-rc.N`）只要求说明文件存在，正式 `CHANGELOG` 小节留给最终版本。
 - **[仅开发]** attestation 增加仓库可见性条件：用户私有仓库不支持 artifact attestation（`Feature not available for user-owned private repositories`），此前会让整个 build job 停在最后一步。公开仓库行为不变。
+- **[仅开发]** 发版说明的「完整变更」链接在找不到上一个 tag 时不再让 `publish` 直接失败：首次发版、演练副本都属这种情况，跳过链接即可。
 - **[仅开发]** 预检新增「tag 必须指向 HEAD」检查：内容检查读的是工作区，附注检查看的是 tag 类型，都不管 tag 指向哪个提交——指向旧提交时会把没人审过的树发出去。`pre-push` 钩子对 `--follow-tags` 带上的历史 tag 只在 `PACE_FORGE_ALLOW_HISTORY_TAGS=1` 时放行。
 - **[仅开发]** `release.yml` 的 pwsh 步骤统一走 `.github/scripts/pwsh-strict.ps1`：执行前打开 `$ErrorActionPreference='Stop'` 与 `$PSNativeCommandUseErrorActionPreference=$true`，漏写 `$LASTEXITCODE` 判断不再静默通过。`docs/发布流程.md` 补了预发布演练步骤，并更正「与 CI 一致」的说法——CI 跑的是 `--ci`，跳过工作区、`origin/main` 与远端 tag 三项。
 - **[仅开发]** 打 tag 前的断言独立成 `tools/release_preflight.py`（`docs/发布流程.md`）：版本号、`CHANGELOG` 的版本小节与链接表、发版说明结构、工作区与远端状态、tag 是否为附注 tag 一次查完，把唯一的不可逆动作排在校验之后；`release.yml` 的 `version` job 用 `--ci` 再跑一遍，断言失败在 30 秒内报出来，不用等构建。顺带补齐 `CHANGELOG` 底部从 0.1.12 起缺失的链接行，`[Unreleased]` 的 compare 基数改回 `v0.1.16`。
