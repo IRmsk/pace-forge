@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /* 地图面板：Leaflet 命令式。
  *
- * 迁移期刷跑表单仍在经典 DOM 里，本组件读写那些输入框（#llLat / #rDist 等），
- * 并通过 window 上的 pace* 函数与经典脚本互相调用。刷跑面板迁到 Vue 后，
- * 这些桥接换成共享 store。
+ * 刷跑表单由 RunPanel 渲染，本组件读写那些输入框（#llLat / #rDist 等），
+ * 并通过 window 上的 pace* 函数与刷跑面板互相调用。
  */
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -13,6 +12,7 @@ import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import { useDialog } from 'naive-ui';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../composables/useConsole';
+import { useConsoleSession } from '../composables/useConsoleSession';
 import { type CoordPair, coordOf, isPlaceholderCoord } from '../lib/track';
 import type {
   BlockersResult,
@@ -23,24 +23,7 @@ import type {
   PointsResult,
 } from '../types/api';
 
-declare global {
-  interface Window {
-    __fences?: Fence[];
-    setAnchor?: (lat: number, lng: number, coord?: string | null) => void;
-    clearAnchor?: () => void;
-    setOut?: (text: string, err?: boolean) => void;
-    paceInitMap?: () => void;
-    paceInitDrawing?: () => void;
-    paceSetDrawMode?: (on: boolean) => void;
-    paceDrawPreview?: (coords: unknown, fence: Fence | null, checkpoints?: Checkpoint[]) => void;
-    paceLocBody?: () => Record<string, unknown>;
-    paceEndBody?: () => Record<string, unknown>;
-    paceSetPickLocation?: (lat: number, lng: number, fromMap: boolean) => void;
-    paceClearLoc?: () => void;
-    useDrawing?: () => CoordPair[] | null;
-    drawRecordTrack?: (pts: CoordPair[]) => void;
-  }
-}
+const { setAnchor, clearAnchor } = useConsoleSession();
 
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: markerIcon2x,
@@ -312,15 +295,7 @@ function setPickMode(on: boolean) {
 }
 
 function setPickLocation(lat: number, lng: number, fromMap: boolean) {
-  if (window.setAnchor) window.setAnchor(lat, lng, fromMap ? 'gcj02' : null);
-  else {
-    const latEl = document.getElementById('llLat') as HTMLInputElement | null;
-    const lngEl = document.getElementById('llLng') as HTMLInputElement | null;
-    const coordEl = document.getElementById('llCoord') as HTMLSelectElement | null;
-    if (latEl) latEl.value = lat.toFixed(6);
-    if (lngEl) lngEl.value = lng.toFixed(6);
-    if (fromMap && coordEl) coordEl.value = 'gcj02';
-  }
+  setAnchor(lat, lng, fromMap ? 'gcj02' : null);
   if (map) {
     if (locMarker) map.removeLayer(locMarker);
     locMarker = L.marker([lat, lng], {
@@ -340,7 +315,7 @@ function setPickLocation(lat: number, lng: number, fromMap: boolean) {
 }
 
 function clearLoc() {
-  window.clearAnchor?.();
+  clearAnchor();
   if (locMarker && map) {
     map.removeLayer(locMarker);
     locMarker = null;

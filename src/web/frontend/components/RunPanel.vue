@@ -8,23 +8,10 @@
 import { useDialog } from 'naive-ui';
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../composables/useConsole';
+import { sessionDisplayName, sessionUid } from '../composables/useConsoleSession';
 import type { CoordPair, PaceItem } from '../lib/track';
 import type { Checkpoint, Fence, PlanResult, RunResult, StartAt } from '../types/api';
 import PaceChart from './PaceChart.vue';
-
-declare global {
-  interface Window {
-    sessionUid?: () => string;
-    setOut?: (text: string, err?: boolean) => void;
-    readDur?: (dist: number) => number;
-    altBody?: () => Record<string, unknown>;
-    resolveStartAt?: () => Promise<StartAt | null>;
-    paceCloseRunReview?: () => void;
-    paceLocBody?: () => Record<string, unknown>;
-    paceEndBody?: () => Record<string, unknown>;
-    useDrawing?: () => CoordPair[] | null;
-  }
-}
 
 type RunMode = 'free' | 'draw' | 'stadium' | 'stadium_spatial';
 type WhenMode = 'now' | 'at' | 'ago' | 'rand';
@@ -57,7 +44,7 @@ const esc = (s: unknown) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
   );
 
-const scope = () => window.sessionUid?.() || '';
+const scope = () => sessionUid();
 const el = (id: string) => document.getElementById(id) as HTMLInputElement | null;
 
 function anchorText() {
@@ -67,7 +54,7 @@ function anchorText() {
 }
 
 function accountName() {
-  return document.getElementById('uname')?.textContent || '—';
+  return sessionDisplayName() || '—';
 }
 
 /* ---------- 时长与配速 ---------- */

@@ -1,23 +1,17 @@
 <script setup lang="ts">
 /* 记录列表与单条详情。列表由本组件渲染；点击一条记录后拉详情与 OBS 轨迹，
- * 地图画线交给经典脚本的 drawRecordTrack（地图迁到 Vue 后换成组件）。
+ * 地图画线交给 MapView 的 drawRecordTrack（通过 window 桥接）。
  *
  * 异步代次与设置面板同一套：切号时 useSession 递增，迟到响应不写进新账号。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api } from '../composables/useConsole';
+import { sessionUid } from '../composables/useConsoleSession';
 import { useSession } from '../composables/useSession';
 import { fmtDate, fmtDur, int, km, pace } from '../lib/format';
 import { type CoordPair, fetchObsTrack, findTrack, type PaceItem } from '../lib/track';
 import type { RecordDetail, RecordRow, RecordsPayload } from '../types/api';
 import PaceChart from './PaceChart.vue';
-
-declare global {
-  interface Window {
-    sessionUid?: () => string;
-    drawRecordTrack?: (pts: CoordPair[]) => void;
-  }
-}
 
 const session = useSession();
 
@@ -56,7 +50,7 @@ function pickRows(d: unknown): RecordRow[] {
 
 /* ---------- 列表 ---------- */
 async function load() {
-  if (!(window.sessionUid?.() || '')) {
+  if (!sessionUid()) {
     rows.value = [];
     state.value = 'no-scope';
     return;
@@ -71,7 +65,7 @@ async function load() {
     if (!session.isCurrent(token)) return;
     const list = pickRows(data);
     rows.value = list;
-    // 今日里程由状态条（经典脚本）算，这里把当前代次的行数据交回去。
+    // 今日里程由会话状态条算，这里把当前代次的行数据交回去。
     document.dispatchEvent(new CustomEvent('pace:records-loaded', { detail: { rows: list } }));
     if (!list.length) {
       state.value = 'empty';

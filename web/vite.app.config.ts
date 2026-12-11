@@ -1,7 +1,6 @@
-/* Vue 应用构建：迁移期与经典脚本 bundle 并行。
- *
- * 产物是 dist/js/app.js（lib 的 iife 格式，挂到骨架里的 #vue-root）。它与
- * `vite build` 的产物共用 dist，所以 emptyOutDir 必须关闭，否则会清掉旧产物。
+/* Vue 应用构建：产出 dist/js/app.js（lib 的 iife 格式）与 assets/app.css。
+ * 它与骨架构建（vite.config.ts）共用 dist，所以 emptyOutDir 必须关闭，
+ * 否则会清掉 index.html、console.css 与 theme-boot.js。
  * 文件名不带 hash：CI 逐字节比对提交的 dist（见仓库根 CI 的 frontend job）。
  *
  * 依赖解析的目录规则见 frontend-resolve.ts（源码与 node_modules 不在同一棵

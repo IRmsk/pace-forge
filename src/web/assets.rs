@@ -59,17 +59,6 @@ pub(super) fn get(path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
 mod tests {
     use super::{Dist, get, index_html};
 
-    /// 供 contains 断言使用：全部控制台脚本按文件树顺序拼接。这些断言只关心
-    /// 包含关系，对顺序不敏感。
-    fn console_js() -> String {
-        ["js/bundle.js", "js/app.js"]
-            .iter()
-            .filter_map(|p| Dist::get(p))
-            .map(|f| String::from_utf8_lossy(&f.data).into_owned())
-            .collect::<Vec<_>>()
-            .concat()
-    }
-
     /// 骨架里的本地静态引用（href="/…"、src="/…"）必须与嵌入的文件树双向
     /// 一致：加文件忘接线 → 页面静默 404；留死文件 → 永远不会被拉取。
     #[test]
@@ -170,13 +159,34 @@ mod tests {
         );
     }
 
-    /// Vue 组件源码：app.js 是压缩产物，变量名会被缩短，源码级断言对着这里。
+    /// Vue 组件与 composable 源码：app.js 是压缩产物，变量名会被缩短，
+    /// 源码级断言对着这里。
     fn map_view_source() -> &'static str {
         include_str!("frontend/components/MapView.vue")
     }
 
     fn run_panel_source() -> &'static str {
         include_str!("frontend/components/RunPanel.vue")
+    }
+
+    fn login_gate_source() -> &'static str {
+        include_str!("frontend/components/LoginGate.vue")
+    }
+
+    fn top_bar_source() -> &'static str {
+        include_str!("frontend/components/TopBar.vue")
+    }
+
+    fn theme_toggle_source() -> &'static str {
+        include_str!("frontend/components/ThemeToggle.vue")
+    }
+
+    fn use_console_source() -> &'static str {
+        include_str!("frontend/composables/useConsole.ts")
+    }
+
+    fn use_theme_source() -> &'static str {
+        include_str!("frontend/composables/useTheme.ts")
     }
 
     /// 多校区要有可切换的入口。
@@ -217,10 +227,10 @@ mod tests {
 
     #[test]
     fn upstream_sinks_are_wrapped_by_esc() {
-        // 转义函数本体仍在经典脚本里（geo.js），实体映射齐全。
-        assert!(console_js().contains("const esc ="));
+        // 转义函数在 MapView / RunPanel 各有一份，实体映射齐全。
+        assert!(map_view_source().contains("const esc ="));
         for ent in ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"] {
-            assert!(console_js().contains(ent), "esc 实体映射缺失: {ent}");
+            assert!(map_view_source().contains(ent), "esc 实体映射缺失: {ent}");
         }
         // 刷跑结果仍是动态 HTML 块，对着未压缩的源码查。
         for sink in [
@@ -237,13 +247,15 @@ mod tests {
         );
     }
 
-    /// api() 必须带超时与取消：上游挂起时不能让按钮永久停在 busy 态。
+    /// 接口封装必须带超时：上游挂起时不能让按钮永久停在 busy 态。
     #[test]
-    fn api_request_has_timeout_and_abort() {
-        assert!(console_js().contains("new AbortController()"));
-        assert!(console_js().contains("ctrl.abort()"));
-        assert!(console_js().contains("API_TIMEOUT_MS"));
-        assert!(console_js().contains("请求超时"));
+    fn api_request_has_timeout() {
+        let source = use_console_source();
+        assert!(source.contains("API_TIMEOUT_MS"));
+        assert!(source.contains("timeout: API_TIMEOUT_MS"));
+        assert!(source.contains("ECONNABORTED"));
+        assert!(source.contains("请求超时"));
+        assert!(Dist::get("js/app.js").is_some(), "缺少打包后的应用脚本");
     }
 
     /// 写操作必须有防重入：地图的禁区保存/网络自检用 busy 态，刷跑与账号面板
@@ -270,24 +282,46 @@ mod tests {
         );
         assert!(boot.contains("pace.theme"), "首屏没有读本地选择");
 
-        let js = console_js();
-        assert!(js.contains("[data-theme-toggle]"), "缺少主题按钮的绑定");
+        let theme = use_theme_source();
         assert!(
-            js.contains("localStorage.setItem(THEME_KEY"),
+            theme.contains("localStorage.setItem(THEME_KEY"),
             "切换后没有持久化"
         );
         assert!(
-            js.contains("syncThemeButtons"),
-            "按钮没有同步图标与 aria-pressed"
-        );
-        assert!(
-            js.contains("addEventListener('change'"),
+            theme.contains("prefers-color-scheme: light"),
             "没有跟随系统主题变化"
         );
-        let html = String::from_utf8_lossy(&index_html()).into_owned();
+        assert!(theme.contains("addEventListener"), "没有监听系统主题变化");
         assert!(
-            html.matches("data-theme-toggle").count() >= 2,
-            "登录页与顶栏都要有主题开关"
+            theme_toggle_source().contains("data-theme-toggle"),
+            "主题按钮缺少统一标识"
         );
+        for page in [login_gate_source(), top_bar_source()] {
+            assert!(page.contains("<ThemeToggle"), "登录页与顶栏都要有主题开关");
+        }
+    }
+
+    /// 迁移完成后只剩一套 Vue 产物，骨架里不再引用经典脚本。
+    #[test]
+    fn classic_scripts_are_gone() {
+        assert!(
+            Dist::get("js/bundle.js").is_none(),
+            "旧的经典脚本 bundle 还在"
+        );
+        let html = String::from_utf8_lossy(&index_html()).into_owned();
+        for name in ["js/core.js", "js/session.js", "js/geo.js", "js/boot.js"] {
+            assert!(!html.contains(name), "骨架里还引用着 {name}");
+        }
+    }
+
+    /// 桌面外壳：?shell=desktop 的标记、缩放记忆与刷新快捷键。
+    #[test]
+    fn desktop_shell_keeps_zoom_and_refresh() {
+        let source = include_str!("frontend/lib/desktop-shell.ts");
+        assert!(source.contains("get('shell')"), "没有识别 ?shell=desktop");
+        assert!(source.contains("dataset.shell"), "没有标记桌面外壳");
+        assert!(source.contains("pace.zoom"), "没有记住缩放比例");
+        assert!(source.contains("event.key === 'F5'"), "没有接管刷新快捷键");
+        assert!(source.contains("event.key === '-'"), "没有接管缩放快捷键");
     }
 }

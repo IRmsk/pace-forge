@@ -1,6 +1,26 @@
 /* 控制台 /api/* 的响应类型，字段名与 Rust 侧 DTO 一致。
  * 可空性按服务端实际返回标注：接口失败或缺数据时这些字段可能直接缺席。 */
 
+/// GET /api/console：是否配置了控制台口令，以及当前账号 id。
+export interface ConsoleState {
+  consoleAuth?: boolean;
+  current?: string | null;
+}
+
+/// GET /api/me：当前数据范围的身份。没有当前账号时返回错误，不返回空对象。
+export interface Me {
+  id?: string;
+  uid?: string;
+  unid?: string;
+  name?: string;
+  username?: string;
+  school?: string;
+  campus_name?: string;
+  depart?: string;
+  grade_class?: string;
+  loggedIn?: boolean;
+}
+
 export interface DeviceBrand {
   name: string;
   count: number;

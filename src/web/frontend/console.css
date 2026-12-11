@@ -176,8 +176,6 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .empty { padding: 22px 16px; text-align: center; color: var(--dim); font-size: var(--t-sm); }
 
 /* ---------- 主界面 ---------- */
-#app { display: none; }
-
 .topbar {
   display: flex; align-items: center; gap: var(--s4);
   padding: 10px 20px;
@@ -196,8 +194,6 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .brand-text span { color: var(--dim); font-size: var(--t-xs); }
 .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; }
 .theme-btn svg { width: 16px; height: 16px; fill: currentColor; }
-/* button 自带 display，会盖掉 [hidden] 的 UA 样式 */
-#lock[hidden] { display: none; }
 .theme-btn .theme-sun { display: none; }
 :root[data-theme="light"] .theme-btn .theme-sun { display: block; }
 :root[data-theme="light"] .theme-btn .theme-moon { display: none; }

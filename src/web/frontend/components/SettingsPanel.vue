@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /* 设置面板：设备机型、网络出口、学期进度。
  *
- * 学期进度由顶栏「查学期」触发，旧脚本通过 `pace:*` 事件与本组件通信：
+ * 学期进度由顶栏「查学期」触发，通过 `pace:*` 事件与本组件通信：
  *   pace:semester-query   有数据范围时请求学期；本组件负责请求与渲染
  *   pace:semester-message 无数据范围等情况下的提示文本
  *   pace:semester-status  查询成功后把 done/target 交给状态条

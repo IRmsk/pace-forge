@@ -1,16 +1,26 @@
 /* 账号面板的行为测试：列表与概况、切号代次、切换后调 boot、删除走对话框确认。 */
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   del: vi.fn(),
   warning: vi.fn(),
+  boot: vi.fn(),
+  sessionUid: vi.fn(),
+  setCountdown: vi.fn(),
 }));
 
 vi.mock('../../../src/web/frontend/composables/useConsole', () => ({
   api: { get: mocks.get, post: mocks.post, del: mocks.del },
+}));
+vi.mock('../../../src/web/frontend/composables/useConsoleSession', () => ({
+  useConsoleSession: () => ({
+    boot: mocks.boot,
+    sessionUid: mocks.sessionUid,
+    setCountdown: mocks.setCountdown,
+  }),
 }));
 vi.mock('naive-ui', () => ({
   useDialog: () => ({ warning: mocks.warning }),
@@ -57,16 +67,10 @@ describe('AccountPanel', () => {
     mocks.post.mockReset();
     mocks.del.mockReset();
     mocks.warning.mockReset();
+    mocks.boot.mockReset().mockResolvedValue(undefined);
+    mocks.sessionUid.mockReset().mockReturnValue('A');
+    mocks.setCountdown.mockReset();
     mocks.get.mockImplementation(routeAccounts);
-    (window as unknown as { boot?: unknown }).boot = vi.fn().mockResolvedValue(undefined);
-    (window as unknown as { sessionUid?: unknown }).sessionUid = () => 'A';
-    (window as unknown as { setCountdown?: unknown }).setCountdown = vi.fn();
-  });
-
-  afterEach(() => {
-    delete (window as unknown as { boot?: unknown }).boot;
-    delete (window as unknown as { sessionUid?: unknown }).sessionUid;
-    delete (window as unknown as { setCountdown?: unknown }).setCountdown;
   });
 
   it('渲染账号列表与概况，并用当前身份的 lastSubmitMs 驱动倒计时', async () => {
@@ -79,11 +83,11 @@ describe('AccountPanel', () => {
     expect(wrapper.text()).toContain('已登录');
     expect(wrapper.text()).toContain('待登录');
     expect(wrapper.text()).toContain('1.20 km');
-    expect(window.setCountdown).toHaveBeenCalledWith(111);
+    expect(mocks.setCountdown).toHaveBeenCalledWith(111);
     wrapper.unmount();
   });
 
-  it('切换数据范围后调用经典脚本的 boot()', async () => {
+  it('切换数据范围后重新同步会话', async () => {
     mocks.post.mockResolvedValue({});
     const wrapper = mount(AccountPanel);
     await flushPromises();
@@ -94,7 +98,7 @@ describe('AccountPanel', () => {
     await flushPromises();
 
     expect(mocks.post).toHaveBeenCalledWith('/api/accounts/B/switch');
-    expect(window.boot).toHaveBeenCalled();
+    expect(mocks.boot).toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -115,7 +119,7 @@ describe('AccountPanel', () => {
 
     expect(mocks.warning).toHaveBeenCalled();
     expect(mocks.del).toHaveBeenCalledWith('/api/accounts/A');
-    expect(window.boot).toHaveBeenCalled();
+    expect(mocks.boot).toHaveBeenCalled();
     wrapper.unmount();
   });
 

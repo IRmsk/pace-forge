@@ -7,10 +7,15 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   warning: vi.fn(),
+  uid: 'A',
 }));
 
 vi.mock('../../../src/web/frontend/composables/useConsole', () => ({
   api: { get: mocks.get, post: mocks.post, del: vi.fn() },
+}));
+vi.mock('../../../src/web/frontend/composables/useConsoleSession', () => ({
+  sessionUid: () => mocks.uid,
+  sessionDisplayName: () => 'Alice',
 }));
 vi.mock('naive-ui', () => ({
   useDialog: () => ({ warning: mocks.warning }),
@@ -36,7 +41,7 @@ describe('RunPanel', () => {
     mocks.post.mockReset();
     mocks.warning.mockReset();
     prepareDom();
-    (window as unknown as { sessionUid?: unknown }).sessionUid = () => 'A';
+    mocks.uid = 'A';
     (window as unknown as { paceLocBody?: unknown }).paceLocBody = () => ({
       lat: 30,
       lng: 104,
@@ -56,7 +61,6 @@ describe('RunPanel', () => {
 
   afterEach(() => {
     for (const key of [
-      'sessionUid',
       'paceLocBody',
       'paceEndBody',
       'useDrawing',

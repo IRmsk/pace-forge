@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /* 账号面板：列表、添加、重登/退出/停用/删除、批量刷。
  *
- * 身份只认 /api/me（经典脚本的 sessionUid）；列表里的 current 仅用于展示。
- * 切号或增删账号后调用经典脚本的 boot()，让顶部身份、记录与设置一起刷新。
+ * 身份只认 /api/me（useConsoleSession）；列表里的 current 仅用于展示。
+ * 切号或增删账号后调用会话的 boot()，让顶部身份、记录与设置一起刷新。
  */
 
 import { useDialog } from 'naive-ui';
 import { h, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { api } from '../composables/useConsole';
+import { useConsoleSession } from '../composables/useConsoleSession';
 import { useSession } from '../composables/useSession';
 import type {
   Account,
@@ -16,21 +17,9 @@ import type {
   AccountSummary,
   BatchResult,
   LoginAllResult,
-  StartAt,
 } from '../types/api';
 
-declare global {
-  interface Window {
-    boot?: () => Promise<void>;
-    sessionUid?: () => string;
-    setCountdown?: (ms: number) => void;
-    readDur?: (dist: number) => number;
-    resolveStartAt?: () => Promise<StartAt | null>;
-    altBody?: () => Record<string, unknown>;
-    locBody?: () => Record<string, unknown>;
-  }
-}
-
+const { boot, sessionUid, setCountdown } = useConsoleSession();
 const session = useSession();
 const dialog = useDialog();
 
@@ -69,12 +58,12 @@ async function load(force = false) {
     accounts.value = r.accounts || [];
     count.value = r.count;
     ready.value = r.ready;
-    currentId.value = window.sessionUid?.() || '';
+    currentId.value = sessionUid();
     listState.value = accounts.value.length ? 'ready' : 'empty';
     // 倒计时挂在当前身份上，不跟响应里的 current 走——身份只认 /api/me。
     if (currentId.value) {
       const cur = accounts.value.find((a) => a.id === currentId.value);
-      window.setCountdown?.(cur?.lastSubmitMs || 0);
+      setCountdown(cur?.lastSubmitMs || 0);
     }
     void loadSummaries(force);
   } catch (e) {
@@ -221,7 +210,7 @@ async function accountAction(act: string, id: string) {
     } else if (act === 'switch') {
       await api.post(`/api/accounts/${encodeURIComponent(id)}/switch`);
       setMsg('已切换数据范围');
-      await window.boot?.();
+      await boot();
       return;
     } else if (act === 'login') {
       setMsg('登录中…');
@@ -241,7 +230,7 @@ async function accountAction(act: string, id: string) {
     } else if (act === 'toggle') {
       await api.post(`/api/accounts/${encodeURIComponent(id)}/toggle`);
     }
-    await window.boot?.();
+    await boot();
   } catch (e) {
     setMsg((e as Error).message, 'err');
   } finally {
@@ -267,7 +256,7 @@ async function addAccount() {
     setMsg(`已添加：${r.name || r.uid}`);
     username.value = '';
     password.value = '';
-    await window.boot?.();
+    await boot();
   } catch (e) {
     setMsg((e as Error).message, 'err');
   } finally {
@@ -293,7 +282,7 @@ async function loginAll() {
       );
     }
     // 批量登录只补会话，不挪正在查看的数据范围；原来没有范围时用第一个成功的账号。
-    if (r.ok > 0) await window.boot?.();
+    if (r.ok > 0) await boot();
     else await load();
   } catch (e) {
     setMsg((e as Error).message, 'err');
@@ -341,7 +330,7 @@ async function batchRun() {
       gapMs: 8000,
       ...(window.altBody?.() || {}),
       // 批量跑同样要带中心点，否则外地打卡点会围出上千公里的闭环。
-      ...(window.locBody?.() || {}),
+      ...(window.paceLocBody?.() || {}),
       startAtMs: st ? st.startMs : undefined,
     });
     batchSummary.value = `完成：${r.submitted}/${r.total} 个已提交`;
@@ -361,7 +350,7 @@ async function batchRun() {
 
 function onSessionEntered(event: Event) {
   const detail = (event as CustomEvent<{ id?: string }>).detail || {};
-  currentId.value = detail.id || window.sessionUid?.() || '';
+  currentId.value = detail.id || sessionUid();
 }
 
 function onSessionCleared() {

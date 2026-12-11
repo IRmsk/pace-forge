@@ -31,7 +31,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: web/package.json
-      # jsdom 31 要求 Node >=22.22；测试入口用 node --test，构建走 vite。
+      # jsdom 31 要求 Node >=22.22；测试走 vitest，构建走 vite。
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -71,8 +71,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # 前端脚本没有编译期检查，`node --check` 是唯一能在合并前抓住语法错误的门。
-      # 代价是一次真实的翻车：boot.js 里一个多余的 `{` 让整个文件解析失败，
+      # 首屏主题脚本仍是经典 JS；构建期 esbuild 已解析一次，这里用 node --check 兜底。
+      # 这条门来自一次真实事故：经典脚本里一个多余的 `{` 让整个文件解析失败，
       # 控制台所有按钮静默失灵（#86），而 CI 当时只看 Rust。
       - name: 前端脚本语法（node --check）
         run: |

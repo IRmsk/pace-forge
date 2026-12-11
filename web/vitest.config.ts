@@ -1,7 +1,7 @@
 /* Vitest：挂载 Vue 组件做行为测试（不用 eval(bundle)）。
  *
- * 只收 test/unit 下的 .test.ts；test/*.test.mjs 仍由 node --test 跑（旧脚本的
- * jsdom harness）。依赖解析规则与 vite.app.config.ts 共用 frontend-resolve.ts。 */
+ * 只收 test/unit 下的 .test.ts；依赖解析规则与 vite.app.config.ts 共用
+ * frontend-resolve.ts。 */
 import { resolve } from 'node:path';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vitest/config';

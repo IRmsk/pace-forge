@@ -4,128 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>运动世界校园 · 控制台</title>
-<link rel="stylesheet" href="/assets/app.css">
+
   <link rel="stylesheet" crossorigin href="/assets/console.css">
+<link rel="stylesheet" href="/assets/app.css">
 <script src="/js/theme-boot.js"></script>
 </head>
 <body>
-
-<!-- 登录 -->
-<div id="login">
-  <!-- 图标与 aria 由 core.js 注入；登录页、账号选择器与顶栏共用同一套开关逻辑。 -->
-  <button class="ghost small theme-btn login-theme" type="button" data-theme-toggle title="切换深浅色"></button>
-  <h1>运动世界校园</h1>
-  <form id="consoleUnlock" method="post" autocomplete="off" hidden>
-    <div class="field">
-      <label for="consoleToken">控制台口令</label>
-      <div class="pw">
-        <input id="consoleToken" type="password" required>
-        <button type="button" class="pw-eye" data-pw-toggle="consoleToken" aria-label="显示密码">
-          <svg class="pw-eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C7 5 3 8.3 1.7 11.3a1.8 1.8 0 0 0 0 1.4C3 15.7 7 19 12 19s9-3.3 10.3-6.3a1.8 1.8 0 0 0 0-1.4C21 8.3 17 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/></svg>
-          <svg class="pw-eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C7 5 3 8.3 1.7 11.3a1.8 1.8 0 0 0 0 1.4C3 15.7 7 19 12 19s9-3.3 10.3-6.3a1.8 1.8 0 0 0 0-1.4C21 8.3 17 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Z"/><path d="M4 3.6 20.4 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </button>
-      </div>
-    </div>
-    <button id="consoleUnlockBtn" type="submit">解锁控制台</button>
-    <div class="msg" id="consoleMsg" role="status"></div>
-  </form>
-  <div id="bootError" hidden>
-    <p class="sub">控制台没有连上后端。</p>
-    <div class="msg err" id="bootErrorText" role="status"></div>
-    <button id="bootRetry" type="button">重试</button>
-  </div>
-  <p class="mark" id="loginTag">本地控制台</p>
-</div>
-
-<!-- 主界面 -->
-<div id="app">
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">pf</span>
-      <div class="brand-text"><b>运动世界校园</b><span>本地控制台</span></div>
-    </div>
-    <div class="top-actions">
-      <button class="ghost small" id="semBtn">查学期</button>
-      <button class="ghost small" id="reload">刷新</button>
-      <button class="ghost small theme-btn" id="themeBtn" type="button" data-theme-toggle title="切换深浅色"></button>
-      <button class="ghost small" id="logout" title="只退出当前账号，密码和其他账号都保留">退出账号</button>
-      <button class="ghost small" id="lock" title="清除本机控制台口令，回到解锁页" hidden>锁定</button>
-    </div>
-  </header>
-
-  <section class="status-strip" aria-label="当前状态">
-    <div class="status-account">
-      <div class="avatar" id="ava" aria-hidden="true">·</div>
-      <div class="status-account-text">
-        <b id="uname">—</b>
-        <span id="uinfo">—</span>
-      </div>
-    </div>
-
-    <div class="status-metric">
-      <span>学期有效</span>
-      <b><span id="statKm">—</span> <small id="statGoal">目标未下发</small></b>
-      <div class="bar" aria-hidden="true"><i id="statBar" style="width:0"></i></div>
-    </div>
-
-    <div class="status-metric countdown" id="statCountdown" title="今天已有记录时显示今日里程；否则显示距上次提交满 600 秒的倒计时">
-      <span>今日</span>
-      <b class="mono" id="statCountdownValue">—</b>
-    </div>
-
-    <details class="status-more">
-      <summary>更多状态</summary>
-      <div class="status-more-body">
-        <div><span>锚点</span><b class="mono" id="statAnchor">配置锚点</b></div>
-        <div><span>出口</span><b id="egressTag">出口…</b></div>
-        <div><span>版本</span><b id="buildTag" class="mono">本地控制台</b></div>
-      </div>
-    </details>
-  </section>
-
-  <!-- Vue 接管账号面板；App.vue 用 Teleport 渲染到这里。 -->
-  <div id="vue-accounts"></div>
-
-
-  <main class="workspace">
-    <div id="vue-run"></div>
-
-    <div id="vue-map"></div>
-
-    <div class="col-right">
-      <section class="panel result-panel" id="resultPanel">
-        <div class="panel-head">
-          <div>
-            <h2>预演 / 判定</h2>
-            <p>生成轨迹或提交后显示</p>
-          </div>
-        </div>
-          <div id="vue-result"></div>
-      </section>
-
-      <section class="panel records-panel">
-        <div class="panel-head">
-          <div>
-            <h2>跑步记录</h2>
-            <p>本学期</p>
-          </div>
-        </div>
-        <!-- Vue 接管记录列表与单条详情；App.vue 用 Teleport 渲染到这里。 -->
-        <div id="vue-records"></div>
-      </section>
-    </div>
-  </main>
-
-  <!-- Vue 接管设置面板；App.vue 用 Teleport 渲染到这里。 -->
-  <div id="vue-settings"></div>
-
-  <!-- Vue 应用挂载点：迁移期与旧面板并存，面板逐一接管到这里。 -->
-  <div id="vue-root"></div>
-</div>
-
-<!-- 本地脚本按拆分文件顺序引入；顺序即原单文件的分节顺序，顶层
-     const/let 不提升，后面的文件直接引用 core.js 的绑定，不能乱。 -->
-<script src="/js/bundle.js"></script>
+<div id="vue-root"></div>
 <script src="/js/app.js"></script>
 </body>
 </html>

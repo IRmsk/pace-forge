@@ -6,10 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  uid: 'A',
 }));
 
 vi.mock('../../../src/web/frontend/composables/useConsole', () => ({
   api: { get: mocks.get, post: mocks.post },
+}));
+vi.mock('../../../src/web/frontend/composables/useConsoleSession', () => ({
+  sessionUid: () => mocks.uid,
 }));
 // ECharts 在 jsdom 里没有 canvas；曲线数值由 PaceChart 自己的测试覆盖。
 vi.mock('vue-echarts', () => ({
@@ -48,7 +52,7 @@ const detailA = {
 };
 
 function setScope(uid: string) {
-  (window as unknown as { sessionUid?: () => string }).sessionUid = () => uid;
+  mocks.uid = uid;
 }
 
 function routeDetail(url: string) {
@@ -65,7 +69,6 @@ describe('RecordsPanel', () => {
   });
 
   afterEach(() => {
-    delete (window as unknown as { sessionUid?: unknown }).sessionUid;
     delete (window as unknown as { drawRecordTrack?: unknown }).drawRecordTrack;
   });
 
