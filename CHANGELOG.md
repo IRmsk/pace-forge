@@ -12,50 +12,69 @@
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-11
+
 ### 新增
 
+- **[新增]** Windows 版双击 `pace-forge-desktop.exe` 直接在应用窗口里打开控制台，不用再手动开浏览器访问 `127.0.0.1:9999`。窗口加载的是同一个控制台，监听 `127.0.0.1` 上系统分配的空闲端口，关闭窗口即退出。带参数运行时仍是原来的命令行行为，`start-web.cmd` 与 `pace-forge web` 保留浏览器模式（同网段访问需要它）。同时发布 `windows-x86_64-setup.exe` 安装器：按用户安装、开始菜单与桌面快捷方式、控制面板卸载，卸载不删账号数据。exe 现在带应用图标与 `VERSIONINFO`（文件属性里能看到版本与产品名）。
+
 - **[仅新增]** 记录详情与提交前预览都能看逐点配速曲线（#113，@heimenkyou）：横轴为时间、纵轴为分/公里，默认 0~20 断轴并把更慢的点收进底部压缩带，区间（4~10）用底色标出、越界段标红，标题统计「区间内 N/M、偏快、偏慢（最慢 x'）」，可一键切成纵轴跟随最大值的全览；数据直接复用 OBS 明细里已有的 `speed` 与 `totalTime`，不额外下载。预演面板的曲线按几何轨迹等时间估算，界面注明不含提交时叠加的 GPS 冻结仿真。
+
 - **[仅新增]** 控制台新增浅色主题（#105，@heimenkyou）：默认跟随系统配色，顶栏 / 登录卡片 / 账号选择器三处可手动切换并记住选择（`localStorage` 的 `pace.theme`）；`theme-boot.js` 在 `</head>` 同步执行，首帧就按目标主题渲染，不闪一下深色。浅色只换颜色令牌，布局与响应式规则复用。
 
 - **[仅新增]** 控制台重排为响应式驾驶舱（#100，@heimenkyou）：宽屏三栏（表单 / 地图 / 结果与记录）同屏联动，窄屏单栏并在生成后自动滚到结果区；顶栏状态条集中显示当前账号、学期有效里程、今日里程与冷却倒计时；提交前新增确认弹层核对账号 / 跑法 / 目标 / 开始时间 / 锚点；账号列表每行直接显示今日里程与学期进度（新增只读接口 `GET /api/accounts/{id}/summary`，按账号会话查询、90 秒缓存，不切号）。全部现有 DOM id 与 `/api/*` 调用保留。
 
 ### 变更
 
-- **[仅修复]** 控制台会话收敛为单一状态源（#104，@heimenkyou）：账号身份只由 `/api/me` 写入，`/api/accounts` 不再改写身份；账号相关异步请求带会话代次，写回前校验，切号后旧账号的迟到响应直接丢弃；状态条统一由一个重绘入口派生；确认层改为 `idle/review/submitting` 显式状态机，提交中 Esc 与点遮罩不再能取消。新增 jsdom 行为测试 10 条（切号竞态、跨午夜重算、锚点同步、提交中关闭无效），CI frontend job 加 Node 24 + `bun run test`，加载的是真实构建产物而不是 mock。
+- **[仅修复]** 提交报文改由类型定义，服务端看到的字节不变（#38）：点位（27 字段）与主体（47 字段）原先在 `submit.rs` 里手拼 `json!`，字段名、顺序、`null` 与整数/小数全靠人盯。现在两段都成了 `pace-forge-protocol` 里的 `PointWire` / `SubmitBodyWire`，字段顺序即报文顺序，单位口径走 `MetersPerSec` / `PaceMinPerKm` / `SpeedFields`。`tests/golden/submit_payload.txt` 逐字节比对仍绿，`submit.rs` 只剩组装流程。
 
-### 新增
-
-- **[仅开发]** `git push` 阶段补上代码保证的门：`.githooks/pre-push` 拦下所有 `refs/tags/v*`，用 `--pushing` 跑预检并在这里判断附注 tag（打 tag 之前无从判断，之前那项检查放错了时机）。预检同时新增「`CHANGELOG` 小节里的 `#编号` 必须出现在发版说明里」的一致性检查，避免两份内容各写各的；预发布 tag（`vX.Y.Z-rc.N`）只要求说明文件存在，正式 `CHANGELOG` 小节留给最终版本。
-- **[仅开发]** attestation 增加仓库可见性条件：用户私有仓库不支持 artifact attestation（`Feature not available for user-owned private repositories`），此前会让整个 build job 停在最后一步。公开仓库行为不变。
-- **[仅开发]** 发版说明的「完整变更」链接在找不到上一个 tag 时不再让 `publish` 直接失败：首次发版、演练副本都属这种情况，跳过链接即可。
-- **[仅开发]** 预检新增「tag 必须指向 HEAD」检查：内容检查读的是工作区，附注检查看的是 tag 类型，都不管 tag 指向哪个提交——指向旧提交时会把没人审过的树发出去。`pre-push` 钩子对 `--follow-tags` 带上的历史 tag 只在 `PACE_FORGE_ALLOW_HISTORY_TAGS=1` 时放行。
-- **[仅开发]** `release.yml` 的 pwsh 步骤统一走 `.github/scripts/pwsh-strict.ps1`：执行前打开 `$ErrorActionPreference='Stop'` 与 `$PSNativeCommandUseErrorActionPreference=$true`，漏写 `$LASTEXITCODE` 判断不再静默通过。`docs/发布流程.md` 补了预发布演练步骤，并更正「与 CI 一致」的说法——CI 跑的是 `--ci`，跳过工作区、`origin/main` 与远端 tag 三项。
-- **[仅开发]** 打 tag 前的断言独立成 `tools/release_preflight.py`（`docs/发布流程.md`）：版本号、`CHANGELOG` 的版本小节与链接表、发版说明结构、工作区与远端状态、tag 是否为附注 tag 一次查完，把唯一的不可逆动作排在校验之后；`release.yml` 的 `version` job 用 `--ci` 再跑一遍，断言失败在 30 秒内报出来，不用等构建。顺带补齐 `CHANGELOG` 底部从 0.1.12 起缺失的链接行，`[Unreleased]` 的 compare 基数改回 `v0.1.16`。
-- **[仅开发]** `publish` job 挂到 `release` environment 上，配好必需审批人后资产上传需要人工批准；release 是否已存在的判断改成「拿到 JSON 才算存在」，不再依赖 `2>$null` 加 `$LASTEXITCODE` 的脆弱分支。attestation 从 publish 挪到 build job：签的是打包刚结束的那份字节，不再把「artifact 存储」这一段留在证明外面。
-- **[仅开发]** CI 新增 `desktop` job：用 `x86_64-pc-windows-gnu` 目标对 `--features desktop` 做类型检查。此前 Windows 窗口层只在发布构建里编译，主平台的界面入口第一次编译就发生在发版那次。
+- **[仅修复]** 发布包补齐文档：`zip` / `tar.gz` 里现在带 `docs/`、`evidence/`、`THIRD-PARTY-LICENSES/`、`AGENTS.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`THIRD-PARTY.md` 与 `config.example.toml`，README 里 6 个原本解压后无法打开的链接可以直接点。`tools/verify_release.py` 增加包内清单与「面向使用者的文档链接必须可达」两道检查，发版时缺文件或死链直接失败。
 
 ### 修复
 
+- **[仅修复]** 控制台会话收敛为单一状态源（#104，@heimenkyou）：账号身份只由 `/api/me` 写入，`/api/accounts` 不再改写身份；账号相关异步请求带会话代次，写回前校验，切号后旧账号的迟到响应直接丢弃；状态条统一由一个重绘入口派生；确认层改为 `idle/review/submitting` 显式状态机，提交中 Esc 与点遮罩不再能取消。新增 jsdom 行为测试 10 条（切号竞态、跨午夜重算、锚点同步、提交中关闭无效），CI frontend job 加 Node 24 + `bun run test`，加载的是真实构建产物而不是 mock。
+
 - **[仅修复]** 采样点配速不再超出真机范围（#111，@heimenkyou）：此前只把「位移恰好为 0」的 GPS 掉点换成本地兜底档，`0.2m/5s` 这种极小非零位移仍按 `位移 ÷ 时间` 算出 600 分/公里以上，App 配速图纵轴被一个孤点拉高到不可读（真机样本最慢 364）。现在凡算出的速度低于真机最慢档（`MIN_REPORTED_SPEED_MPS`）一律走同一套「几乎静止」兜底，报文里的 `speed` / `avgSpeed` / `bdS` 保持三档一致。
+
 - **[仅修复]** Web 多账号的设备指纹收敛到「一个账号一台设备」（#101/#102，@heimenkyou）：此前登录用所有账号共用的默认设备、建会话按 `uid` 派生、提交又按手机号派生，同一账号一次会话里出现三套 `device_id`，与 README 的口径不符，也给服务端留下「换手机」信号。现在登录、建会话、提交与 CLI 全部按手机号作用域；账号库先落盘再建会话，`uid` 才能解析回手机号。
+
 - **[仅修复]** 退出登录不再清掉主题偏好（#105 的副作用）：退出流程里有一步 `localStorage.clear()` 清表单残留，#105 把主题存进同一个 `localStorage` 之后，等于每次退出都把配色重置回系统默认。现在退出前记下 `pace.theme`、清完再写回；新增 jsdom 用例 T8 钉住。
+
 - **[仅修复]** 设备迁移认领改成原子操作：两个账号同时首次登录时，原来两边都可能看到「标记文件不存在」而各自沿用同一台默认设备——重演 #101 要修的一机多号信号。现在标记文件用 `create_new` 创建，只有一个能认领成功；另加一条三线程测试钉住。
+
 - **[仅修复]** 学期面板提示语不再假定「切过号」：首次进控制台也会走同一段清理，原来显示「切换账号后重新查询」，用户没切过号会以为出错了。改成与初始文案一致的「点顶部「查学期」加载」。
+
 - **[仅修复]** 升级迁移：默认设备文件存在时，升级后第一个登录的账号沿用旧设备（标记文件记录已认领），避免老用户升级即被判新设备撞 `10121`；其余账号新建独立设备，不把同一台设备复制给所有账号。旧 bug 留下的 uid 孤儿文件不参与判断。
 
-### 变更
-
 - **[仅修复]** 报文身份字段改回数字：真机 `UploadFormatEntity` 的 `uid` / `selectedUnid` / `policy` 都是 `int`（7.4.30 脱壳），我们此前发字符串。现在 `"uid":123`、`"selectedUnid":88`、`"policy":1`，签名串逐字不变；`selectedUnid` 为空时按 0 发（未选学校）。详见 `docs/notes/DEX-7430-DELTA.md`。
-- **[仅修复]** 提交报文改由类型定义，服务端看到的字节不变（#38）：点位（27 字段）与主体（47 字段）原先在 `submit.rs` 里手拼 `json!`，字段名、顺序、`null` 与整数/小数全靠人盯。现在两段都成了 `pace-forge-protocol` 里的 `PointWire` / `SubmitBodyWire`，字段顺序即报文顺序，单位口径走 `MetersPerSec` / `PaceMinPerKm` / `SpeedFields`。`tests/golden/submit_payload.txt` 逐字节比对仍绿，`submit.rs` 只剩组装流程。
-- **[仅修复]** 协议 crate 补三条契约测试：点位键序与精度、主体 `null` 字段必须存在且整数不写成小数、速度三档边界（本拍为 0 ⇒ 0，首拍 ⇒ 当拍，其余 ⇒ 两拍中点）。谁挪字段顺序都会先在单元测试里红，不用等真机。
 
 ### 文档
 
-- **[新增]** Windows 版双击 `pace-forge-desktop.exe` 直接在应用窗口里打开控制台，不用再手动开浏览器访问 `127.0.0.1:9999`。窗口加载的是同一个控制台，监听 `127.0.0.1` 上系统分配的空闲端口，关闭窗口即退出。带参数运行时仍是原来的命令行行为，`start-web.cmd` 与 `pace-forge web` 保留浏览器模式（同网段访问需要它）。同时发布 `windows-x86_64-setup.exe` 安装器：按用户安装、开始菜单与桌面快捷方式、控制面板卸载，卸载不删账号数据。exe 现在带应用图标与 `VERSIONINFO`（文件属性里能看到版本与产品名）。
-- **[仅开发]** 发版说明成为发布硬门：`docs/release-notes/<tag>.md` 缺失时发布流水线直接失败，不再退回 `--generate-notes`；`tools/release_notes.py` 校验标题、分节与「不是提交流水」，并自动追加 `**完整变更**` 的 compare 链接，写作约定同步进 `AGENTS.md`。
-- **[仅修复]** 发布包补齐文档：`zip` / `tar.gz` 里现在带 `docs/`、`evidence/`、`THIRD-PARTY-LICENSES/`、`AGENTS.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`THIRD-PARTY.md` 与 `config.example.toml`，README 里 6 个原本解压后无法打开的链接可以直接点。`tools/verify_release.py` 增加包内清单与「面向使用者的文档链接必须可达」两道检查，发版时缺文件或死链直接失败。
 - **[仅文档]** 文档写作约定固化到根目录 `AGENTS.md`（#110，@heimenkyou）：现行手册只描述当前状态、术语贴合实际技术动作、标题面向目录检索，附正反对照；`CONTRIBUTING.md` 指向该文件而不是复制一份，避免两处表述随后续改动漂移。
+
 - **[仅文档]** 文档按读者场景拆成四份（#107，@heimenkyou）：根 `README.md` 只留项目定位、核心流程、模块状态、导航与完整免责声明；日常用法落到 `docs/使用说明.md`，建模与协议口径落到 `docs/技术原理与协议说明.md`。顺带修正 `config.example.toml` 的一条误导：网页控制台坐标框显示的是 GCJ-02，转换只在生成轨迹时发生、不会写回配置，直接抄会整体偏移 500～700 米。
+
+### 开发
+
+- **[仅开发]** `git push` 阶段补上代码保证的门：`.githooks/pre-push` 拦下所有 `refs/tags/v*`，用 `--pushing` 跑预检并在这里判断附注 tag（打 tag 之前无从判断，之前那项检查放错了时机）。预检同时新增「`CHANGELOG` 小节里的 `#编号` 必须出现在发版说明里」的一致性检查，避免两份内容各写各的；预发布 tag（`vX.Y.Z-rc.N`）只要求说明文件存在，正式 `CHANGELOG` 小节留给最终版本。
+
+- **[仅开发]** attestation 增加仓库可见性条件：用户私有仓库不支持 artifact attestation（`Feature not available for user-owned private repositories`），此前会让整个 build job 停在最后一步。公开仓库行为不变。
+
+- **[仅开发]** 发版说明的「完整变更」链接在找不到上一个 tag 时不再让 `publish` 直接失败：首次发版、演练副本都属这种情况，跳过链接即可。
+
+- **[仅开发]** 预检新增「tag 必须指向 HEAD」检查：内容检查读的是工作区，附注检查看的是 tag 类型，都不管 tag 指向哪个提交——指向旧提交时会把没人审过的树发出去。`pre-push` 钩子对 `--follow-tags` 带上的历史 tag 只在 `PACE_FORGE_ALLOW_HISTORY_TAGS=1` 时放行。
+
+- **[仅开发]** `release.yml` 的 pwsh 步骤统一走 `.github/scripts/pwsh-strict.ps1`：执行前打开 `$ErrorActionPreference='Stop'` 与 `$PSNativeCommandUseErrorActionPreference=$true`，漏写 `$LASTEXITCODE` 判断不再静默通过。`docs/发布流程.md` 补了预发布演练步骤，并更正「与 CI 一致」的说法——CI 跑的是 `--ci`，跳过工作区、`origin/main` 与远端 tag 三项。
+
+- **[仅开发]** 打 tag 前的断言独立成 `tools/release_preflight.py`（`docs/发布流程.md`）：版本号、`CHANGELOG` 的版本小节与链接表、发版说明结构、工作区与远端状态、tag 是否为附注 tag 一次查完，把唯一的不可逆动作排在校验之后；`release.yml` 的 `version` job 用 `--ci` 再跑一遍，断言失败在 30 秒内报出来，不用等构建。顺带补齐 `CHANGELOG` 底部从 0.1.12 起缺失的链接行，`[Unreleased]` 的 compare 基数改回 `v0.1.16`。
+
+- **[仅开发]** `publish` job 挂到 `release` environment 上，配好必需审批人后资产上传需要人工批准；release 是否已存在的判断改成「拿到 JSON 才算存在」，不再依赖 `2>$null` 加 `$LASTEXITCODE` 的脆弱分支。attestation 从 publish 挪到 build job：签的是打包刚结束的那份字节，不再把「artifact 存储」这一段留在证明外面。
+
+- **[仅开发]** CI 新增 `desktop` job：用 `x86_64-pc-windows-gnu` 目标对 `--features desktop` 做类型检查。此前 Windows 窗口层只在发布构建里编译，主平台的界面入口第一次编译就发生在发版那次。
+
+- **[仅开发]** 发版说明成为发布硬门：`docs/release-notes/<tag>.md` 缺失时发布流水线直接失败，不再退回 `--generate-notes`；`tools/release_notes.py` 校验标题、分节与「不是提交流水」，并自动追加 `**完整变更**` 的 compare 链接，写作约定同步进 `AGENTS.md`。
+
+- **[仅修复]** 协议 crate 补三条契约测试：点位键序与精度、主体 `null` 字段必须存在且整数不写成小数、速度三档边界（本拍为 0 ⇒ 0，首拍 ⇒ 当拍，其余 ⇒ 两拍中点）。谁挪字段顺序都会先在单元测试里红，不用等真机。
 
 ## [0.1.16] - 2026-12-09
 
@@ -483,7 +502,8 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...HEAD
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...HEAD
+[0.1.17]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/IRmsk/pace-forge/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/IRmsk/pace-forge/compare/v0.1.14...v0.1.15
 [0.1.14]: https://github.com/IRmsk/pace-forge/compare/v0.1.13...v0.1.14
