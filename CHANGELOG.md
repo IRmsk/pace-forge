@@ -38,7 +38,7 @@
 
 ### 文档
 
-- **[新增]** Windows 版双击 `pace-forge-desktop.exe` 直接在应用窗口里打开控制台，不用再手动开浏览器访问 `127.0.0.1:9999`。窗口加载的是同一个控制台，监听 `127.0.0.1` 上系统分配的空闲端口，关闭窗口即退出。带参数运行时仍是原来的命令行行为，`start-web.cmd` 与 `pace-forge web` 保留浏览器模式（同网段访问需要它）。
+- **[新增]** Windows 版双击 `pace-forge-desktop.exe` 直接在应用窗口里打开控制台，不用再手动开浏览器访问 `127.0.0.1:9999`。窗口加载的是同一个控制台，监听 `127.0.0.1` 上系统分配的空闲端口，关闭窗口即退出。带参数运行时仍是原来的命令行行为，`start-web.cmd` 与 `pace-forge web` 保留浏览器模式（同网段访问需要它）。同时发布 `windows-x86_64-setup.exe` 安装器：按用户安装、开始菜单与桌面快捷方式、控制面板卸载，卸载不删账号数据。exe 现在带应用图标与 `VERSIONINFO`（文件属性里能看到版本与产品名）。
 - **[仅开发]** 发版说明成为发布硬门：`docs/release-notes/<tag>.md` 缺失时发布流水线直接失败，不再退回 `--generate-notes`；`tools/release_notes.py` 校验标题、分节与「不是提交流水」，并自动追加 `**完整变更**` 的 compare 链接，写作约定同步进 `AGENTS.md`。
 - **[仅修复]** 发布包补齐文档：`zip` / `tar.gz` 里现在带 `docs/`、`evidence/`、`THIRD-PARTY-LICENSES/`、`AGENTS.md`、`CHANGELOG.md`、`CONTRIBUTING.md`、`THIRD-PARTY.md` 与 `config.example.toml`，README 里 6 个原本解压后无法打开的链接可以直接点。`tools/verify_release.py` 增加包内清单与「面向使用者的文档链接必须可达」两道检查，发版时缺文件或死链直接失败。
 - **[仅文档]** 文档写作约定固化到根目录 `AGENTS.md`（#110，@heimenkyou）：现行手册只描述当前状态、术语贴合实际技术动作、标题面向目录检索，附正反对照；`CONTRIBUTING.md` 指向该文件而不是复制一份，避免两处表述随后续改动漂移。

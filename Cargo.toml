@@ -64,6 +64,10 @@ name = "pace-forge-desktop"
 path = "src/bin/pace-forge-desktop.rs"
 required-features = ["desktop"]
 
+[target.'cfg(windows)'.build-dependencies]
+# 给 exe 嵌图标与 VERSIONINFO（文件属性里的版本、产品名）。
+winres = "0.1"
+
 [target.'cfg(windows)'.dependencies]
 wry = { version = "0.58", optional = true }
 tao = { version = "0.38", optional = true }

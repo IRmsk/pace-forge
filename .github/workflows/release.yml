@@ -127,6 +127,42 @@ jobs:
           if ($archives.Count -ne 1) { throw 'Expected exactly one release archive' }
           python tools/verify_release.py $archives[0].FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Windows 额外产出一个安装器：安装向导、开始菜单/桌面快捷方式、控制面板卸载。
+      # 打包内容与 zip 完全一致，所以先解压 zip 当源目录，不复制第二套文件清单。
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          $zip = Get-ChildItem dist -File -Filter '*.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Expected the Windows zip before building the installer' }
+          Remove-Item dist/staging, dist/unpacked -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -Path $zip.FullName -DestinationPath dist/unpacked
+          $root = Get-ChildItem dist/unpacked -Directory | Select-Object -First 1
+          Move-Item $root.FullName (Join-Path $PWD 'dist/staging')
+          Remove-Item dist/unpacked -Recurse -Force
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = python tools/package_release.py version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "tools\release\pace-forge.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item dist/staging -Recurse -Force
+          $setup = Get-ChildItem dist -File -Filter '*setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'Installer was not produced' }
+          $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash *$($setup.Name)" | Set-Content "$($setup.FullName).sha256" -Encoding utf8NoBOM
+      # 装一次、跑一次、卸一次：安装器最容易坏在路径与卸载残留，这两步都验。
+      - name: Verify installer round-trip
+        if: runner.os == 'Windows'
+        run: |
+          $setup = Get-ChildItem dist -File -Filter '*setup.exe' | Select-Object -First 1
+          $target = Join-Path $env:RUNNER_TEMP 'pf-install'
+          Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$target" -Wait
+          if (-not (Test-Path (Join-Path $target 'pace-forge-desktop.exe'))) { throw 'installer did not place the desktop launcher' }
+          if (-not (Test-Path (Join-Path $target 'docs/使用说明.md'))) { throw 'installer did not place the docs' }
+          $version = & (Join-Path $target 'pace-forge.exe') version
+          if ($version -notmatch 'pace-forge \d+\.\d+\.\d+') { throw "installed CLI failed: $version" }
+          Start-Process -FilePath (Join-Path $target 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          if (Test-Path $target) { throw 'uninstaller left files behind' }
       - name: Upload verified package
         uses: actions/upload-artifact@v7
         with:
@@ -171,17 +207,18 @@ jobs:
       - name: Verify all packages and publish release
         run: |
           $archives = @(Get-ChildItem dist -File | Where-Object { $_.Name -match '\.(zip|tar\.gz)$' } | Sort-Object Name)
+          $installers = @(Get-ChildItem dist -File -Filter '*setup.exe' | Sort-Object Name)
           $checksums = @(Get-ChildItem dist -File -Filter '*.sha256' | Sort-Object Name)
-          if ($archives.Count -ne 2 -or $checksums.Count -ne 2) {
-            throw 'Expected both platform archives and their checksums'
+          if ($archives.Count -ne 2 -or $installers.Count -ne 1 -or $checksums.Count -ne 3) {
+            throw 'Expected both platform archives, the Windows installer and their checksums'
           }
-          foreach ($archive in $archives) {
-            $expected = (Get-Content ($archive.FullName + '.sha256') -Raw).Split(' ')[0]
-            $actual = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $expected) { throw "Checksum mismatch: $($archive.Name)" }
+          foreach ($artifact in @($archives) + @($installers)) {
+            $expected = (Get-Content ($artifact.FullName + '.sha256') -Raw).Split(' ')[0]
+            $actual = (Get-FileHash $artifact.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "Checksum mismatch: $($artifact.Name)" }
           }
           Get-Content $checksums.FullName | Set-Content dist/SHA256SUMS -Encoding utf8NoBOM
-          $assets = @($archives.FullName) + @((Resolve-Path dist/SHA256SUMS).Path)
+          $assets = @($archives.FullName) + @($installers.FullName) + @((Resolve-Path dist/SHA256SUMS).Path)
           gh release view $env:RELEASE_TAG --json isDraft 2>$null
           if ($LASTEXITCODE -ne 0) {
             # 发版说明手写、必须存在：`--generate-notes` 只看得见 PR，而本仓绝大多数
