@@ -134,8 +134,7 @@ jobs:
             "target/$env:BUILD_TARGET/release/pace-forge.exe",
             "target/$env:BUILD_TARGET/release/pace-forge-desktop.exe"
           )
-          pwsh -NoProfile -File tools/release/sign_windows.ps1 -Files $exes
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$PWD/tools/release/sign_windows.ps1" -Files $exes
       - name: Check Linux static linkage
         if: runner.os == 'Linux'
         run: |
@@ -181,8 +180,7 @@ jobs:
           $setup = Get-ChildItem dist -File -Filter '*setup.exe' | Select-Object -First 1
           if (-not $setup) { throw 'Installer was not produced' }
           # 安装器也要签：用户双击的就是它。
-          pwsh -NoProfile -File tools/release/sign_windows.ps1 -Files $setup.FullName
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$PWD/tools/release/sign_windows.ps1" -Files $setup.FullName
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash *$($setup.Name)" | Set-Content "$($setup.FullName).sha256" -Encoding utf8NoBOM
       # 装一次、跑一次、卸一次：安装器最容易坏在路径与卸载残留，这两步都验。
