@@ -12,6 +12,10 @@
 
 ## [Unreleased]
 
+### 开发
+
+- **[仅开发]** Windows 产物接入签名：`tools/release/sign_windows.ps1` 在打包前给两个 exe 与安装器签名；配了 `SIGNING_PFX_BASE64` / `SIGNING_PFX_PASSWORD` 就用正式证书并 `signtool verify /pa` 复核，没配就退回一次性自签名并在日志里 warning。自签名不消除 SmartScreen，只保证链路可用，等证书到手只换 secret。
+
 ### 变更
 
 - **[仅开发]** attestation 失败不再阻断构建与发布：GitHub 的 transparency log 会整段时间返回 500（0.1.17 发布后的两次 main 构建都栽在这），资产本身有 `SHA256SUMS` 兜底，这一步改为降级并在日志里显式警告，重跑 job 可补签。

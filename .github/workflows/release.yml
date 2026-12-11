@@ -122,6 +122,20 @@ jobs:
           if ($env:BUILD_TARGET -eq 'x86_64-pc-windows-msvc') { $features = @('--features', 'desktop') }
           cargo build --locked --release --target $env:BUILD_TARGET @features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # 签名在打包之前：zip 与安装器里的 exe 必须是签过的那一份。没配正式
+      # 证书时脚本退回一次性自签名，只证明签名链路可用，不消除 SmartScreen。
+      - name: Sign Windows binaries
+        if: runner.os == 'Windows'
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+        run: |
+          $exes = @(
+            "target/$env:BUILD_TARGET/release/pace-forge.exe",
+            "target/$env:BUILD_TARGET/release/pace-forge-desktop.exe"
+          )
+          pwsh -NoProfile -File tools/release/sign_windows.ps1 -Files $exes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check Linux static linkage
         if: runner.os == 'Linux'
         run: |
@@ -146,6 +160,9 @@ jobs:
       # 打包内容与 zip 完全一致，所以先解压 zip 当源目录，不复制第二套文件清单。
       - name: Build Windows installer
         if: runner.os == 'Windows'
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
         run: |
           $zip = Get-ChildItem dist -File -Filter '*.zip' | Select-Object -First 1
           if (-not $zip) { throw 'Expected the Windows zip before building the installer' }
@@ -163,6 +180,9 @@ jobs:
           Remove-Item dist/staging -Recurse -Force
           $setup = Get-ChildItem dist -File -Filter '*setup.exe' | Select-Object -First 1
           if (-not $setup) { throw 'Installer was not produced' }
+          # 安装器也要签：用户双击的就是它。
+          pwsh -NoProfile -File tools/release/sign_windows.ps1 -Files $setup.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash *$($setup.Name)" | Set-Content "$($setup.FullName).sha256" -Encoding utf8NoBOM
       # 装一次、跑一次、卸一次：安装器最容易坏在路径与卸载残留，这两步都验。
