@@ -2,7 +2,17 @@ plugins {
     id "com.android.application"
 }
 
-def versionNameValue = project.findProperty("versionName") ?: "0.1.17"
+// 版本号直接读 Cargo.toml：gradle 命令行里的 -P 参数经过 pwsh 的原生参数
+// 传递后可能原样落进来（实测 versionName 变成字符串 "$version"），不如在
+// Gradle 里读文件，和发版链路本来就同一个来源。
+def cargoToml = new File(rootProject.projectDir.parentFile, "Cargo.toml")
+def versionNameValue = "0.1.17"
+if (cargoToml.isFile()) {
+    def matcher = cargoToml.text =~ /(?m)^version\s*=\s*"([^"]+)"/
+    if (matcher.find()) {
+        versionNameValue = matcher.group(1)
+    }
+}
 def versionCodeValue = (project.findProperty("versionCode") ?: "1") as int
 
 android {

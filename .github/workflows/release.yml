@@ -280,9 +280,9 @@ jobs:
           gradle-version: '8.9'
       - name: Build the APK
         run: |
-          $version = (python3 tools/package_release.py version).Trim()
-          # 版本号走 GitHub 表达式，别依赖 pwsh 在原生参数里展开 $env:。
-          gradle -p android assembleRelease --no-daemon -PversionName=$version -PversionCode=${{ github.run_number }}
+          # versionName 由 build.gradle 自己读 Cargo.toml；只传 versionCode，且走
+          # GitHub 表达式（pwsh 不会替你在原生参数里展开 $env:）。
+          gradle -p android assembleRelease --no-daemon -PversionCode=${{ github.run_number }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package the APK and its checksum
         run: |
