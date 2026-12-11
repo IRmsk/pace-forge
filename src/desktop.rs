@@ -123,7 +123,7 @@ pub fn run() -> Result<(), Error> {
     // 首帧背景色跟系统主题一致，避免打开瞬间闪一块白（浅色主题下是浅底）。
     let background: wry::RGBA = match window.theme() {
         Theme::Dark => (0x0f, 0x11, 0x15, 0xff),
-        Theme::Light => (0xf2, 0xf4, 0xf8, 0xff),
+        Theme::Light | _ => (0xf2, 0xf4, 0xf8, 0xff),
     };
     let webview = WebViewBuilder::new()
         // shell=desktop 让页面切到桌面外壳的排版与字体，见 console.css 末尾。
