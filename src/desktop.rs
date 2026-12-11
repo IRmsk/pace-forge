@@ -4,8 +4,9 @@
 //! 本进程内绑在 `127.0.0.1:0` 上的同一个控制台，端口由系统分配、只监听回环，
 //! 进程退出即关闭，不对外暴露。前端仍是 `web/dist` 那份，不做第二套界面。
 //!
-//! 窗口本身按桌面应用的惯例处理：记住上次的大小与位置、跟随系统深浅色画标题栏、
-//! 圆角、任务栏归到自己的图标下——这些是浏览器标签页给不了的确定性。
+//! 窗口本身按桌面应用的惯例处理：记住上次的大小与位置、首次居中打开、给个最小
+//! 尺寸，标题栏深浅色交给 tao 跟随系统设置（它在内部读系统主题，不需要本仓碰
+//! Win32）。这些是浏览器标签页给不了的确定性。
 
 use std::fs;
 use std::path::PathBuf;
@@ -118,7 +119,6 @@ pub fn run() -> Result<(), Error> {
     let window = builder
         .build(&event_loop)
         .map_err(|e| ErrorKind::client(format!("创建窗口失败: {e}")))?;
-    decorate(&window);
 
     let webview = WebViewBuilder::new()
         .with_url(&url)
@@ -170,76 +170,4 @@ fn save_geometry(window: &Window) {
         y: position.map(|p| p.y),
     }
     .save();
-}
-
-/// 标题栏跟随系统深浅色、圆角、任务栏归组。
-///
-/// 这些属性只有 Windows 认，调用失败也继续跑——旧系统（Win10）没有其中几项，
-/// 不值得为一个装饰性设置拒绝启动。
-fn decorate(window: &Window) {
-    #[cfg(windows)]
-    {
-        use tao::platform::windows::WindowExtWindows;
-        use windows_sys::Win32::Foundation::HWND;
-        use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
-
-        // 这两个属性号在旧 SDK 头文件里也稳定存在，直接写数值，免得跟着
-        // windows-sys 的常量名走。
-        const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-
-        let hwnd: HWND = window.hwnd() as HWND;
-        // Win11 的圆角；Win10 上这个属性不存在，调用返回错误，忽略。
-        let round: i32 = 2; // DWMWCP_ROUND
-        unsafe {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                (&round as *const i32).cast(),
-                std::mem::size_of::<i32>() as u32,
-            );
-            if prefers_dark() {
-                let dark: i32 = 1;
-                DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE,
-                    (&dark as *const i32).cast(),
-                    std::mem::size_of::<i32>() as u32,
-                );
-            }
-        }
-
-        // 任务栏把这个进程归到自己的图标下，而不是「另一个 python/终端」。
-        let app_id: Vec<u16> = "IRmsk.PaceForge.Desktop\0".encode_utf16().collect();
-        unsafe {
-            windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr());
-        }
-    }
-}
-
-/// 系统是否在用深色模式（`AppsUseLightTheme = 0`）。读不到就当浅色。
-#[cfg(windows)]
-fn prefers_dark() -> bool {
-    use windows_sys::Win32::System::Registry::{
-        HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW,
-    };
-
-    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
-        .encode_utf16()
-        .collect();
-    let name: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
-    let mut value: u32 = 1;
-    let mut size = std::mem::size_of::<u32>() as u32;
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            subkey.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            (&mut value as *mut u32).cast(),
-            &mut size,
-        )
-    };
-    status == 0 && value == 0
 }
