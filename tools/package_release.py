@@ -34,6 +34,17 @@ VERSION_PATTERN = re.compile(
 )
 REVISION_PATTERN = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
 
+# 包里要带的文档：README 与手册互相引用，缺一个下载者就点到死链。
+# 只放文档与许可，源码、测试和构建脚本不进包。
+DOC_FILES = (
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "THIRD-PARTY.md",
+    "config.example.toml",
+)
+DOC_DIRS = ("docs", "evidence", "THIRD-PARTY-LICENSES")
+
 
 def package_version(tag: str | None = None) -> str:
     with (REPO_ROOT / "Cargo.toml").open("rb") as manifest:
@@ -76,6 +87,17 @@ def release_files(target: str, version: str, revision: str) -> dict[str, tuple[b
         if name == "start-web.cmd":
             data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         files[name] = (data, mode)
+
+    for name in DOC_FILES:
+        path = REPO_ROOT / name
+        if not path.is_file():
+            raise ValueError(f"missing release input: {path}")
+        files[name] = (path.read_bytes(), 0o644)
+    for directory in DOC_DIRS:
+        for path in sorted((REPO_ROOT / directory).rglob("*")):
+            if path.is_file():
+                files[path.relative_to(REPO_ROOT).as_posix()] = (path.read_bytes(), 0o644)
+
     build_info = {
         "version": version,
         "revision": revision,
