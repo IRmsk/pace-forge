@@ -315,8 +315,10 @@ function paceFromCoords(coords, durationSec) {
     let v = 0;
     if (i > 0) {
       const a = coords[i - 1], b = coords[i];
-      const d = Math.hypot((b[0] - a[0]) * 111000, (b[1] - a[1]) * 85000);
-      v = d / dt;
+      // 坐标是 [lat, lng]，直接用 draw.js 里那套 haversine。
+      // 不用「度数 × 固定米数」的近似：经度每度的实际长度随纬度变化，
+      // 固定系数在东北/新疆会把距离算偏一成以上，配速跟着一起偏。
+      v = metersBetween(a, b) / dt;
     }
     items.push({ totalTime: i * dt, speed: v > 0 ? 1000 / (60 * v) : 0 });
   }
