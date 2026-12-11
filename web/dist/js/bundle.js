@@ -2709,29 +2709,31 @@ function renderPaceChart(items, id) {
   const maxV = Math.max(...pts.map(p => p[1]));
   const fullView = paceChartMode === 'full';
   const yMax = fullView ? Math.max(maxV, PACE_CEIL) : PACE_BODY_MAX;
-  // 细节视图的断轴：主体 0~20 用等比刻度，超过 20 的点挤进顶部压缩带。
-  // 全览视图则直接跟随最大值——和 App 一样，能看出极端值到底有多深。
+  // 压缩带放在**底部**：纵轴配速越大越靠下，>20' 的收纳区自然接在 20' 下面。
+  // 放顶部会把 76' 画到 0' 之上，看起来比 0 还快，连曲线方向都会读反。
   const hasTail = !fullView && maxV > PACE_BODY_MAX;
   const tailH = hasTail ? Math.max(12, h * 0.16) : 0;
   const bodyH = h - tailH;
   const X = t => padL + (t / maxT) * w;
   const Y = v => {
     if (fullView) return padT + (Math.min(v, yMax) / yMax) * h;
-    if (v <= PACE_BODY_MAX) return padT + tailH + (v / PACE_BODY_MAX) * bodyH;
+    if (v <= PACE_BODY_MAX) return padT + (v / PACE_BODY_MAX) * bodyH;
     const span = Math.max(1e-6, maxV - PACE_BODY_MAX);
     const t = Math.min(1, (v - PACE_BODY_MAX) / span);
-    return padT + tailH * (1 - t * 0.65); // 压缩带内从下往上排
+    return padT + bodyH + tailH * (0.3 + t * 0.7); // 压缩带内越慢越靠下
   };
 
   const cs = getComputedStyle(document.documentElement);
   const c = n => cs.getPropertyValue(n).trim();
 
-  // 压缩带底色：没有它，顶端那 16% 会被误读成「0 附近」，最慢的点看着像贴着 0'
+  // 压缩带底色：放在主体下方，标出「20' 以上」的收纳区
   if (hasTail) {
     ctx.fillStyle = 'rgba(210,153,34,.09)';
-    ctx.fillRect(padL, padT, w, tailH);
+    ctx.fillRect(padL, padT + bodyH, w, tailH);
     ctx.strokeStyle = 'rgba(210,153,34,.35)';
-    ctx.beginPath(); ctx.moveTo(padL, padT + tailH); ctx.lineTo(padL + w, padT + tailH); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + bodyH); ctx.lineTo(padL + w, padT + bodyH);
+    ctx.stroke();
   }
 
   // 区间带：一眼能看出曲线有没有跑出去
@@ -2761,9 +2763,9 @@ function renderPaceChart(items, id) {
     ctx.beginPath(); ctx.moveTo(padL, yb); ctx.lineTo(padL + w, yb); ctx.stroke();
     ctx.restore();
     ctx.fillStyle = c('--warn') || '#d29922';
-    ctx.fillText(`↑ 最慢 ${maxV.toFixed(0)}'`, padL + 4, padT + 9);
+    ctx.fillText(`↑ 最慢 ${maxV.toFixed(0)}'`, padL + 4, padT + h - 3);
     ctx.textAlign = 'right';
-    ctx.fillText(`＞${PACE_BODY_MAX.toFixed(0)}'`, padL + w - 4, padT + tailH - 3);
+    ctx.fillText(`＞${PACE_BODY_MAX.toFixed(0)}'`, padL + w - 4, padT + bodyH + 11);
     ctx.textAlign = 'left';
   }
 
