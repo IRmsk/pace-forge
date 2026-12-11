@@ -153,31 +153,8 @@ if (window.matchMedia) {
   if (mq.addEventListener) mq.addEventListener('change', follow);
 }
 
-/* ---------- 登录 ---------- */
-$('btn').onclick = async () => {
-  const u = $('u').value.trim(), p = $('p').value;
-  if (!u || !p) return setMsg('手机号和密码都要填', 'err');
-  $('btn').disabled = true;
-  setMsg('登录中…');
-  try {
-    await api('/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: u, password: p })
-    });
-    $('p').value = '';
-    // 身份与账号列表统一由 boot() 从 /api/me 重新同步，避免登录后列表停留在旧状态。
-    await boot();
-  } catch (e) {
-    setMsg(e.message, 'err');
-  } finally {
-    $('btn').disabled = false;
-  }
-};
-$('p').onkeydown = e => { if (e.key === 'Enter') $('btn').click(); };
-function setMsg(t, cls) { const m = $('msg'); m.textContent = t; m.className = 'msg ' + (cls || ''); }
-
 /* ---------- 进入主界面 ---------- */
+/// 工作台有数据范围时：写身份、加载该账号的记录。
 function enter(me) {
   // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
   applySession(me);
@@ -187,13 +164,51 @@ function enter(me) {
   $('app').style.display = 'block';
   $('ava').textContent = (me.name || me.username || '?').slice(0, 1);
   $('uname').textContent = me.name || me.username;
-  $('uinfo').textContent = [me.campus_name, me.depart, me.grade_class].filter(Boolean).join(' · ') || '—';
+  const info = $('uinfo');
+  info.textContent = [me.campus_name, me.depart, me.grade_class].filter(Boolean).join(' · ') || '—';
+  info.title = '';
   initMap();
   loadRecords();
   loadEgress();
   // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
   renderStatus();
   syncSubmitSummary();
+  syncScopeControls();
+}
+
+/// 工作台没有数据范围时：账号列表和提交表单都在，只是数据面板空着。
+/// `reason` 非空表示当前账号身份加载失败，把它露在状态条上，避免像按钮失灵。
+function enterWorkspace(reason) {
+  applySession(null);
+  if (typeof closeRunReview === 'function') closeRunReview();
+  $('login').style.display = 'none';
+  $('app').style.display = 'block';
+  $('ava').textContent = '·';
+  $('uname').textContent = '未选择数据范围';
+  const info = $('uinfo');
+  info.textContent = reason
+    ? `当前账号加载失败：${reason}`
+    : '在账号列表点「查看」，选一个账号';
+  info.title = reason || '';
+  $('list').innerHTML = '<div class="empty">未选择数据范围 · 在账号列表点「查看」</div>';
+  initMap();
+  loadEgress();
+  renderStatus();
+  syncSubmitSummary();
+  syncScopeControls();
+}
+
+/// 数据范围决定退出账号、提交、查学期是否可用；账号管理不受它影响。
+function syncScopeControls() {
+  const out = $('logout');
+  if (out) out.disabled = !sessionUid();
+}
+
+/// 数据面板的入口守卫：没有范围时先让用户选账号，而不是等上游返回 401。
+function requireScope(message) {
+  if (sessionUid()) return true;
+  setOut(message || '先在账号列表点「查看」，选择要操作的账号', true);
+  return false;
 }
 
 function syncSubmitSummary() {
@@ -244,8 +259,9 @@ async function loadEgress() {
   }
 }
 $('logout').onclick = async () => {
-  // 退出登录 = 让服务端 token 失效 + 清本地登录态。
-  // 账号和存盘密码都留着，下次打开页面点「重登」即可，不用重新输密码。
+  // 退出账号 = 只结束当前账号的上游会话，保留密码与其他账号；控制台不退出。
+  // 顶栏的「锁定」才是离开系统的动作（仅配置了控制台口令时出现）。
+  if (!sessionUid() || $('logout').disabled) return;
   const btn = $('logout');
   btn.disabled = true;
   btn.textContent = '退出中…';
@@ -260,20 +276,25 @@ $('logout').onclick = async () => {
       alert('本地已退出，但服务端没有确认（网络或接口失败）。\n半小时内别重登，否则可能被锁一小时。');
     }
   } catch (e) {
-    alert('退出登录失败：' + e.message);
+    alert('退出账号失败：' + e.message);
     btn.disabled = false;
-    btn.textContent = '退出登录';
+    btn.textContent = '退出账号';
     return;
   }
-  // 清掉本地残留，避免任何 form/地图状态带回来。主题偏好是用户设置、
-  // 不属于登录态（#105）：清掉它等于每次退出登录都把配色重置回系统默认。
-  const keptTheme = savedTheme();
-  try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}
-  if (keptTheme) { try { localStorage.setItem(THEME_KEY, keptTheme); } catch (_) {} }
-  rememberConsoleToken(consoleToken);
-  location.replace(location.origin + location.pathname);
+  btn.textContent = '退出账号';
+  await boot();
 };
-$('reload').onclick = () => { loadRecords(); loadAccounts({ force: true }); };
+
+$('lock').onclick = () => {
+  // 只清本机保存的控制台口令；账号会话留在服务端，解锁后还在。
+  rememberConsoleToken('');
+  location.reload();
+};
+
+$('reload').onclick = () => {
+  if (sessionUid()) loadRecords();
+  loadAccounts({ force: true });
+};
 
 $('rMode').onchange = () => {
   const v = $('rMode').value;
@@ -377,6 +398,7 @@ function syncDurHint() {
 syncDurHint();
 
 $('planBtn').onclick = async () => {
+  if (!requireScope('先在账号列表点「查看」，选择要生成轨迹的账号')) return;
   let st = null;
   try { st = await resolveStartAt(); } catch (e) { if (e.message !== '已取消') setOut(e.message, true); return; }
   const dist = parseFloat($('rDist').value);
@@ -470,6 +492,11 @@ $('planBtn').onclick = async () => {
 /* ---------- 记分跑：学期进度 ---------- */
 $('semBtn').onclick = async () => {
   const btn = $('semBtn');
+  if (!sessionUid()) {
+    $('settingsPanel').open = true;
+    $('semOut').innerHTML = '<div class="msg err">先在账号列表点「查看」，选择要查询的账号</div>';
+    return;
+  }
   // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
   const token = sessionToken();
   btn.disabled = true;

@@ -29,6 +29,10 @@ function anchorText() {
 }
 
 function openRunReview(p) {
+  if (!sessionUid()) {
+    setOut('先在账号列表点「查看」，选择要提交的账号', true);
+    return;
+  }
   pendingRun = p;
   // 记下弹层展示的账号；提交时用它做服务端核对。
   p.accountId = sessionUid();
@@ -405,8 +409,11 @@ async function loadAccounts(opts) {
     if (!sessionIsCurrent(token)) return;
     renderAccounts(r);
     // 倒计时挂在当前身份上，不跟响应里的 current 走——身份只认 /api/me。
-    const cur = (r.accounts || []).find(a => a.id === sessionUid());
-    setCountdown(cur ? cur.lastSubmitMs : 0);
+    // 没有数据范围时保持未知，不能显示「可提交」。
+    if (sessionUid()) {
+      const cur = (r.accounts || []).find(a => a.id === sessionUid());
+      setCountdown(cur ? cur.lastSubmitMs : 0);
+    }
     loadAccountSummaries(r.accounts, opts && opts.force);
     return r;
   } catch (e) {
@@ -415,7 +422,8 @@ async function loadAccounts(opts) {
   }
 }
 
-/* 概况只查已登录账号，并发压到 3：每个账号背后是两三个上游请求。 */
+/* 概况是账号列表本身的内容：没有数据范围也照常展示，用来挑账号。
+   只查已登录账号，按 id 缓存 90 秒、并发压到 3，重复渲染不会重新打上游。 */
 function loadAccountSummaries(accounts, force) {
   const queue = (accounts || []).filter(a => a.loggedIn);
   const worker = async () => {
@@ -487,30 +495,34 @@ function renderAccounts(r) {
   $('accCount').textContent = `${r.count} 个 · ${r.ready} 个就绪`;
   const list = $('accList');
   if (!r.accounts || !r.accounts.length) {
-    list.innerHTML = '<div class="empty">还没有账号 · 在下面填手机号和密码，点「添加」</div>';
+    list.innerHTML = '<div class="empty">还没有账号 · 在下面填手机号和密码，点「添加」；添加后即可查看数据</div>';
     return;
   }
-  list.innerHTML = r.accounts.map(a => {
-    const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
-    const state = a.loggedIn ? '已登录'
-      : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
-    const hit = accSummaryCache.get(a.id);
-    const meter = !a.loggedIn ? '<span class="dimtxt">—</span>'
-      : (hit ? summaryHtml(hit.data) : '<span class="dimtxt">读取中…</span>');
-    return `<div class="accrow${a.current ? ' current' : ''}" data-id="${esc(a.id)}">
-      <span class="accdot" style="background:${dot}"></span>
-      <div class="accname">
-        <b>${esc(a.label)}${a.current ? ' <span class="cur">当前</span>' : ''}</b>
-        <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
-        <div class="accmeter">${meter}</div>
-      </div>
-      <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" ${a.current ? 'disabled' : ''}>切换</button>
-      <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
-      <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出</button>
-      <button class="ghost mini" data-act="toggle"  data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
-      <button class="ghost mini" data-act="del"     data-id="${esc(a.id)}" style="color:var(--danger)">删除</button>
-    </div>`;
-  }).join('');
+    // 账号列表仅负责展示；当前范围只认 /api/me 写入的身份。
+    // 不能读响应里的 `current`：/api/me 失败时那会标出一个「查看」被禁用的假范围。
+    const curId = sessionUid();
+    list.innerHTML = r.accounts.map(a => {
+      const dot = a.loggedIn ? 'var(--ok)' : (a.enabled ? 'var(--warn)' : 'var(--dim)');
+      const state = a.loggedIn ? '已登录'
+        : (a.hasPassword ? (a.enabled ? '待登录' : '已停用') : '无密码');
+      const hit = accSummaryCache.get(a.id);
+      const meter = !a.loggedIn ? '<span class="dimtxt">—</span>'
+        : (hit ? summaryHtml(hit.data) : '<span class="dimtxt">读取中…</span>');
+      const cur = a.id === curId;
+      return `<div class="accrow${cur ? ' current' : ''}" data-id="${esc(a.id)}">
+        <span class="accdot" style="background:${dot}"></span>
+        <div class="accname">
+          <b>${esc(a.label)}${cur ? ' <span class="cur">数据范围</span>' : ''}</b>
+          <div class="hint">${esc(a.username)} · ${esc(a.school || '—')} · ${state}</div>
+          <div class="accmeter">${meter}</div>
+        </div>
+        <button class="ghost mini" data-act="switch"  data-id="${esc(a.id)}" title="把数据范围切到这个账号" ${cur ? 'disabled' : ''}>查看</button>
+        <button class="ghost mini" data-act="login"   data-id="${esc(a.id)}" ${a.hasPassword ? '' : 'disabled'}>重登</button>
+        <button class="ghost mini" data-act="logout"  data-id="${esc(a.id)}" ${a.loggedIn ? '' : 'disabled'}>退出登录</button>
+        <button class="ghost mini" data-act="toggle"  data-id="${esc(a.id)}">${a.enabled ? '停用' : '启用'}</button>
+        <button class="ghost mini" data-act="del"     data-id="${esc(a.id)}" style="color:var(--danger)">删除</button>
+      </div>`;
+    }).join('');
 
   list.querySelectorAll('button[data-act]').forEach(b => {
     b.onclick = () => accountAction(b.dataset.act, b.dataset.id);
@@ -524,14 +536,14 @@ async function accountAction(act, id) {
   if (accActionBusy) return;
   accActionBusy = true;
   // 记下每个按钮原本的可用状态：失败或用户取消时按原样恢复，
-  // 不能一律恢复成可用（「退出」对未登录账号本来就该是禁用的）。
+  // 不能一律恢复成可用（「退出登录」对未登录账号本来就该是禁用的）。
   const btns = Array.from(document.querySelectorAll('#accList button[data-act]'));
   const prevDisabled = btns.map(b => b.disabled);
   btns.forEach(b => { b.disabled = true; });
   const m = $('accMsg');
   try {
     if (act === 'del') {
-      if (!confirm('删除这个账号？\n\n会先退出登录再删（不然服务端会话留活，下次登要锁一小时），存盘的密码也会一起删掉。\n\n只是想换账号的话，用旁边的「退出」——密码留着，随时重登。')) return;
+      if (!confirm('删除这个账号？\n\n会先退出登录再删（不然服务端会话留活，下次登要锁一小时），存盘的密码也会一起删掉。\n\n只是想停止使用某个账号的话，用旁边的「退出登录」——密码留着，随时重登。')) return;
       m.textContent = '退出登录中…';
       const url = '/api/accounts/' + encodeURIComponent(id);
       let r = await api(url, { method: 'DELETE' });
@@ -549,7 +561,7 @@ async function accountAction(act, id) {
         : (r.removed ? '已删除（服务端未确认退出，建议半小时内别重登）' : '已取消删除');
     } else if (act === 'switch') {
       await api('/api/accounts/' + encodeURIComponent(id) + '/switch', { method: 'POST' });
-      m.textContent = '已切换';
+      m.textContent = '已切换数据范围';
       await boot();
     } else if (act === 'login') {
       m.textContent = '登录中…';
@@ -568,8 +580,8 @@ async function accountAction(act, id) {
       m.textContent = '';
     }
     m.className = 'msg';
-    // 归属写操作可能改变服务端的当前账号（切换、重登、批量登录、删除或退出当前账号），
-    // 统一走 boot() 重新同步顶部身份与账号列表，避免界面身份和实际提交账号不一致。
+    // 切换、退出当前账号、删除或首次登录都可能改变数据范围；统一走 boot()，
+    // 让顶部身份、记录和账号列表一起刷新。
     await boot();
   } catch (e) {
     m.textContent = e.message;
@@ -631,7 +643,8 @@ $('accAdd').onclick = async () => {
     m.textContent = `已添加：${r.name || r.uid}`;
     $('accUser').value = '';
     $('accPass').value = '';
-    // 添加会登录并切到新账号；先 boot 才能让 enter() 看到 id 变化并清状态。
+    // 添加成功即完成登录；没有数据范围时服务端会把新账号设为默认范围。
+    // 先 boot 才能让 enter() 看到 id 变化并清空上一账号的状态。
     await boot();
   } catch (e) {
     m.textContent = e.message;
@@ -655,7 +668,7 @@ $('accLoginAll').onclick = async () => {
       m.textContent += ' · 失败：' + bad.map(x => x.error).slice(0, 3).join('；');
       m.className = 'msg warn';
     }
-    // 批量登录会把当前账号切到最后一个成功账号，界面身份要一起同步。
+    // 批量登录只补会话，不挪正在查看的数据范围；原来没有范围时用第一个成功的账号。
     if (r.ok > 0) await boot(); else await loadAccounts();
   } catch (e) {
     m.textContent = e.message;

@@ -9,10 +9,11 @@
 let sessionId = '';
 let sessionEpoch = 0;
 
-/// 应用 /api/me 的身份。只有 id 变化时才递增代次并清掉上一账号的状态。
+/// 应用 /api/me 的身份。`me` 为空表示工作台没有数据范围：
+/// 同样递增代次、清掉上一账号的状态，让在途响应全部作废。
 function applySession(me) {
   const nextId = (me && (me.id || me.uid)) || '';
-  if (!nextId || nextId === sessionId) return;
+  if (nextId === sessionId) return;
   sessionId = nextId;
   sessionEpoch += 1;
   // 状态条、学期面板属于上一账号，先清空；查询失败时宁可显示未知。

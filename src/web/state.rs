@@ -125,8 +125,9 @@ impl State {
         self.clients.get(id)
     }
 
-    /// 用新登录结果更新一个账号。
-    pub(super) fn apply_login(&mut self, id: &str, p: &UserProfile) {
+    /// 应用一次登录结果。`make_current` 决定是否把数据范围切到这个账号：
+    /// 主动登录/添加时切换；重登、批量登录只更新会话，不挪用户正在看的范围。
+    pub(super) fn apply_login(&mut self, id: &str, p: &UserProfile, make_current: bool) {
         if let Some(a) = self.book.get_mut(id) {
             a.uid = p.uid.clone();
             a.token = p.token.clone();
@@ -142,7 +143,10 @@ impl State {
         let _ = crate::api::accounts::save(&self.book);
         self.clients
             .insert(id.to_string(), make_client(&p.uid, &p.token, &p.unid));
-        self.current = Some(id.to_string());
+        // 原来没有范围时，登录成功就是自然的默认范围，界面不用再要求选一次。
+        if make_current || self.current.is_none() {
+            self.current = Some(id.to_string());
+        }
         // 同步写一份 session.json，让 CLI 也能直接用（原来只有 Web 有登录态，
         // CLI 永远报「未登录」）。
         let sess = crate::api::session::Session {

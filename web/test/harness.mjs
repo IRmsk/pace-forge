@@ -64,12 +64,21 @@ export async function createConsole() {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 
   route('/api/health', () => respond({ ok: true, data: { version: 'test' } }));
-  // 默认未登录：boot() 只停在登录页，不自动进入控制台。
+  // 默认没有当前账号：boot() 直接进工作台，账号由用例自行 enter。
+  let meValue = null;
+  // 单独模拟服务端 current 与 /api/me 不一致的情况（T11）。
+  let consoleCurrent = null;
+  route('/api/console', () => respond({
+    ok: true,
+    data: { consoleAuth: false, current: consoleCurrent },
+  }));
   let meResponse = respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
   route('/api/me', () => meResponse);
 
   const records = deferred(route.bind(null, '/api/records'));
   const semester = deferred(route.bind(null, '/api/semester'));
+  // 账号概况单独匹配，别让它落进账号列表的队列里。
+  route(/\/api\/accounts\/[^/]+\/summary$/, () => respond({ ok: true, data: {} }));
   const accounts = deferred(route.bind(null, '/api/accounts'));
   const run = deferred(route.bind(null, '/api/run'));
 
@@ -98,6 +107,10 @@ export async function createConsole() {
     window.enter({ id, uid: id, name });
   };
 
+  // 初始 boot 会拉一次账号列表；先结算它，用例里的队列从 0 开始。
+  await new Promise((r) => setTimeout(r, 20));
+  if (accounts.pending) accounts.respond({ count: 0, ready: 0, accounts: [] });
+
   return {
     window,
     document: doc,
@@ -112,9 +125,17 @@ export async function createConsole() {
     enter,
     /// 设置 /api/me 的返回；传 null 恢复未登录。
     setMe: (me) => {
+      meValue = me;
+      consoleCurrent = me ? (me.id || me.uid) : null;
       meResponse = me
         ? respond({ ok: true, data: me })
         : respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
+    },
+    /// 只设置 /api/console 的 current，保留 /api/me 原返回（T11 用）。
+    setConsoleCurrent: (id) => { consoleCurrent = id; },
+    /// 让 /api/me 返回指定错误，模拟身份接口故障（T12 用）。
+    setMeError: (message, status = 500) => {
+      meResponse = respond({ ok: false, error: message, kind: 'auth' }, status);
     },
     /// 读取控制台里的全局状态（sessionUid() 等），只用于断言。
     read: (expr) => window.eval(expr),

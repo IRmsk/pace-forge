@@ -317,15 +317,13 @@ mod tests {
         assert!(console_js().contains("请求超时"));
     }
 
-    /// 写操作必须有防重入：账号行写按钮、禁区保存、picker 登录在请求
-    /// 结算前再次点击要被忽略或禁用，不能并发重复提交。
-    /// 写操作必须有防重入：账号行写按钮、禁区保存、picker 登录在请求
-    /// 结算前再次点击要被忽略或禁用，不能并发重复提交。
+    /// 写操作必须有防重入：账号行写按钮、批量操作在请求结算前再次点击
+    /// 要被忽略或禁用，不能并发重复提交。
     #[test]
     fn write_actions_guard_reentry() {
         assert!(console_js().contains("accActionBusy"));
         assert!(console_js().contains("busy(btn, true)"));
-        assert!(console_js().contains("x.disabled = true"));
+        assert!(console_js().contains("btns.forEach(b => { b.disabled = true; })"));
     }
 
     /// 主题开关：首屏按「本地选择优先、否则跟随系统」写 data-theme；
