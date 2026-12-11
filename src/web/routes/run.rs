@@ -571,12 +571,38 @@ pub(crate) fn custom_path_bd09(f: &PlanForm) -> Option<Vec<(f64, f64)>> {
     })
 }
 
-pub(crate) fn handle_run(
-    request: tiny_http::Request,
-    state: Shared,
-    body: &Value,
-) -> Result<(), Error> {
-    let f = PlanForm::parse(body);
+/// 一次运行失败的原因。
+///
+/// 每个变体对应 `handle_run` 原来的一个出口，携带的文本逐字不变——
+/// 这是重构的硬约束：同样的输入必须回同样的响应（见 `into_response`）。
+pub(crate) enum RunFailure {
+    /// 参数或前置条件不合法：`json_err`（HTTP 200 + `ok:false`）
+    BadRequest(String),
+    /// 类型化错误：状态码与 `kind` 由 `ErrorKind` 决定（`json_err_kind`）
+    Typed(Error),
+    /// 提交失败：消息后附流程日志，走 `json_err`
+    Submit { error: Error, logs: Vec<String> },
+}
+
+impl RunFailure {
+    /// 还原成原来的 HTTP 行为。三个分支各自对应的辅助函数与改动前一致。
+    fn into_response(self, request: tiny_http::Request) -> Result<(), Error> {
+        match self {
+            RunFailure::BadRequest(msg) => json_err(request, &msg),
+            RunFailure::Typed(e) => json_err_kind(request, &e),
+            RunFailure::Submit { error, logs } => {
+                json_err(request, &format!("{error}\n---\n{}", logs.join("\n")))
+            }
+        }
+    }
+}
+
+/// 跑一次（生成轨迹 + 自检 + 提交），不接触 HTTP。
+///
+/// 返回的 `Value` 就是原来 `json_ok` 的 `data` 部分，字段与顺序不变。
+/// 抽出来的目的：调度器可以不经网络直接调用，无需伪造一个 `tiny_http::Request`
+/// （设计见 docs/24、docs/25）。
+pub(crate) fn run_once(state: &Shared, f: &PlanForm) -> Result<Value, RunFailure> {
     let distance_km = f.distance_km();
     let duration_min = f.duration_min();
     let center_in = f.center();
@@ -588,35 +614,39 @@ pub(crate) fn handle_run(
     //
     // 出过两次事：为了对比登录过另一个号，回来忘了切，记录落到别人账号下，
     // 本地没有删除接口，只能去 App 里手动删。调用方给了 `expectUid` 就核对，
-    // 对不上直接拒。**注意这个校验必须落在 `handle_run` 里**——上一版误加到了
-    // `handle_batch`，那条入口根本没人走，等于没加。
+    // 对不上直接拒。**注意这个校验必须落在 `run_once` 里**——所有提交入口
+    // （HTTP 与将来的调度器）都经过它。上一版误加到了 `handle_batch`，
+    // 那条入口根本没人走，等于没加。
     if let Some(want) = f.expect_uid() {
-        let now = { lock_state(&state).current.clone() };
+        let now = { lock_state(state).current.clone() };
         let now_str = now.clone().unwrap_or_else(|| "（未登录）".into());
         if now.as_deref() != Some(want) {
-            return json_err(
-                request,
-                &format!("当前登录的是 {now_str}，不是 expectUid 指定的 {want}，已拒绝提交"),
-            );
+            return Err(RunFailure::BadRequest(format!(
+                "当前登录的是 {now_str}，不是 expectUid 指定的 {want}，已拒绝提交"
+            )));
         }
     }
 
     if distance_km <= 0.0 || distance_km > 42.0 {
-        return json_err(request, "距离需在 0~42 公里之间");
+        return Err(RunFailure::BadRequest("距离需在 0~42 公里之间".into()));
     }
     if duration_min <= 0.0 || duration_min > 120.0 {
-        return json_err(request, "时长需在 0~120 分钟之间（超过服务端必然驳回）");
+        return Err(RunFailure::BadRequest(
+            "时长需在 0~120 分钟之间（超过服务端必然驳回）".into(),
+        ));
     }
 
     // 先克隆 client 再放锁——后面 fetch_fences 是网络请求，持着 Mutex
     // 做 IO 会让 /api/accounts 之类的请求全部排队，页面看起来像服务死了。
     let client = {
-        let st = lock_state(&state);
+        let st = lock_state(state);
         if !st.logged_in() {
-            return json_err(request, "请先登录");
+            return Err(RunFailure::BadRequest("请先登录".into()));
         }
         let Some(c) = st.client() else {
-            return json_err(request, "当前账号没有可用会话，请重新登录");
+            return Err(RunFailure::BadRequest(
+                "当前账号没有可用会话，请重新登录".into(),
+            ));
         };
         c.clone()
     };
@@ -632,7 +662,7 @@ pub(crate) fn handle_run(
     let (clat, clng) = match center_source(center_in, crate::api::fence::env_anchor()) {
         CenterSource::Input((a, b)) => match input_to_bd09(a, b, f.coord_sys()) {
             Ok(c) => c,
-            Err(e) => return json_err_kind(request, &e),
+            Err(e) => return Err(RunFailure::Typed(e)),
         },
         CenterSource::Anchor(c) => c,
         CenterSource::Fences => {
@@ -645,13 +675,13 @@ pub(crate) fn handle_run(
                 // 错误信息自带诊断（geoFences 个数、各围栏点数、字段名），
                 // 用户直接贴过来就能判断是「服务端没数据」还是「字段改名了」。
                 Err(e) => {
-                    return json_err_kind(request, &e);
+                    return Err(RunFailure::Typed(e));
                 }
             }
         }
     };
 
-    let custom_path = custom_path_bd09(&f);
+    let custom_path = custom_path_bd09(f);
 
     let p = crate::api::flow::RunParams {
         center_lat: clat,
@@ -694,7 +724,7 @@ pub(crate) fn handle_run(
             // 每次都要等它回 10603 才知道太频繁。
             if o.submitted {
                 {
-                    let mut st = lock_state(&state);
+                    let mut st = lock_state(state);
                     if let Some(id) = st.current.clone() {
                         let now = crate::crypto::envelope::now_ms();
                         if let Some(a) = st.book.get_mut(&id) {
@@ -704,21 +734,33 @@ pub(crate) fn handle_run(
                     }
                 }
             }
-            json_ok(
-                request,
-                json!({
-                "submitted": o.submitted,
-                "recordId": o.record_id,
-                "distance": o.real_length_m,
-                "steps": o.total_steps,
-                "cadence": o.avg_cadence,
-                "points": o.track_points,
-                "obsKeys": o.obs_keys.len(),
-                "logs": logs.borrow().clone(),
-                }),
-            )
+            Ok(json!({
+            "submitted": o.submitted,
+            "recordId": o.record_id,
+            "distance": o.real_length_m,
+            "steps": o.total_steps,
+            "cadence": o.avg_cadence,
+            "points": o.track_points,
+            "obsKeys": o.obs_keys.len(),
+            "logs": logs.borrow().clone(),
+            }))
         }
-        Err(e) => json_err(request, &format!("{e}\n---\n{}", logs.borrow().join("\n"))),
+        Err(e) => Err(RunFailure::Submit {
+            error: e,
+            logs: logs.borrow().clone(),
+        }),
+    }
+}
+
+pub(crate) fn handle_run(
+    request: tiny_http::Request,
+    state: Shared,
+    body: &Value,
+) -> Result<(), Error> {
+    let f = PlanForm::parse(body);
+    match run_once(&state, &f) {
+        Ok(data) => json_ok(request, data),
+        Err(e) => e.into_response(request),
     }
 }
 
