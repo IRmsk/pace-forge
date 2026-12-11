@@ -36,7 +36,7 @@ toml = "1.1.4"
 
 [package]
 name = "pace-forge"
-version = "2.0.0"
+version = "0.2.0"
 edition = "2024"
 # 依赖链把 icu_* 钉在 1.88（idna → url → ureq），低于这个版本直接编译不过。
 rust-version = "1.88"

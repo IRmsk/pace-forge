@@ -12,9 +12,9 @@
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-11
+## [0.2.0] - 2026-12-11
 
-2.0 起版本号改为 2.x。Windows、Linux、Android 三端由同一份 Rust 二进制产出，网页控制台嵌在二进制里；手机版在本机启动服务端，桌面版双击即开控制台，不再依赖浏览器。
+0.2.0 把桌面窗口、Android 版与硬跑闸门合入同一条发布线。Windows、Linux、Android 三端由同一份 Rust 二进制产出，网页控制台嵌在二进制里；手机版在本机启动服务端，桌面版双击即开控制台，不再依赖浏览器。
 
 ### 新增
 
@@ -525,8 +525,8 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...v2.0.0
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...v0.2.0
 [0.1.17]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/IRmsk/pace-forge/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/IRmsk/pace-forge/compare/v0.1.14...v0.1.15
