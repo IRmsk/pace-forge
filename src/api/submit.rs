@@ -937,18 +937,18 @@ pub fn point_json_full(
     // 纵轴拉到 156'~160'/km（#3/#4 截图实测），已回退。
     let v_mps = if idx == 0 || in_startup {
         0.0
-    } else if step_m <= 0.0 {
-        // **GPS 掉点**：位移恰好 0（真机 113 段里有 12 段这样）。
-        // 真机在这种点上 `speed` 也不是 0（最慢 260~364 min/km），
-        // 窗口外发 0 就是真机没有过的值 ⇒ 用真机实测的「几乎静止」档兜底，
-        // 按点序号散开（常数本身又是指纹）。见
-        // [`MIN_REPORTED_SPEED_MPS`]。
+    } else if step_m <= 0.0 || step_m / gap_sec < MIN_REPORTED_SPEED_MPS {
+        // **GPS 掉点或几乎不动**：位移恰好 0（真机 113 段里有 12 段这样），
+        // 或者小到算出来的速度低于真机实测最慢档。后者此前漏掉了——只判
+        // `step_m <= 0.0`，于是 0.2m/5s 这种「极小非零」位移会按普通公式
+        // 算出 600 分/公里以上，把 App 配速图纵轴拉高到不可读（真机最慢 364）。
+        // 这类点统一走真机实测的「几乎静止」档，按点序号散开（常数本身又是指纹）。
+        // 见 [`MIN_REPORTED_SPEED_MPS`]。
         almost_still_speed_mps(idx)
     } else {
-        // 上限 6.3 m/s 只兜 GPS 抖动（世界纪录配速的两倍还多）。**不设下限**：
-        // 真机 v 实测低到 0.06 m/s（idx113 配速 260.42 min/km），早先那个
-        // 1.9 m/s 的下限会把配速压死在 8.77 以内，慢速点全部被抬快。
-        (step_m / gap_sec).clamp(0.0, MAX_POINT_SPEED_MPS)
+        // 上限 6.3 m/s 只兜 GPS 抖动（世界纪录配速的两倍还多）；下限即真机
+        // 最慢档，保证任何分支都不会发出超过真机实测范围的配速。
+        (step_m / gap_sec).clamp(MIN_REPORTED_SPEED_MPS, MAX_POINT_SPEED_MPS)
     };
     // 三个速度字段统一走 typed 的 `SpeedFields`（配速 = 1000/(60·v)、
     // bdS = 两拍低通），两处发射点共享同一套换算，口径不会再分叉（#38）。
@@ -1507,12 +1507,16 @@ pub fn smooth_point_speed(items: &mut [Value]) {
             let dt = tim[i] - tim[i - 1];
             if dt <= 0.0 {
                 0.0
-            } else if dis[i] - dis[i - 1] <= 0.0 {
-                // GPS 掉点（位移恰好 0）：配速不能发 0（真机没有这个值），
+            } else if dis[i] - dis[i - 1] <= 0.0
+                || (dis[i] - dis[i - 1]) / dt < MIN_REPORTED_SPEED_MPS
+            {
+                // GPS 掉点（位移恰好 0），或者小到算出的速度低于真机最慢档：
+                // 后者以前漏掉了（只判 `<= 0.0`），0.2m/5s 这种「极小非零」
+                // 位移会算出 600 分/公里以上。两类都走真机实测的「几乎静止」档。
                 // 兜底档与 `point_json_full` 同一套、只依赖下标 ⇒ 两处一致。
                 almost_still_speed_mps(i)
             } else {
-                ((dis[i] - dis[i - 1]) / dt).clamp(0.0, MAX_POINT_SPEED_MPS)
+                ((dis[i] - dis[i - 1]) / dt).clamp(MIN_REPORTED_SPEED_MPS, MAX_POINT_SPEED_MPS)
             }
         };
         // 与 `point_json_full` 共用 typed 的 `SpeedFields`，两处口径不会分叉（#38）。
@@ -5401,6 +5405,35 @@ mod tests {
         assert!(
             (sp - want).abs() <= want * 0.01 + 0.01,
             "掉点 speed={sp} 与配速 {want:.4} 不符"
+        );
+    }
+
+    /// #37：极小非零位移（算出的速度低于真机最慢档）必须走「几乎静止」兜底，
+    /// 而不是按 `位移 ÷ 时间` 算出超过真机上限的配速。
+    ///
+    /// 背景：`step_m <= 0.0` 只覆盖位移精确为零的情况。采样点经吸附/重分配后
+    /// 会出现 0.017m、0.198m 这类「几乎不动但不为零」的位移，以前会算出
+    /// 4000+ 分/公里，把 App 配速图纵轴拉高到不可读（真机实测最慢 364）。
+    ///
+    /// 这里直接构造 `smooth_point_speed` 的输入（纯数据，不经坐标换算），
+    /// 前 19 段各 14 米、最后一段只有 0.2 米。
+    #[test]
+    fn tiny_nonzero_step_uses_still_fallback() {
+        let mut items: Vec<Value> = (0..20)
+            .map(|i: i32| {
+                let dis = if i < 19 {
+                    f64::from(i) * 14.0
+                } else {
+                    18.0 * 14.0 + 0.2
+                };
+                json!({"totalDis": dis, "totalTime": i64::from(i) * 5})
+            })
+            .collect();
+        smooth_point_speed(&mut items);
+        let sp = items[19]["speed"].as_f64().unwrap();
+        assert!(
+            (260.0..=364.0).contains(&sp),
+            "0.2m/5s 的极小非零位移应走兜底档（260~364），实际配速 {sp}"
         );
     }
 
