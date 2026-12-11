@@ -16,12 +16,12 @@ preflight() {
     if [ "$launcher" = py ]; then
       set -- "$@" -3
     fi
-    if "$@" -c 'import sys, tomllib; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+    if "$@" -c 'import sys, tomllib; raise SystemExit(sys.version_info < (3, 11))' >/dev/null 2>&1; then
       PYTHONIOENCODING=utf-8 "$@" tools/release_preflight.py --tag "$tag" --pushing
       exit $?
     fi
   done
-  echo "pre-push 未运行：需要 Python 3.10 或以上版本（含 tomllib）。" >&2
+  echo "pre-push 未运行：需要 Python 3.11 或以上版本（含 tomllib）。" >&2
   exit 1
 }
 

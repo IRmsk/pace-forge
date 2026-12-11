@@ -50,9 +50,9 @@
 ## 提交前的本地敏感信息检查
 
 - Linux / macOS：在仓库根目录执行 `git config --local core.hooksPath .githooks`；
-- Windows：确认 `python` 指向 Python 3.10 及以上版本，随后执行 `git config --local core.hooksPath .githooks/windows`（如已配置其他钩子目录，请先保留原有钩子）。
+- Windows：确认 `python` 指向 Python 3.11 及以上版本，随后执行 `git config --local core.hooksPath .githooks/windows`（如已配置其他钩子目录，请先保留原有钩子）。
 
-同一套钩子还带一个 `pre-push`：推 `refs/tags/v*` 之前自动运行 `tools/release_preflight.py --pushing`，版本号、发版说明、`CHANGELOG` 与附注 tag 任一不合规就拒绝推送。需要 Python 3.10 及以上版本（用到 `tomllib`）。
+同一套钩子还带一个 `pre-push`：推 `refs/tags/v*` 之前自动运行 `tools/release_preflight.py --pushing`，版本号、发版说明、`CHANGELOG` 与附注 tag 任一不合规就拒绝推送。需要 Python 3.11 及以上版本（用到 `tomllib`）。
 
 启用后，每次 `git commit` 会自动运行 `tools/check_secrets.py --staged`，一旦扫描到 GitHub Token、云厂商密钥、私钥块或 11 位手机号即会拦截提交。CI 中的 `secrets` 任务执行相同检查，本地钩子用于提前发现问题。
 
