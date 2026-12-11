@@ -392,11 +392,15 @@
       </section>
     </div>
   </details>
+
+  <!-- Vue 应用挂载点：迁移期与旧面板并存，面板逐一接管到这里。 -->
+  <div id="vue-root"></div>
 </div>
 
 <script src="/vendor/leaflet/leaflet.js"></script>
 <!-- 本地脚本按拆分文件顺序引入；顺序即原单文件的分节顺序，顶层
      const/let 不提升，后面的文件直接引用 core.js 的绑定，不能乱。 -->
 <script src="/js/bundle.js"></script>
+<script src="/js/app.js"></script>
 </body>
 </html>

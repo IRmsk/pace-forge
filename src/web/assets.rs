@@ -10,8 +10,9 @@
 //! 控制台前端静态资源表：骨架页、css 与打包后的 js，经 `respond_static` 下发。
 //!
 //! 内容来自 `web/dist`（vite 构建产物，随仓库提交）：源在
-//! `src/web/frontend`，`web/vite.config.js` 负责拼接/压缩/拷贝；CI 重新构建
-//! 并 diff `web/dist`，保证嵌入的产物与源一致。本地不装 Node 工具链也能直接 cargo build。
+//! `src/web/frontend`。旧插件脚本由 `web/vite.config.ts` 拼接/压缩，Vue 应用
+//! 由 `web/vite.app.config.ts` 独立打包；CI 重新构建并 diff `web/dist`，保证
+//! 嵌入的产物与源一致。本地不装 Node 工具链也能直接 cargo build。
 
 /// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用
 /// `STATIC_ASSETS` 里的本地静态路由，引用与路由的双向一致性由
@@ -27,9 +28,10 @@ pub(super) const INDEX_HTML: &str = include_str!("../../web/dist/index.html");
 /// 内容一律按字节存：png（Leaflet 的默认图标）没法用 `&str`。
 ///
 /// 浏览器按骨架里的引用逐个拉取。七个源 js 之间的执行顺序（顶层 const/let
-/// 不提升，后面文件直接引用 core.js 的绑定）由构建侧 `web/vite.config.js`
+/// 不提升，后面文件直接引用 core.js 的绑定）由构建侧 `web/vite.config.ts`
 /// 的 ORDER 列表保证，拼接产物是单个 `/js/bundle.js`；`/js/theme-boot.js`
-/// 不参与拼接，由骨架在 `</head>` 前同步加载。本表的行序无关紧要。
+/// 不参与拼接，由骨架在 `</head>` 前同步加载。`/js/app.js` 是 Vue 应用的
+/// 独立产物（迁移期与旧面板并行，挂在骨架的 `#vue-root` 上）。本表的行序无关紧要。
 pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
     (
         "/assets/console.css",
@@ -41,6 +43,12 @@ pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
     (
         "/js/bundle.js",
         include_str!("../../web/dist/js/bundle.js").as_bytes(),
+        "application/javascript; charset=utf-8",
+    ),
+    // Vue 应用的独立产物（vite.app.config.ts，lib 模式 iife）。
+    (
+        "/js/app.js",
+        include_str!("../../web/dist/js/app.js").as_bytes(),
         "application/javascript; charset=utf-8",
     ),
     // 主题引导脚本：骨架在 </head> 前引用，首屏绘制前写好 data-theme。

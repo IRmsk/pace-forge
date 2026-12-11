@@ -6,13 +6,28 @@
   "description": "Console frontend build (vite). Sources live in ../src/web/frontend; built assets are committed under dist/ and embedded into the Rust binary.",
   "packageManager": "pnpm@12.23.0",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.app.config.ts",
     "test": "pnpm run build && node --test \"test/*.test.mjs\"",
-    "check": "node --check ../src/web/frontend/js/core.js && node --check ../src/web/frontend/js/session.js && node --check ../src/web/frontend/js/generate.js && node --check ../src/web/frontend/js/map.js && node --check ../src/web/frontend/js/draw.js && node --check ../src/web/frontend/js/records.js && node --check ../src/web/frontend/js/boot.js"
+    "check": "biome check ../src/web/frontend ../web && vue-tsc --noEmit"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/test-utils": "^2.6.0",
     "esbuild": "0.28.2",
     "jsdom": "^31.0.1",
-    "vite": "^7.0.0"
+    "typescript": "^5.9.3",
+    "vite": "^7.0.0",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.1"
+  },
+  "dependencies": {
+    "axios": "^1.22.0",
+    "echarts": "^6.1.0",
+    "leaflet": "^1.9.4",
+    "naive-ui": "^2.45.3",
+    "pinia": "^4.1.0",
+    "vue": "^3.5.47",
+    "vue-echarts": "^8.3.2"
   }
 }
