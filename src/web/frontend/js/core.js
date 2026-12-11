@@ -480,8 +480,17 @@ $('planBtn').onclick = async () => {
       <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
       ${issueHtml}
       ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${r.logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}
-      <div class="note">${esc(r.note)}</div>`;
+      <div class="note">${esc(r.note)}</div>
+      ${(() => {
+        // 提交前先看一眼配速分布：plan 只回几何坐标，这里按等时间采样反推。
+        // 提交阶段还会叠加 GPS 冻结仿真，所以预览比真实上报更平滑——注释里写明。
+        const est = paceFromCoords(r.coords, r.duration * 60);
+        if (!est) return '';
+        return paceChartHtml(est, 'planPaceChart') +
+          '<div class="note">预览曲线按几何轨迹估算，不含提交时叠加的 GPS 冻结仿真；实际上报会有少量点偏离。</div>';
+      })()}`;
     drawPreview(r.coords, r.fence, r.checkpoints);
+    renderPaceChart(paceChartData.get('planPaceChart'), 'planPaceChart');
     revealResult();
   } catch (e) {
     setOut(e.message, true);

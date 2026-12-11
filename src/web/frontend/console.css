@@ -407,6 +407,16 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .detail-grid .stat > b { color: var(--fg); font-size: var(--t-sm); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .detail-grid .stat > b.mono { font-size: var(--t-xs); }
 .detail-grid .stat.wide { grid-column: 1 / -1; }
+/* 配速曲线：与 detail-grid 同一张卡片，紧跟在后 */
+.pace-chart { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.pace-chart-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: var(--t-xs); margin-bottom: 6px; }
+.pace-mode {
+  flex: none; font-size: var(--t-xs); line-height: 1.4; padding: 2px 8px;
+  border: 1px solid var(--line); border-radius: 4px; background: transparent;
+  color: var(--dim); cursor: pointer;
+}
+.pace-mode:hover { color: var(--fg); border-color: var(--accent); }
+.pace-chart canvas { display: block; width: 100%; }
 .trackbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4);
   padding: 10px 16px; border-bottom: 1px solid var(--line);
