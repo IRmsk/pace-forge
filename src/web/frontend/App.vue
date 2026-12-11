@@ -4,12 +4,14 @@ import { NDialogProvider } from 'naive-ui';
 import AccountPanel from './components/AccountPanel.vue';
 import MapView from './components/MapView.vue';
 import RecordsPanel from './components/RecordsPanel.vue';
+import RunPanel from './components/RunPanel.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
 </script>
 
 <template>
   <NDialogProvider>
     <Teleport to="#vue-accounts"><AccountPanel /></Teleport>
+    <Teleport to="#vue-run"><RunPanel /></Teleport>
     <Teleport to="#vue-map"><MapView /></Teleport>
     <Teleport to="#vue-settings"><SettingsPanel /></Teleport>
     <Teleport to="#vue-records"><RecordsPanel /></Teleport>

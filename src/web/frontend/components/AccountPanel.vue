@@ -16,6 +16,7 @@ import type {
   AccountSummary,
   BatchResult,
   LoginAllResult,
+  StartAt,
 } from '../types/api';
 
 declare global {
@@ -24,11 +25,7 @@ declare global {
     sessionUid?: () => string;
     setCountdown?: (ms: number) => void;
     readDur?: (dist: number) => number;
-    resolveStartAt?: () => Promise<{
-      startMs?: number;
-      startText?: string;
-      stopText?: string;
-    } | null>;
+    resolveStartAt?: () => Promise<StartAt | null>;
     altBody?: () => Record<string, unknown>;
     locBody?: () => Record<string, unknown>;
   }

@@ -87,207 +87,7 @@
 
 
   <main class="workspace">
-    <section class="panel form-panel" id="runPanel">
-      <div class="panel-head">
-        <div>
-          <h2>刷跑</h2>
-          <p>一天一条</p>
-        </div>
-      </div>
-
-      <div class="form-body">
-        <section class="group">
-          <div class="group-head"><h3>基础参数</h3></div>
-          <div class="fields cols-2">
-            <label class="run-field">
-              <span>跑法</span>
-              <select id="rRunMode">
-                <option value="1">记分跑</option>
-                <option value="4">户外跑</option>
-              </select>
-            </label>
-            <label class="run-field">
-              <span>路线</span>
-              <select id="rMode">
-                <option value="free">自动规划</option>
-                <option value="draw">手绘轨迹</option>
-                <option value="stadium">操场绕圈</option>
-                <option value="stadium_spatial">操场绕圈（空间序）</option>
-              </select>
-            </label>
-            <label class="run-field" id="laneWrap" style="display:none">
-              <span>道次</span>
-              <select id="rLane">
-                <option>1</option><option>2</option><option>3</option><option>4</option>
-                <option>5</option><option>6</option><option>7</option><option>8</option>
-              </select>
-            </label>
-            <label class="run-field">
-              <span>距离 <em>km</em></span>
-              <input id="rDist" type="number" value="2.0" step="0.1" min="0.5" max="21">
-            </label>
-            <div class="run-field">
-              <span>时长 <em>分</em></span>
-              <span class="input-pair">
-                <input id="rDur" type="number" value="12" step="0.1" min="3" max="180" readonly aria-label="时长 分钟">
-                <label class="check"><input id="rAutoDur" type="checkbox" checked> 自动</label>
-              </span>
-            </div>
-            <div class="run-field">
-              <span>配速 <em>分/km</em></span>
-              <span class="input-pair">
-                <input id="rPaceMin" type="number" value="5.5" step="0.1" min="2" max="12" aria-label="配速下限 分每公里">
-                <span class="tilde">~</span>
-                <input id="rPaceMax" type="number" value="6.6" step="0.1" min="2" max="12" aria-label="配速上限 分每公里">
-              </span>
-            </div>
-            <label class="run-field">
-              <span>开始时间</span>
-              <select id="rWhen">
-                <option value="now">现在</option>
-                <option value="at">指定时刻</option>
-                <option value="ago">N 分钟前</option>
-                <option value="rand">当天随机</option>
-              </select>
-            </label>
-            <label class="run-field" id="wrapAt" style="display:none">
-              <span>时刻</span>
-              <input id="rAt" type="time" value="07:30">
-            </label>
-            <label class="run-field" id="wrapDays" style="display:none">
-              <span>几天前</span>
-              <input id="rDays" type="number" min="0" max="3" value="0">
-            </label>
-            <label class="run-field" id="wrapAgo" style="display:none">
-              <span>分钟前</span>
-              <input id="rAgo" type="number" min="1" max="4320" value="60">
-            </label>
-          </div>
-          <div id="drawWrap" class="draw-wrap" style="display:none">
-            <p class="hint">在地图上按住拖动画出路线，起点就是开跑位置。画完点「用这条轨迹」。</p>
-            <div class="button-row">
-              <button id="drawStart" class="ghost small">开始绘制</button>
-              <button id="drawUndo" class="ghost small">撤销上一笔</button>
-              <button id="drawErase" class="ghost small" title="按住划过要删掉的那一段，只擦局部，不用重画整圈">橡皮</button>
-              <button id="drawClear" class="ghost small">清空</button>
-              <button id="drawUse" class="small">用这条轨迹</button>
-              <span id="drawInfo" class="hint"></span>
-            </div>
-          </div>
-          <div id="durHint" class="hint"></div>
-        </section>
-
-        <section class="group">
-          <div class="group-head"><h3>起点与围栏</h3></div>
-          <div class="fields cols-2">
-            <label class="run-field">
-              <span>纬度</span>
-              <input id="llLat" type="number" step="0.000001" placeholder="留空 = 用围栏" aria-label="纬度">
-            </label>
-            <label class="run-field">
-              <span>经度</span>
-              <input id="llLng" type="number" step="0.000001" placeholder="留空 = 用围栏" aria-label="经度">
-            </label>
-            <label class="run-field">
-              <span>坐标来源</span>
-              <select id="llCoord">
-                <option value="gcj02">高德 / 腾讯</option>
-                <option value="bd09">百度</option>
-                <option value="wgs84">GPS 原始</option>
-              </select>
-            </label>
-            <label class="run-field">
-              <span>校区 / 场地</span>
-              <select id="fenceSel">
-                <option value="">先查一次</option>
-              </select>
-            </label>
-            <div class="run-field field-wide">
-              <span>定位</span>
-              <div class="button-row">
-                <button id="llGo" class="primary small" type="button">定位</button>
-                <button id="llPick" class="ghost small" type="button">地图选点</button>
-                <button id="llFetch" class="ghost small" type="button" title="只拉围栏和必到点，不生成轨迹">查询点位</button>
-                <button id="netcheckBtn" class="ghost small" type="button" title="分别探测 Overpass 与高德瓦片，生成慢时用它定位是哪条链路">网络自检</button>
-                <button id="llClear" class="ghost small" type="button">清空</button>
-              </div>
-            </div>
-            <span id="llInfo" class="hint field-wide"></span>
-            <pre id="ncOut" class="mono field-wide" style="display:none"></pre>
-          </div>
-        </section>
-
-        <details class="group advanced">
-          <summary>高级设置</summary>
-          <div class="fields cols-2">
-            <div class="run-field">
-              <span>海拔 <em>m</em></span>
-              <span class="input-pair">
-                <input id="rAltMin" type="number" placeholder="最低" step="1" min="-500" max="9000">
-                <span class="tilde">~</span>
-                <input id="rAltMax" type="number" placeholder="最高" step="1" min="-500" max="9000">
-              </span>
-            </div>
-            <label class="run-field">
-              <span>步数</span>
-              <input id="rSteps" type="number" step="10" min="100" placeholder="自动" title="留空则按配速区间推算步数">
-            </label>
-            <label class="run-field field-wide check-line">
-              <input id="rNoRoads" type="checkbox"> 纯几何
-            </label>
-            <div id="endWrap" class="run-field field-wide">
-              <span>终点</span>
-              <div class="fields cols-2">
-                <label class="run-field">
-                  <span>终点纬度</span>
-                  <input id="endLat" type="number" step="0.000001" placeholder="留空 = 绕回起点" aria-label="终点纬度">
-                </label>
-                <label class="run-field">
-                  <span>终点经度</span>
-                  <input id="endLng" type="number" step="0.000001" placeholder="留空 = 绕回起点" aria-label="终点经度">
-                </label>
-              </div>
-              <div class="button-row">
-                <button class="ghost small" id="endPick">地图选终点</button>
-                <button class="ghost small" id="endClear">清除终点</button>
-                <span id="endInfo" class="hint">留空时跑完绕回起点</span>
-              </div>
-            </div>
-            <div id="blockWrap" class="run-field field-wide">
-              <span>禁区</span>
-              <div class="button-row">
-                <button id="blockStart" class="ghost small">标注禁区</button>
-                <button id="blockUndo" class="ghost small">撤销上一块</button>
-                <button id="blockSave" class="ghost small">保存禁区</button>
-                <span id="blockInfo" class="hint"></span>
-              </div>
-            </div>
-          </div>
-        </details>
-      </div>
-
-      <div class="submit-bar">
-        <div class="submit-summary" id="submitSummary">—</div>
-        <div class="actions">
-          <button id="planBtn" type="button">生成轨迹</button>
-          <button id="runBtn" class="danger" type="button">提交记录</button>
-        </div>
-      </div>
-
-  <dialog class="review" id="runReview">
-    <div class="review-card">
-      <div class="review-head">
-        <b>确认提交</b>
-        <span>不可撤回 · 10 分钟内不要重复提交</span>
-      </div>
-      <div class="review-grid" id="reviewSummary"></div>
-      <div class="review-actions">
-        <button type="button" class="ghost" id="reviewCancel">取消</button>
-        <button type="button" class="danger" id="reviewConfirm">提交</button>
-      </div>
-    </div>
-  </dialog>
-    </section>
+    <div id="vue-run"></div>
 
     <div id="vue-map"></div>
 
@@ -299,7 +99,7 @@
             <p>生成轨迹或提交后显示</p>
           </div>
         </div>
-        <div id="planOut" class="planout"><div class="hint">生成轨迹或提交后显示结果</div></div>
+          <div id="vue-result"></div>
       </section>
 
       <section class="panel records-panel">
@@ -327,8 +127,6 @@
 <script src="/js/core.js"></script>
 <script src="/js/session.js"></script>
 <script src="/js/geo.js"></script>
-<script src="/js/pacing.js"></script>
-<script src="/js/generate.js"></script>
 <script src="/js/boot.js"></script>
 <script src="/js/app.js"></script>
 </body>

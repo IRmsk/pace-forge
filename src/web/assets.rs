@@ -187,6 +187,10 @@ mod tests {
         include_str!("../../src/web/frontend/components/MapView.vue")
     }
 
+    fn run_panel_source() -> &'static str {
+        include_str!("../../src/web/frontend/components/RunPanel.vue")
+    }
+
     /// 多校区要有可切换的入口。
     ///
     /// 服务端对多校区学校会下发多个围栏，但界面原来只把它们并成一个视野框
@@ -194,7 +198,10 @@ mod tests {
     /// 那一个。issue #6 的「无法选用其他校区田径场」说的就是这个。
     #[test]
     fn multi_campus_selector_exists() {
-        assert!(INDEX_HTML.contains("id=\"fenceSel\""), "缺少校区/场地下拉");
+        assert!(
+            run_panel_source().contains("id=\"fenceSel\""),
+            "缺少校区/场地下拉"
+        );
         assert!(
             map_view_source().contains("function fillFenceSelect"),
             "缺少填充下拉的函数"
@@ -233,17 +240,17 @@ mod tests {
             assert!(console_js().contains(ent), "esc 实体映射缺失: {ent}");
         }
         // 上游可控字段进入 innerHTML / 弹窗的拼接点必须走 esc()，漏包任一即红。
-        // 学期面板与账号列表改为 Vue 模板渲染后不再拼 HTML（模板自动转义），
-        // 这里不再列 sm.* 与账号字段。
+        // 学期、账号、刷跑结果都改为 Vue 渲染，模板部分自动转义；RunPanel 的
+        // 预演/提交结果仍是动态 HTML 块，对着源码查。
         for sink in [
             "esc(r.fence.name)",
             "esc(r.issueSummary)",
-            "esc(r.logs.join('\\n'))",
-            "esc(e.message)",
+            "esc(logs.join('\\n'))",
+            "esc((e as Error).message)",
         ] {
-            assert!(console_js().contains(sink), "缺少转义包裹: {sink}");
+            assert!(run_panel_source().contains(sink), "缺少转义包裹: {sink}");
         }
-        // 地图的打卡点弹窗仍是 HTML 拼接（Leaflet popup），在 Vue 组件里。
+        // 地图的打卡点弹窗仍是 HTML 拼接（Leaflet popup），在 MapView 里。
         assert!(
             map_view_source().contains("esc(c.name)"),
             "MapView 的打卡点弹窗缺少转义"
@@ -259,11 +266,11 @@ mod tests {
         assert!(console_js().contains("请求超时"));
     }
 
-    /// 写操作必须有防重入：经典脚本的生成/提交用 busy 态，账号面板用 Vue 的
-    /// busy ref（组件测试覆盖），两边都不能在请求结算前重复提交。
+    /// 写操作必须有防重入：地图的禁区保存/网络自检用 busy 态，刷跑与账号面板
+    /// 用 Vue 的 submitting/busy ref（组件测试覆盖），都不能在结算前重复提交。
     #[test]
     fn write_actions_guard_reentry() {
-        assert!(console_js().contains("busy(btn, true)"));
+        assert!(map_view_source().contains("busy(btn, true)"));
     }
 
     /// 主题开关：首屏按「本地选择优先、否则跟随系统」写 data-theme；

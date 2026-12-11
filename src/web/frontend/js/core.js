@@ -162,7 +162,7 @@ function enter(me) {
   // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
   applySession(me);
   // 账号变化后旧确认作废，避免弹层里的账号和实际提交账号不一致。
-  if (typeof closeRunReview === 'function') closeRunReview();
+  window.paceCloseRunReview?.();
   $('login').style.display = 'none';
   $('app').style.display = 'block';
   $('ava').textContent = (me.name || me.username || '?').slice(0, 1);
@@ -175,7 +175,6 @@ function enter(me) {
   loadEgress();
   // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
   renderStatus();
-  syncSubmitSummary();
   syncScopeControls();
   document.dispatchEvent(new CustomEvent('pace:session-entered', { detail: { id: sessionUid() } }));
 }
@@ -184,7 +183,7 @@ function enter(me) {
 /// `reason` 非空表示当前账号身份加载失败，把它露在状态条上，避免像按钮失灵。
 function enterWorkspace(reason) {
   applySession(null);
-  if (typeof closeRunReview === 'function') closeRunReview();
+  window.paceCloseRunReview?.();
   $('login').style.display = 'none';
   $('app').style.display = 'block';
   $('ava').textContent = '·';
@@ -198,7 +197,6 @@ function enterWorkspace(reason) {
   window.paceInitMap?.();
   loadEgress();
   renderStatus();
-  syncSubmitSummary();
   syncScopeControls();
   document.dispatchEvent(new CustomEvent('pace:session-cleared'));
 }
@@ -210,25 +208,6 @@ function syncScopeControls() {
 }
 
 /// 数据面板的入口守卫：没有范围时先让用户选账号，而不是等上游返回 401。
-function requireScope(message) {
-  if (sessionUid()) return true;
-  setOut(message || '先在账号列表点「查看」，选择要操作的账号', true);
-  return false;
-}
-
-function syncSubmitSummary() {
-  const el = $('submitSummary');
-  if (!el) return;
-  const d = parseFloat($('rDist')?.value) || 0;
-  const dur = parseFloat($('rDur')?.value) || 0;
-  const [lo, hi] = paceRange();
-  const auto = $('rAutoDur')?.checked;
-  const durTxt = auto ? `${(d * lo).toFixed(1)}~${(d * hi).toFixed(1)} 分` : `${dur.toFixed(1)} 分`;
-  const when = $('rWhen');
-  const whenTxt = when ? when.options[when.selectedIndex].textContent : '现在';
-  el.innerHTML = `<b>${d.toFixed(2)} km</b><i>·</i><b>${durTxt}</b><i>·</i><span>配速 ${fmtPaceMin(lo)}–${fmtPaceMin(hi)}</span><i>·</i><span>${whenTxt}</span>`;
-}
-
 function syncSemesterStatus(done, target) {
   const km = $('statKm');
   const goal = $('statGoal');
@@ -236,11 +215,6 @@ function syncSemesterStatus(done, target) {
   if (km) km.textContent = `${(done / 1000).toFixed(2)} km`;
   if (goal) goal.textContent = target > 0 ? `/ ${(target / 1000).toFixed(1)} km` : '目标未下发';
   if (bar) bar.style.width = `${target > 0 ? Math.min(100, done / target * 100) : 0}%`;
-}
-
-function revealResult() {
-  if (!window.matchMedia('(max-width: 1023px)').matches) return;
-  $('resultPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /* 出口 IP 自检（#10）：亮出提交时服务端用的公网出口 IP，不伪造、不选路。
@@ -299,228 +273,6 @@ $('lock').onclick = () => {
 $('reload').onclick = () => {
   reloadRecords();
   document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
-};
-
-$('rMode').onchange = () => {
-  const v = $('rMode').value;
-  $('laneWrap').style.display = v === 'stadium' ? '' : 'none';
-  $('drawWrap').style.display = v === 'draw' ? '' : 'none';
-  if (v === 'draw') {
-    // 手绘必须看得见地图，滚过去并确保地图已初始化
-    window.paceInitMap?.();
-    setTimeout(() => {
-      window.paceInitDrawing?.();
-      $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (map) map.invalidateSize();
-    }, 60);
-    setOut('已切到手绘：在地图上按住拖动画出路线，画完点「用这条轨迹」');
-  } else {
-    window.paceSetDrawMode?.(false);
-    if (v === 'stadium') {
-      setOut('已切到操场绕圈：按服务端点位编号生成');
-    } else if (v === 'stadium_spatial') {
-      setOut('已切到空间顺序：沿操场周围的点位顺序绕圈；需在线预演，成绩可能受点位顺序规则影响');
-    } else {
-      setOut('已切到自动规划：算法按围栏和点位算路线');
-    }
-  }
-};
-
-/* ---------- 时长自动生成 ----------
- * 每次都 12:00 整，时长一模一样，一眼就是脚本。改成按配速区间随机：
- *   duration(分) = 距离(km) × 配速(分/km)，配速在 [min, max] 里均匀取
- * 5.5~6.6 分/km 跑 2 km 就是 11:00~13:12，天然浮动。
- */
-function paceRange() {
-  const a = parseFloat($('rPaceMin').value);
-  const b = parseFloat($('rPaceMax').value);
-  const lo = Number.isFinite(a) && a >= 2 && a <= 12 ? a : 5.5;
-  const hi = Number.isFinite(b) && b >= 2 && b <= 12 ? b : 6.6;
-  return [Math.min(lo, hi), Math.max(lo, hi)];
-}
-
-function autoDur(dist) {
-  const [lo, hi] = paceRange();
-  const pace = lo + Math.random() * (hi - lo);
-  // 落到 1 秒粒度，看起来就是真跑出来的
-  return Math.max(3, Math.round(dist * pace * 60) / 60);
-}
-
-function fmtPaceMin(v) {
-  if (!(v > 0)) return '—';
-  const m = Math.floor(v), sec = Math.round((v - m) * 60);
-  return m + "'" + String(sec).padStart(2, '0') + '"';
-}
-
-/// 取本次要用的时长（分钟）。勾了自动就现随机一个并回填输入框。
-function readDur(dist) {
-  if (!$('rAutoDur').checked) return parseFloat($('rDur').value) || 0;
-  const d = autoDur(dist);
-  $('rDur').value = d.toFixed(2);
-  return d;
-}
-
-/// 海拔区间：两个都填、且上界大于下界 1m 以上才发。
-/// 后端 parse_alt_range 会再校验一次，这里只是不把明显没意义的请求发出去。
-function altBody() {
-  const lo = parseFloat($('rAltMin').value);
-  const hi = parseFloat($('rAltMax').value);
-  if (!isFinite(lo) || !isFinite(hi) || hi <= lo + 1) return {};
-  return { altMin: lo, altMax: hi };
-}
-
-function syncDurHint() {
-  const auto = $('rAutoDur').checked;
-  $('rDur').readOnly = auto;
-  if (auto) {
-    const dist = parseFloat($('rDist').value) || 2;
-    const [lo, hi] = paceRange();
-    $('durHint').textContent = `（${fmtPaceMin(lo)}~${fmtPaceMin(hi)}/km → ${(dist * lo).toFixed(1)}~${(dist * hi).toFixed(1)} 分）`;
-  } else {
-    $('durHint').textContent = '';
-  }
-  syncSubmitSummary();
-}
-
-['rAutoDur', 'rPaceMin', 'rPaceMax', 'rDist', 'rDur'].forEach(id => {
-  const el = $(id);
-  if (el) {
-    el.oninput = syncDurHint;
-    el.onchange = syncDurHint;
-    // 改目标距离时，手绘面板那行「还差 X m」也要跟着变，
-    // 不然用户画完再去调距离，看到的还是旧差值。
-    el.addEventListener('input', () => { if (strokes.length) redrawStrokes(); });
-  }
-});
-['rWhen', 'rAt', 'rDays', 'rAgo'].forEach(id => {
-  const el = $(id);
-  if (el) el.addEventListener('change', syncSubmitSummary);
-});
-['llLat', 'llLng'].forEach(id => {
-  const el = $(id);
-  if (el) el.addEventListener('input', renderAnchor);
-});
-syncDurHint();
-
-$('planBtn').onclick = async () => {
-  if (!requireScope('先在账号列表点「查看」，选择要生成轨迹的账号')) return;
-  let st = null;
-  try { st = await resolveStartAt(); } catch (e) { if (e.message !== '已取消') setOut(e.message, true); return; }
-  const dist = parseFloat($('rDist').value);
-  const dur = readDur(dist);
-  const stepsRaw = $('rSteps').value.trim();
-  const steps = stepsRaw === '' ? null : parseInt(stepsRaw, 10);
-  if (!(dist > 0) || !(dur > 0)) return setOut('距离和时长要填正数', true);
-
-  const btn = $('planBtn');
-  busy(btn, true);
-  setOut('生成中…');
-  try {
-    const r = await api('/api/plan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        distance: dist, duration: dur,
-        steps: (Number.isFinite(steps) && steps > 0) ? steps : 0,
-        mode: $('rMode').value, lane: parseInt($('rLane').value, 10) || 1,
-        preferRoads: !$('rNoRoads').checked,
-        sportType: parseInt($('rRunMode').value, 10) || 1,
-        runMode: (parseInt($('rRunMode').value, 10) || 1) === 1 ? 1 : 2,
-        startAtMs: (st ? st.startMs : undefined),
-        ...(window.paceLocBody?.() || {}),
-        ...(window.paceEndBody?.() || {}),
-        customPath: $('rMode').value === 'draw'
-          ? (() => { const m = window.useDrawing?.(); return m && m.length >= 2 ? m : undefined; })()
-          : undefined
-      })
-    });
-    setOut('');
-    const modeTxt = {
-      free: '自由路线', draw: '手绘轨迹',
-      stadium: '操场绕圈（点位编号）',
-      stadium_spatial: '操场绕圈（空间顺序）'
-    }[$('rMode').value] || '自由路线';
-    const acTxt = r.stepAutocorr != null
-      ? `${r.stepAutocorr.toFixed(3)} ${r.stepAutocorr < 0.1 ? '(偏低)' : '(正常)'}`
-      : '-';
-    const issueHtml = (r.issues && r.issues.length)
-      ? r.issues.map(t => {
-          const cls = t.includes('致命') ? 'err' : (t.includes('警告') ? 'warn' : '');
-          return `<div class="msg ${cls}" style="margin-top:4px">${esc(t)}</div>`;
-        }).join('')
-      : '<div class="msg" style="margin-top:6px">自检全部通过</div>';
-    const policyHtml = r.policy
-      ? `<div class="kv"><span>规则最小里程</span><b>${r.policy.minDistance} m</b></div>
-         <div class="kv"><span>规则有效时长</span><b>${r.policy.validTime} s</b></div>`
-      : '';
-    const fenceHtml = r.fence
-      ? `<div class="kv"><span>围栏</span><b class="${r.fence.fallback ? 'warn' : 'ok'}">${esc(r.fence.name)}${r.fence.fallback ? `（兜底 ${Math.round(r.fence.distance)}m）` : ''}</b></div>`
-      : '<div class="kv"><span>围栏</span><b class="warn">未取到</b></div>';
-    // 到底走没走路网，只看「实际路线」是看不出来的：几何规划也叫「围栏路线」。
-    // 把日志里的结论提一行到界面上，省得为了找原因展开几十条日志。
-    const roadHtml = (() => {
-      const logs = r.logs || [];
-      const joined = logs.join('\n');
-      if (/\[tiles\] 沿瓦片道路/.test(joined)) {
-        return '<div class="kv"><span>路网</span><b class="ok">按高德瓦片道路</b></div>';
-      }
-      if (/\[roads\] 路网 .*按真实道路规划/.test(joined)) {
-        return '<div class="kv"><span>路网</span><b class="ok">按 OSM 真实道路</b></div>';
-      }
-      const reasons = logs.filter(l =>
-        /^\[(roads|tiles|track)\]/.test(l) &&
-        /(失败|没拿到|只有|改走|跳变|不连通|退回|不按)/.test(l));
-      const why = reasons.length ? reasons[reasons.length - 1] : '没有路网数据';
-      return `<div class="kv"><span>路网</span><b class="warn">未按路网</b></div>
-        <div class="msg warn" style="margin-top:4px">${esc(why)}<br>几何规划只在围栏里铺线，不认道路和楼，轨迹会穿过去。</div>`;
-    })();
-    const spatialNote = $('rMode').value === 'stadium_spatial'
-      ? '<div class="msg warn">空间顺序可能与服务端点位编号顺序不同；请核对预演地图与结果。</div>'
-      : '';
-    const cpHtml = r.checkpointTotal != null
-      ? `<div class="kv"><span>打卡点</span><b class="${r.checkpointPassed === r.checkpointTotal ? 'ok' : 'err'}">${r.checkpointPassed || 0} / ${r.checkpointTotal} 经过</b></div>`
-      : '';
-    $('planOut').innerHTML = `
-      <div class="kv"><span>模式</span><b>${r.online ? '已连服务端' : '本地合成'} · ${modeTxt}</b></div>
-      ${fenceHtml}
-      ${cpHtml}
-      ${spatialNote}
-      ${policyHtml}
-      <div class="kv"><span>实际里程</span><b>${r.actualLength} m</b></div>
-      <div class="kv"><span>轨迹点数</span><b>${r.pointCount}</b></div>
-      <div class="kv"><span>地图</span><b class="ok">${r.coords && r.coords.length ? `已画 ${r.coords.length} 点（取消勾选「预览轨迹」可隐藏）` : '没有轨迹点可画'}</b></div>
-      <div class="kv"><span>时间桶</span><b>${r.bucketCount}</b></div>
-      <div class="kv"><span>平均步频</span><b>${(r.avgCadence ?? 0).toFixed(1)} 步/分</b></div>
-      <div class="kv"><span>步数自相关</span><b>${acTxt}</b></div>
-      ${(() => {
-        // 实际走的支路。请求里选「操场绕圈」不代表真绕成操场——打卡点不像
-        // 操场时算法会退回路线规划，不显示出来用户会以为自己跑的是标准跑道。
-        if (!r.trackMode) return '';
-        const m = { stadium: '操场绕圈（点位编号）', stadium_spatial: '操场绕圈（空间顺序）', route: '围栏路线', draw: '手绘轨迹' }[r.trackMode] || r.trackMode;
-        const warn = r.stadiumFallback;
-        return `<div class="kv"><span>实际路线</span><b class="${warn ? 'err' : 'ok'}">${esc(m)}${warn ? '（操场判定失败，已退回路线规划）' : ''}</b></div>`;
-      })()}
-      ${roadHtml}
-      <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
-      ${issueHtml}
-      ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${r.logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}
-      <div class="note">${esc(r.note)}</div>
-      ${(() => {
-        // 提交前先看一眼配速分布：plan 只回几何坐标，这里按等时间采样反推。
-        // 提交阶段还会叠加 GPS 冻结仿真，所以预览比真实上报更平滑——注释里写明。
-        const est = paceFromCoords(r.coords, r.duration * 60);
-        if (!est) return '';
-        return paceChartHtml(est, 'planPaceChart') +
-          '<div class="note">预览曲线按几何轨迹估算，不含提交时叠加的 GPS 冻结仿真；实际上报会有少量点偏离。</div>';
-      })()}`;
-    window.paceDrawPreview?.(r.coords, r.fence, r.checkpoints);
-    renderPaceChart(paceChartData.get('planPaceChart'), 'planPaceChart');
-    revealResult();
-  } catch (e) {
-    setOut(e.message, true);
-  } finally {
-    busy(btn, false);
-  }
 };
 
 /* ---------- 记分跑：学期进度（设置面板由 Vue 组件渲染） ---------- */

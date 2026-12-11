@@ -268,3 +268,48 @@ export interface BlockersResult {
   polys?: Array<Array<[number, number]>>;
   saved?: number;
 }
+
+/// GET /api/starttimes 的返回。
+export interface StartAt {
+  startMs?: number;
+  startText?: string;
+  stopText?: string;
+  clamped?: boolean;
+}
+
+/// POST /api/plan 的结果。字段多且部分可选，按渲染所需收窄。
+export interface PlanResult {
+  online?: boolean;
+  fence?: Fence | null;
+  checkpointTotal?: number;
+  checkpointPassed?: number;
+  policy?: { minDistance?: number; validTime?: number };
+  actualLength?: number;
+  pointCount?: number;
+  coords?: Array<[number, number]>;
+  checkpoints?: Checkpoint[];
+  bucketCount?: number;
+  avgCadence?: number;
+  stepAutocorr?: number;
+  trackMode?: string;
+  stadiumFallback?: boolean;
+  blocked?: boolean;
+  issueSummary?: string;
+  issues?: string[];
+  logs?: string[];
+  note?: string;
+  duration?: number;
+  [key: string]: unknown;
+}
+
+/// POST /api/run 的结果。
+export interface RunResult {
+  submitted?: boolean;
+  recordId?: number | string;
+  distance?: number;
+  steps?: number;
+  cadence?: number;
+  obsKeys?: number;
+  logs?: string[];
+  [key: string]: unknown;
+}

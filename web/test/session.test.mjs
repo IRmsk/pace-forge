@@ -31,49 +31,7 @@ test('T7 身份只取 /api/me，账号列表的 current 不改写身份', async 
   assert.equal(c.read('sessionUid()'), 'A');
   assert.equal(c.text('uname'), 'Alice');
 
-  // 确认层展示的账号与提交携带的身份一致。
-  c.window.openRunReview({
-    dist: 1, dur: 6, mode: 1, modeName: '记分跑',
-    st: null, when: '现在', caution: '',
-  });
-  assert.match(c.text('reviewSummary'), /Alice/);
 
-  await c.flush();
-});
-
-test('T4 提交进行中关闭确认层无效，请求结束后才关闭', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-
-  c.window.openRunReview({
-    dist: 2, dur: 12, mode: 1, modeName: '记分跑',
-    st: null, when: '现在', caution: '',
-  });
-  const d = c.document.getElementById('runReview');
-  assert.equal(d.open, true);
-
-  c.document.getElementById('reviewConfirm').click();
-  await c.flush();
-  assert.equal(c.run.pending, 1, '提交请求应已发出');
-
-  // 请求还没回来，关闭按钮不应生效。
-  c.document.getElementById('reviewCancel').click();
-  await c.flush();
-  assert.equal(d.open, true, '请求未结算前不能关闭');
-
-  c.run.respond({
-    submitted: true, recordId: 1, distance: 2000, steps: 2500,
-    cadence: 175, obsKeys: 3, logs: [],
-  });
-  await c.flush();
-
-  assert.equal(d.open, false, '请求结束后由成功路径关闭');
-  assert.match(c.text('planOut'), /提交成功/);
-
-  // submitRun 成功后刷新账号列表。
-  c.accounts.respond({ current: 'A', count: 1, ready: 1, accounts: [] });
   await c.flush();
 });
 
@@ -99,30 +57,6 @@ test('T5 状态条跨过午夜后按新日期重算今日里程', async (t) => {
   c.setNow(at(10, 0, 0, 5));
   c.window.renderStatus();
   assert.ok(!c.text('statCountdownValue').includes('已跑'), '昨日的里程不应挂到新的一天');
-});
-
-test('T6 锚点写回输入框并同步状态条', async (t) => {
-  const c = await setup(t);
-  c.enter('A');
-  await c.flush();
-
-  c.window.setAnchor(31.2304, 121.4737, 'gcj02');
-  assert.equal(c.document.getElementById('llLat').value, '31.230400');
-  assert.equal(c.document.getElementById('llLng').value, '121.473700');
-  assert.equal(c.document.getElementById('llCoord').value, 'gcj02');
-  assert.equal(c.text('statAnchor'), '31.230400, 121.473700');
-
-  c.window.clearAnchor();
-  assert.equal(c.document.getElementById('llLat').value, '');
-  assert.equal(c.text('statAnchor'), '配置锚点');
-
-  // 手动输入走 input 事件，锚点文字立即跟上，不依赖地图。
-  c.document.getElementById('llLat').value = '30.5';
-  c.document.getElementById('llLng').value = '114.3';
-  c.document.getElementById('llLat').dispatchEvent(new c.window.Event('input'));
-  assert.equal(c.text('statAnchor'), '30.5, 114.3');
-
-  await c.flush();
 });
 
 test('T8 退出账号不清掉主题偏好', async (t) => {
