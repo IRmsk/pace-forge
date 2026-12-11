@@ -14,6 +14,10 @@
 
 ### 开发
 
+- **[仅开发]** Android 壳：arm64 的 `pace-forge` 以 `libpace_forge.so` 进 `jniLibs`，前台服务启动、WebView 打开 `127.0.0.1`，数据留在应用私有目录；`.github/workflows/android.yml` 出 debug APK artifact，暂不挂 release。
+
+### 开发
+
 - **[仅开发]** Windows 产物接入签名：`tools/release/sign_windows.ps1` 在打包前给两个 exe 与安装器签名；配了 `SIGNING_PFX_BASE64` / `SIGNING_PFX_PASSWORD` 就用正式证书并 `signtool verify /pa` 复核，没配就退回一次性自签名并在日志里 warning。自签名不消除 SmartScreen，只保证链路可用，等证书到手只换 secret。
 
 ### 变更

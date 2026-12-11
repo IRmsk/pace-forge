@@ -80,10 +80,25 @@ public final class MainActivity extends Activity {
                     web.loadUrl("http://127.0.0.1:" + port + "/");
                 } else {
                     status.setText("本地服务没起来。日志："
-                            + new File(getFilesDir(), "server.log").getAbsolutePath());
+                            + new File(getFilesDir(), "server.log").getAbsolutePath()
+                            + "\n\n" + readTail(new File(getFilesDir(), "server.log"), 4000));
                 }
             });
         }, "server-probe").start();
+    }
+
+    /** 失败时把日志尾巴直接摊在屏幕上，省得为了看一行错误去连 adb。 */
+    private static String readTail(File file, int limit) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+            long length = raf.length();
+            int size = (int) Math.min(length, limit);
+            byte[] tail = new byte[size];
+            raf.seek(length - size);
+            raf.readFully(tail);
+            return new String(tail, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "(读不到日志: " + e + ")";
+        }
     }
 
     /** 让内核挑一个空闲端口，避免和别的应用抢 9999。 */
