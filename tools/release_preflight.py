@@ -148,6 +148,22 @@ def check_git(tag: str, *, ci: bool, pushing: bool) -> list[str]:
     return errors
 
 
+def check_tag_targets_head(tag: str) -> list[str]:
+    """A tag that exists but points at an older commit publishes the wrong tree."""
+    target = git("rev-list", "-n1", tag)
+    head = git("rev-parse", "HEAD")
+    if target.returncode != 0 or head.returncode != 0:
+        return []
+    target_rev = target.stdout.strip()
+    head_rev = head.stdout.strip()
+    if target_rev != head_rev:
+        return [
+            f"tag {tag} 指向 {target_rev[:8]}，不是 HEAD（{head_rev[:8]}）："
+            "先 `git tag -d` 再在当前提交上重打"
+        ]
+    return []
+
+
 def check_tag_is_annotated(tag: str) -> list[str]:
     """Annotated tags carry an author and date; lightweight ones are a bare pointer."""
     if git("rev-parse", "--verify", f"refs/tags/{tag}").returncode != 0:
@@ -197,6 +213,7 @@ def main() -> None:
         )
     errors.extend(check_git(tag, ci=args.ci, pushing=args.pushing))
     errors.extend(check_tag_is_annotated(tag))
+    errors.extend(check_tag_targets_head(tag))
 
     if errors:
         fail(errors)
