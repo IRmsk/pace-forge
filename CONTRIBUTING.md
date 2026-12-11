@@ -51,3 +51,7 @@
 启用后，每次 `git commit` 会自动运行 `tools/check_secrets.py --staged`，一旦扫描到 GitHub Token、云厂商密钥、私钥块或 11 位手机号即会拦截提交。CI 中的 `secrets` 任务执行相同检查，本地钩子用于提前发现问题。
 
 扫描命中时不会打印敏感原文，仅报告文件名、行号与类型，避免日志贴入 Issue 时造成二次泄露。测试所需的占位号码统一登记在 `EXAMPLE_PHONE_NUMBERS` 中。
+
+## 文档与对外文案写作约定
+
+`README.md`、`docs/` 下的现行手册、`config.example.toml` 注释与界面文案的中文表达约定，统一维护在 [AGENTS.md](AGENTS.md)：现行文档只描述当前状态、术语贴合实际技术动作、标题面向目录检索。修改上述文件前请先按该文自查。版本差异与改动背景写入 `CHANGELOG.md` 或 PR 描述，不写进现行手册。
