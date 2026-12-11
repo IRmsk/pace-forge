@@ -131,6 +131,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: desktop-check
+      # ring 带 C 源码，gnu 目标的构建脚本要用 mingw 的 gcc；`cargo check` 不链接，
+      # 装编译器就够了，不需要完整的 windows 交叉工具链。
+      - name: Install mingw-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes gcc-mingw-w64-x86-64
       - name: cargo check（Windows 目标 + desktop）
         run: cargo check --locked --target x86_64-pc-windows-gnu --features desktop --bins
 
