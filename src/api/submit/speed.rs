@@ -170,10 +170,10 @@ pub fn total_ascent_from_points(pts: &[Value]) -> i32 {
 ///   领先于实际速度，与真机的滞后方向相反。
 ///
 /// 所以这里改成：从报文自身的 `totalDis`/`totalTime` 反算点间速度 `v`，再按
-/// [`point_json_full`] 的同一套公式写回三个字段
+/// [`super::point_json_full`] 的同一套公式写回三个字段
 /// （`speed` = 配速 min/km、`avgSpeed` = v、`bdS` = 两拍低通），起步窗口三项
 /// 归 0。函数名保留是为了不动调用方；它是**幂等**的（跑两遍结果不变），
-/// 因此谁再对同一份点位调第二遍也不会漂。点位现在由 [`build_points`]
+/// 因此谁再对同一份点位调第二遍也不会漂。点位现在由 [`super::build_points`]
 /// 单点构造（自检 / 提交 / OBS 明细共用），这里只跑一遍就够了。
 pub fn smooth_point_speed(items: &mut [Value]) {
     let n = items.len();

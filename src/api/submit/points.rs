@@ -25,7 +25,7 @@ use crate::track::TrackPoint;
 ///
 /// 用 `start_ms` 派生而不是 `seed`：点位此前有两条构造链、seed 各不相同
 /// （`docs/audit/AUDIT-round.md` A4），而 `start_ms` 在两条链上是同一个值——那时靠它
-/// 才没让 `stepDistance` 也分成两套。点位现在已收敛到 [`build_points`]
+/// 才没让 `stepDistance` 也分成两套。点位现在已收敛到 [`super::build_points`]
 /// 单一来源（两条链同一个 seed），但 `start_ms` 与「本场」的关联更直接，
 /// 保持不变。
 pub(super) fn step_distance_const(start_ms: i64) -> f64 {
