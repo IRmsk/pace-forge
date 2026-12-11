@@ -758,15 +758,38 @@ fn try_route_on_tiles(
     use crate::track::{roadnet, tileroad};
     let bbox = roadnet::bbox_of(fence, 60.0);
     log("[tiles] 拉高德瓦片路网…");
-    let net = match tileroad::fetch_roadnet(bbox) {
+    let mut net = match tileroad::fetch_roadnet(bbox) {
         Ok(n) => n,
         Err(e) => {
-            log(&format!("[tiles] 瓦片路网没拿到（{e}）"));
-            return None;
+            log(&format!("[tiles] 瓦片路网没拿到（{e}），改用宽松掩膜重试"));
+            match tileroad::fetch_roadnet_relaxed(bbox) {
+                Ok(n) => n,
+                Err(e2) => {
+                    log(&format!("[tiles] 宽松掩膜也没拿到（{e2}）"));
+                    return None;
+                }
+            }
         }
     };
-    let clipped = net.clip_to_fence(fence);
-    let total = clipped.total_length_m();
+    let mut clipped = net.clip_to_fence(fence);
+    let mut total = clipped.total_length_m();
+    // 严格掩膜只认近乎纯白，校园内部路常是浅灰，整片被漏掉。覆盖不够时
+    // 用宽松掩膜重来一遍，谁提得多用谁；两套都过下游的质量门槛。
+    if total < 300.0 {
+        log(&format!("[tiles] 严格掩膜只有 {total:.0}m，用宽松掩膜重试"));
+        if let Ok(relaxed_net) = tileroad::fetch_roadnet_relaxed(bbox) {
+            let relaxed_clipped = relaxed_net.clip_to_fence(fence);
+            let relaxed_total = relaxed_clipped.total_length_m();
+            if relaxed_total > total {
+                log(&format!(
+                    "[tiles] 宽松掩膜提到 {relaxed_total:.0}m（严格 {total:.0}m），用它"
+                ));
+                net = relaxed_net;
+                clipped = relaxed_clipped;
+                total = relaxed_total;
+            }
+        }
+    }
     if clipped.is_empty() || total < 300.0 {
         log(&format!(
             "[tiles] 瓦片上只有 {total:.0}m 可用道路，改走几何规划"

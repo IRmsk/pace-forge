@@ -316,6 +316,15 @@ fn is_road(px: &[u8]) -> bool {
     mn >= 248 && (mx - mn) <= 6
 }
 
+/// 宽松一档：校园内部路常是 244~247 的浅灰，色差也更大一点。
+/// 只有严格阈值不够用时才走这条（背景通常是 240 或更暗，仍被排除）。
+#[inline]
+fn is_road_relaxed(px: &[u8]) -> bool {
+    let mn = px[0].min(px[1]).min(px[2]);
+    let mx = px[0].max(px[1]).max(px[2]);
+    mn >= 244 && (mx - mn) <= 10
+}
+
 /// 沿一个轴做膨胀。
 fn dilate_axis(src: &[bool], w: usize, h: usize, radius: usize, horiz: bool) -> Vec<bool> {
     let mut out = vec![false; w * h];
@@ -647,6 +656,23 @@ fn trace_lines(bits: &[bool], w: usize, h: usize) -> Vec<Vec<(usize, usize)>> {
 /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
 /// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn fetch_roadnet(bbox: (f64, f64, f64, f64)) -> Result<RoadNet, Error> {
+    fetch_roadnet_with(bbox, false)
+}
+
+/// 同上，但把「路面」放宽到 `min(R,G,B) >= 244`。
+///
+/// 校园内部路经常是比纯白暗一档的浅灰（245/244/237），严格阈值会整片漏掉，
+/// 围栏里只剩主路、凑不够 300m，于是又退回几何规划。只在严格阈值失败或
+/// 覆盖太短时当兜底用，正常瓦片不受影响。
+///
+/// # Errors
+///
+/// 与 [`fetch_roadnet`] 相同，外加上限与空掩膜。
+pub fn fetch_roadnet_relaxed(bbox: (f64, f64, f64, f64)) -> Result<RoadNet, Error> {
+    fetch_roadnet_with(bbox, true)
+}
+
+fn fetch_roadnet_with(bbox: (f64, f64, f64, f64), relaxed: bool) -> Result<RoadNet, Error> {
     let (min_lat, min_lon, max_lat, max_lon) = bbox;
     if !(min_lat < max_lat && min_lon < max_lon) {
         return Err(ErrorKind::fence("bbox 非法".into()));
@@ -684,7 +710,13 @@ pub fn fetch_roadnet(bbox: (f64, f64, f64, f64)) -> Result<RoadNet, Error> {
                     let (ox, oy) = (i * 256, j * 256);
                     for py in 0..256usize {
                         for px in 0..256usize {
-                            if is_road(&img.get_pixel(px as u32, py as u32).0) {
+                            let px_rgb = &img.get_pixel(px as u32, py as u32).0;
+                            let on_road = if relaxed {
+                                is_road_relaxed(px_rgb)
+                            } else {
+                                is_road(px_rgb)
+                            };
+                            if on_road {
                                 bits[(oy + py) * w + ox + px] = true;
                             }
                         }
@@ -750,7 +782,8 @@ pub fn fetch_roadnet(bbox: (f64, f64, f64, f64)) -> Result<RoadNet, Error> {
     let total: usize = segments.iter().map(|s| s.points.len()).sum();
     Ok(RoadNet {
         source: format!(
-            "高德瓦片 z{ZOOM} · {nx}×{ny} 张 · {before} 段→合并后 {} 段 / {total} 点",
+            "高德瓦片 z{ZOOM}{} · {nx}×{ny} 张 · {before} 段→合并后 {} 段 / {total} 点",
+            if relaxed { "（宽松掩膜）" } else { "" },
             segments.len()
         ),
         segments,

@@ -17,9 +17,31 @@ android {
         versionName versionNameValue
     }
 
+    signingConfigs {
+        // 仓库里放一把固定的测试签名：CI 每次换一把的话，装过旧包的手机
+        // 只能先卸载再装。它只用于自用测试，不是发布签名。
+        test {
+            storeFile rootProject.file("keystore/pace-forge-test.jks")
+            storePassword "paceforge"
+            keyAlias "paceforge"
+            keyPassword "paceforge"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.test
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.test
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            // 必须解压到 nativeLibraryDir，二进制才有执行权限。
+            useLegacyPackaging = true
         }
     }
 

@@ -1,7 +1,7 @@
 name: Android
 
-# 手机本地跑服务端：Rust 二进制交叉编译成 arm64 的 libpace_forge.so，
-# 由 WebView 壳启动。产物只作为构建 artifact，暂不挂到 release。
+# 手机本地跑服务端：Rust 二进制交叉编译成 libpace_forge.so，由 WebView 壳启动。
+# 产物只作为构建 artifact，暂不挂到 release。
 on:
   push:
     branches: [main]
@@ -17,6 +17,11 @@ on:
 
 permissions:
   contents: read
+
+# 同一分支连推时只跑最后一次，别让旧提交占着 runner。
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
@@ -45,23 +50,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.99.1
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: android-arm64
+          key: android
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: Build the server for arm64
+      - name: Build the server for arm64 and x86_64
         run: |
           set -euo pipefail
-          cargo ndk -t arm64-v8a build --locked --release --bin pace-forge
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cargo ndk -t arm64-v8a -t x86_64 build --locked --release --bin pace-forge
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/x86_64
           cp target/aarch64-linux-android/release/pace-forge \
              android/app/src/main/jniLibs/arm64-v8a/libpace_forge.so
-          ls -lh android/app/src/main/jniLibs/arm64-v8a/
+          cp target/x86_64-linux-android/release/pace-forge \
+             android/app/src/main/jniLibs/x86_64/libpace_forge.so
+          file android/app/src/main/jniLibs/*/libpace_forge.so
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -71,18 +78,21 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('Cargo.toml','rb'))['package']['version'])")
-          gradle -p android assembleDebug --no-daemon \
+          gradle -p android assembleRelease --no-daemon \
             -PversionName="$VERSION" -PversionCode="${{ github.run_number }}"
 
-      - name: Check the APK carries the server
+      - name: Check the APK carries both ABIs and a signature
         run: |
           set -euo pipefail
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APK=android/app/build/outputs/apk/release/app-release.apk
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libpace_forge.so'
+          unzip -l "$APK" | grep -q 'lib/x86_64/libpace_forge.so'
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | head -5
           ls -lh "$APK"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pace-forge-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: pace-forge-apk-${{ github.sha }}
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

@@ -29,6 +29,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 控制台是长时间盯着的页面，别让屏幕自己灭。
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         port = pickFreePort();
         buildUi();
         startForegroundService(new Intent(this, ServerService.class)
