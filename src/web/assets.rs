@@ -7,90 +7,81 @@
     reason = "文档里这些是专有名词和路径，加反引号会把正文切碎"
 )]
 
-//! 控制台前端静态资源表：骨架页、css 与打包后的 js，经 `respond_static` 下发。
+//! 控制台前端静态资源：`web/dist` 的文件树经 `rust-embed` 按目录嵌入。
 //!
-//! 内容来自 `web/dist`（vite 构建产物，随仓库提交）：源在
-//! `src/web/frontend`。旧插件脚本由 `web/vite.config.ts` 拼接/压缩，Vue 应用
-//! 由 `web/vite.app.config.ts` 独立打包；CI 重新构建并 diff `web/dist`，保证
-//! 嵌入的产物与源一致。本地不装 Node 工具链也能直接 cargo build。
+//! 产物由 pnpm + vite 构建、随仓库提交：本地没装 pnpm 也能 `cargo build`。
+//! CI 重新构建并 diff `web/dist`，保证嵌入的产物与源一致。产物名不带 hash，
+//! 目录遍历顺序稳定，两次构建逐字节相同。
 
-/// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用
-/// `STATIC_ASSETS` 里的本地静态路由，引用与路由的双向一致性由
-/// `skeleton_asset_references_and_routes_agree` 钉住。
+use std::borrow::Cow;
+
+use rust_embed::RustEmbed;
+
+/// `web/dist` 的完整文件树。路径相对 Cargo.toml。
+#[derive(RustEmbed)]
+#[folder = "web/dist"]
+pub(super) struct Dist;
+
+/// Web 控制台首页骨架。样式与脚本经 `<link>` / `<script src>` 引用同一棵树里的
+/// 文件，引用与文件的双向一致性由 `skeleton_asset_references_and_routes_agree`
+/// 钉住。
 ///
 /// 所有资源都随二进制走，**没有外链**：早先 Leaflet 从 unpkg 拉，校园网或
-/// 浏览器策略一旦拦掉，地图脚本不执行、整页交互跟着静默失效（#86 的现场）
-/// ——即使那次真因是 boot.js 的语法错误，外链本身也是同一类风险。
-pub(super) const INDEX_HTML: &str = include_str!("../../web/dist/index.html");
+/// 浏览器策略一旦拦掉，地图脚本不执行、整页交互跟着静默失效（#86 的现场）。
+pub(super) fn index_html() -> Cow<'static, [u8]> {
+    // 文件缺失是构建期问题（dist 随仓库提交），测试里单独断言存在；
+    // 运行时给空页而不是 panic，避免把编译期约束变成线上崩溃。
+    Dist::get("index.html")
+        .map(|file| file.data)
+        .unwrap_or_default()
+}
 
-/// 本地静态资源表 `(路由路径, 内容, Content-Type)`，是前端拆分文件的唯一清单。
-///
-/// 内容一律按字节存：png（Leaflet 的默认图标）没法用 `&str`。
-///
-/// 浏览器按骨架里的引用逐个拉取。七个源 js 之间的执行顺序（顶层 const/let
-/// 不提升，后面文件直接引用 core.js 的绑定）由构建侧 `web/vite.config.ts`
-/// 的 ORDER 列表保证，拼接产物是单个 `/js/bundle.js`；`/js/theme-boot.js`
-/// 不参与拼接，由骨架在 `</head>` 前同步加载。`/js/app.js` 是 Vue 应用的
-/// 独立产物（迁移期与旧面板并行，挂在骨架的 `#vue-root` 上）。本表的行序无关紧要。
-pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
-    (
-        "/assets/console.css",
-        include_str!("../../web/dist/assets/console.css").as_bytes(),
-        "text/css; charset=utf-8",
-    ),
-    // Vue 组件的 scoped 样式（vite.app.config.ts 的产物，文件名固定为 app.css）。
-    (
-        "/assets/app.css",
-        include_str!("../../web/dist/assets/app.css").as_bytes(),
-        "text/css; charset=utf-8",
-    ),
-    // 七个经典 script 由 web/vite.config.js 按骨架顺序拼成单文件；
-    // 顺序约束在构建侧的 ORDER 列表，改顺序要同步改那里。
-    (
-        "/js/bundle.js",
-        include_str!("../../web/dist/js/bundle.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    // Vue 应用的独立产物（vite.app.config.ts，lib 模式 iife）。
-    (
-        "/js/app.js",
-        include_str!("../../web/dist/js/app.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-    // 主题引导脚本：骨架在 </head> 前引用，首屏绘制前写好 data-theme。
-    (
-        "/js/theme-boot.js",
-        include_str!("../../web/dist/js/theme-boot.js").as_bytes(),
-        "application/javascript; charset=utf-8",
-    ),
-];
+/// 按扩展名给 Content-Type。只覆盖控制台实际产出的类型。
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "application/javascript; charset=utf-8",
+        Some("png") => "image/png",
+        Some("svg") => "image/svg+xml",
+        Some("json") => "application/json; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 取一个静态文件（路径不带前导 `/`）。
+pub(super) fn get(path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
+    let file = Dist::get(path)?;
+    Some((file.data, content_type(path)))
+}
 
 #[cfg(test)]
 mod tests {
-    use super::{INDEX_HTML, STATIC_ASSETS};
+    use super::{Dist, get, index_html};
 
-    /// 供 contains 断言使用：全部 JS 资产按路由表顺序拼接。这些断言只关心
-    /// 包含关系，对顺序不敏感；断言目标按文件归属改到这里，避免对着骨架
-    /// 断言一个实际存在于 js 文件里的内容。
+    /// 供 contains 断言使用：全部控制台脚本按文件树顺序拼接。这些断言只关心
+    /// 包含关系，对顺序不敏感。
     fn console_js() -> String {
-        STATIC_ASSETS
+        ["js/bundle.js", "js/app.js"]
             .iter()
-            // 只拼控制台自己的脚本：vendor 里的 Leaflet 不属于被测代码，
-            // 混进来会让「某段逻辑存在」这类包含断言在库代码里误命中。
-            .filter(|(p, _, _)| p.starts_with("/js/") && p.ends_with(".js"))
-            .map(|(_, s, _)| String::from_utf8_lossy(s).into_owned())
+            .filter_map(|p| Dist::get(p))
+            .map(|f| String::from_utf8_lossy(&f.data).into_owned())
             .collect::<Vec<_>>()
             .concat()
     }
 
-    /// 骨架里的本地静态引用（href="/…"、src="/…"）必须与 STATIC_ASSETS
-    /// 双向一致：加文件忘接线 → 页面静默 404、缺脚本缺样式；删文件留死路由
-    /// → 同样 404。拆分后的接线契约由这一条钉住，两头都查。
+    /// 骨架里的本地静态引用（href="/…"、src="/…"）必须与嵌入的文件树双向
+    /// 一致：加文件忘接线 → 页面静默 404；留死文件 → 永远不会被拉取。
     #[test]
     fn skeleton_asset_references_and_routes_agree() {
+        assert!(
+            Dist::get("index.html").is_some(),
+            "web/dist/index.html 必须存在"
+        );
+        let html = String::from_utf8_lossy(&index_html()).into_owned();
         let mut referenced = Vec::new();
         for needle in ["href=\"/", "src=\"/"] {
-            let mut rest: &str = INDEX_HTML;
+            let mut rest: &str = &html;
             while let Some(i) = rest.find(needle) {
                 let start = i + needle.len();
                 let end = rest[start..].find('"').expect("本地静态引用缺闭合引号");
@@ -102,47 +93,49 @@ mod tests {
 
         for p in &referenced {
             assert!(
-                STATIC_ASSETS.iter().any(|(route, ..)| route == p),
-                "骨架引用 {p} 没有对应静态路由，浏览器会拿到 404"
+                get(p.trim_start_matches('/')).is_some(),
+                "骨架引用 {p} 没有对应静态文件，浏览器会拿到 404"
             );
         }
-        // 每个静态路由都必须被骨架引用，否则是永远不会被拉取的死路由。
-        for (route, ..) in STATIC_ASSETS {
+        // index.html 自身是入口，其余文件必须被骨架引用。
+        for name in Dist::iter() {
+            if name == "index.html" {
+                continue;
+            }
+            let route = format!("/{name}");
             assert!(
-                referenced.iter().any(|p| p.as_str() == *route),
-                "静态路由 {route} 骨架里没有引用，是永远不会被拉取的死路由"
+                referenced.contains(&route),
+                "静态文件 {name} 骨架里没有引用，是永远不会被拉取的死文件"
             );
         }
     }
 
-    /// 骨架里不能再出现外链。
-    ///
-    /// 早先 Leaflet 走 unpkg：脚本被拦或不稳时，地图不初始化、后续交互跟着
-    /// 静默失效（#86 的现场，虽然那次真因是 boot.js 的语法错误）。前端资源
-    /// 全部随二进制走，这条钉住「没人再把外链加回来」。
+    /// 骨架里不能再出现外链。前端资源全部随二进制走。
     #[test]
     fn skeleton_has_no_external_references() {
+        let html = String::from_utf8_lossy(&index_html()).into_owned();
         for needle in ["src=\"http", "href=\"http", "url(http"] {
-            assert!(!INDEX_HTML.contains(needle), "骨架里还有外链: {needle}");
+            assert!(!html.contains(needle), "骨架里还有外链: {needle}");
         }
     }
 
     /// 骨架里不能有内联脚本：CSP 是 `script-src 'self'`，内联 `<script>` 会
     /// 被浏览器拦掉——不报错、不执行，只留一条 console 违规记录，最难发现。
-    /// 需要页面加载即执行的逻辑一律进 bundle。
     #[test]
     fn skeleton_has_no_inline_script() {
+        let html = String::from_utf8_lossy(&index_html()).into_owned();
         assert!(
-            !INDEX_HTML.contains("<script>"),
+            !html.contains("<script>"),
             "骨架里有内联 <script>，会被 CSP 拦掉"
         );
     }
 
-    /// 骨架里的 `<div>` / `</div>` 必须配平；多一个闭合标签会让 `#app` 提前结束。
+    /// 骨架里的 `<div>` / `</div>` 必须配平。
     #[test]
     fn skeleton_div_tags_are_balanced() {
-        let opens = INDEX_HTML.matches("<div").count();
-        let closes = INDEX_HTML.matches("</div>").count();
+        let html = String::from_utf8_lossy(&index_html()).into_owned();
+        let opens = html.matches("<div").count();
+        let closes = html.matches("</div>").count();
         assert_eq!(
             opens, closes,
             "骨架里 <div> 与 </div> 数量不一致（{opens} vs {closes}），#app 会提前闭合"
@@ -165,11 +158,6 @@ mod tests {
     }
 
     /// 空点集不能覆盖已查到的点位。
-    ///
-    /// 后端在手绘、操场、部分预览分支回的是 `checkpoints: []`，空数组在 JS
-    /// 里是 truthy，原来 `if (checkpoints) lastCheckpoints = checkpoints`
-    /// 会把已经查到的点位整个清空——图上点位全消失、手绘面板「点位 N/M」
-    /// 也归零。issue #4 报的「生成路线把点位刷走了」就是这个。
     #[test]
     fn empty_checkpoint_array_must_not_overwrite() {
         assert!(
@@ -184,18 +172,14 @@ mod tests {
 
     /// Vue 组件源码：app.js 是压缩产物，变量名会被缩短，源码级断言对着这里。
     fn map_view_source() -> &'static str {
-        include_str!("../../src/web/frontend/components/MapView.vue")
+        include_str!("frontend/components/MapView.vue")
     }
 
     fn run_panel_source() -> &'static str {
-        include_str!("../../src/web/frontend/components/RunPanel.vue")
+        include_str!("frontend/components/RunPanel.vue")
     }
 
     /// 多校区要有可切换的入口。
-    ///
-    /// 服务端对多校区学校会下发多个围栏，但界面原来只把它们并成一个视野框
-    /// （fitBounds），没有任何选择器——用户能用的场地只有锚点碰巧落在的
-    /// 那一个。issue #6 的「无法选用其他校区田径场」说的就是这个。
     #[test]
     fn multi_campus_selector_exists() {
         assert!(
@@ -210,7 +194,6 @@ mod tests {
             map_view_source().contains("window.__fences"),
             "下拉的 change 处理要能拿到围栏数组"
         );
-        // 选中后必须真的改锚点，否则 select_by_anchor 还是选原来那个
         assert!(
             map_view_source().contains("setPickLocation(gl, go, false)"),
             "选中校区后要把锚点挪过去"
@@ -234,14 +217,12 @@ mod tests {
 
     #[test]
     fn upstream_sinks_are_wrapped_by_esc() {
-        // 转义函数本体必须在页面里，且实体映射齐全
+        // 转义函数本体仍在经典脚本里（geo.js），实体映射齐全。
         assert!(console_js().contains("const esc ="));
         for ent in ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"] {
             assert!(console_js().contains(ent), "esc 实体映射缺失: {ent}");
         }
-        // 上游可控字段进入 innerHTML / 弹窗的拼接点必须走 esc()，漏包任一即红。
-        // 学期、账号、刷跑结果都改为 Vue 渲染，模板部分自动转义；RunPanel 的
-        // 预演/提交结果仍是动态 HTML 块，对着源码查。
+        // 刷跑结果仍是动态 HTML 块，对着未压缩的源码查。
         for sink in [
             "esc(r.fence.name)",
             "esc(r.issueSummary)",
@@ -250,7 +231,6 @@ mod tests {
         ] {
             assert!(run_panel_source().contains(sink), "缺少转义包裹: {sink}");
         }
-        // 地图的打卡点弹窗仍是 HTML 拼接（Leaflet popup），在 MapView 里。
         assert!(
             map_view_source().contains("esc(c.name)"),
             "MapView 的打卡点弹窗缺少转义"
@@ -267,7 +247,7 @@ mod tests {
     }
 
     /// 写操作必须有防重入：地图的禁区保存/网络自检用 busy 态，刷跑与账号面板
-    /// 用 Vue 的 submitting/busy ref（组件测试覆盖），都不能在结算前重复提交。
+    /// 用 Vue 的 submitting/busy ref（组件测试覆盖）。
     #[test]
     fn write_actions_guard_reentry() {
         assert!(map_view_source().contains("busy(btn, true)"));
@@ -277,11 +257,9 @@ mod tests {
     /// 按钮切换后持久化，并继续跟随系统变化（未手动选择时）。
     #[test]
     fn theme_switch_persists_choice_and_follows_system() {
-        let boot = STATIC_ASSETS
-            .iter()
-            .find(|(p, ..)| *p == "/js/theme-boot.js")
-            .map(|(_, body, _)| String::from_utf8_lossy(body).into_owned())
-            .expect("theme-boot.js 必须在静态资源表里");
+        let boot = Dist::get("js/theme-boot.js")
+            .map(|f| String::from_utf8_lossy(&f.data).into_owned())
+            .expect("js/theme-boot.js 必须在嵌入目录里");
         assert!(
             boot.contains("prefers-color-scheme: light"),
             "首屏没有跟随系统偏好的分支"
@@ -306,8 +284,9 @@ mod tests {
             js.contains("addEventListener('change'"),
             "没有跟随系统主题变化"
         );
+        let html = String::from_utf8_lossy(&index_html()).into_owned();
         assert!(
-            INDEX_HTML.matches("data-theme-toggle").count() >= 2,
+            html.matches("data-theme-toggle").count() >= 2,
             "登录页与顶栏都要有主题开关"
         );
     }
