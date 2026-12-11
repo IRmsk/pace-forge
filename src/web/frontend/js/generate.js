@@ -111,7 +111,7 @@ async function submitRun(p) {
       <div class="kv"><span>步频</span><b>${(r.cadence||0).toFixed(1)} 步/分</b></div>
       <div class="kv"><span>明细 key</span><b>${r.obsKeys || 0} 个已上传</b></div>
       ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono logpre" style="max-height:240px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}`;
-    loadRecords();
+    reloadRecords();
     loadAccounts({ force: true });
     revealResult();
   } catch (e) {

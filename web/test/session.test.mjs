@@ -17,36 +17,6 @@ async function setup(t) {
   return c;
 }
 
-test('T1 切号后，旧账号的迟到记录响应被丢弃', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-  c.enter('B');
-  await c.flush();
-  assert.equal(c.records.pending, 2);
-
-  c.records.respond({ records: [todayRecord()] }); // A 的响应，此时已经是 B
-  await c.flush();
-  assert.ok(!c.text('list').includes('9.88 km'), '旧账号记录不应写进新账号列表');
-  assert.match(c.text('list'), /加载中/);
-
-  c.records.respond({ records: [] }); // B 的正常响应
-  await c.flush();
-  assert.match(c.text('list'), /还没有跑步记录/);
-});
-
-test('T1b 同一账号的正常记录响应仍会写入', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-  c.records.respond({ records: [todayRecord()] });
-  await c.flush();
-
-  assert.match(c.text('list'), /9\.88 km/);
-});
-
 test('T3 切号后，旧账号的账号列表响应不改身份与倒计时', async (t) => {
   const c = await setup(t);
 
@@ -71,8 +41,6 @@ test('T3 切号后，旧账号的账号列表响应不改身份与倒计时', as
   assert.equal(c.read('sessionUid()'), 'B');
   assert.equal(c.text('statCountdownValue'), '—', '旧账号的提交冷却不应挂到新账号');
 
-  c.records.respond({ records: [] });
-  c.records.respond({ records: [] });
   await c.flush();
 });
 
@@ -95,7 +63,6 @@ test('T3b 同一账号的账号列表响应仍会更新倒计时', async (t) => 
   assert.equal(c.read('sessionUid()'), 'A');
   assert.match(c.text('statCountdownValue'), /后可提交/);
 
-  c.records.respond({ records: [] });
   await c.flush();
 });
 
@@ -125,7 +92,6 @@ test('T7 身份只取 /api/me，账号列表的 current 不改写身份', async 
   });
   assert.match(c.text('reviewSummary'), /Alice/);
 
-  c.records.respond({ records: [] });
   await c.flush();
 });
 
@@ -160,13 +126,12 @@ test('T4 提交进行中关闭确认层无效，请求结束后才关闭', async
   assert.equal(d.open, false, '请求结束后由成功路径关闭');
   assert.match(c.text('planOut'), /提交成功/);
 
-  // submitRun 成功后刷新记录与账号列表。
-  c.records.respond({ records: [] });
+  // submitRun 成功后刷新账号列表。
   c.accounts.respond({ current: 'A', count: 1, ready: 1, accounts: [] });
   await c.flush();
 });
 
-test('T5 定时器跨过午夜后按新日期重算今日里程', async (t) => {
+test('T5 状态条跨过午夜后按新日期重算今日里程', async (t) => {
   const c = await setup(t);
   const at = (d, h, mi, s) => new Date(2026, 11, d, h, mi, s).getTime();
 
@@ -174,16 +139,14 @@ test('T5 定时器跨过午夜后按新日期重算今日里程', async (t) => {
   c.enter('A');
   await c.flush();
 
-  c.records.respond({
-    records: [{
-      rrid: 1,
-      startTime: Math.floor(at(9, 23, 0, 0) / 1000),
-      totalDistance: 2000,
-      totalTime: 600,
-      complete: true,
-    }],
-  });
-  await c.flush();
+  // 记录面板在 Vue 里；这里直接喂状态条，验证的是「今日」的日期口径。
+  c.window.setTodayRecords([{
+    rrid: 1,
+    startTime: Math.floor(at(9, 23, 0, 0) / 1000),
+    totalDistance: 2000,
+    totalTime: 600,
+    complete: true,
+  }]);
   assert.match(c.text('statCountdownValue'), /已跑 2\.00 km/);
 
   // 定时器下一次触发时已经跨到第二天，昨天的记录不能算进今天。
@@ -213,7 +176,6 @@ test('T6 地图点选与清空锚点同步状态条和输入框', async (t) => {
   c.document.getElementById('llLat').dispatchEvent(new c.window.Event('input'));
   assert.equal(c.text('statAnchor'), '30.5, 114.3');
 
-  c.records.respond({ records: [] });
   await c.flush();
 });
 
@@ -230,7 +192,7 @@ test('T8 退出账号不清掉主题偏好', async (t) => {
   // 主题是用户设置，不属于登录态；清掉它等于每次退出都把配色重置回系统默认。
   assert.equal(c.window.localStorage.getItem('pace.theme'), 'light');
 });
-test('T9 没有当前账号时直接进工作台，不请求记录', async (t) => {
+test('T9 没有当前账号时直接进工作台', async (t) => {
   const c = await setup(t);
   await c.flush();
 
@@ -238,8 +200,6 @@ test('T9 没有当前账号时直接进工作台，不请求记录', async (t) =
   assert.equal(c.document.getElementById('app').style.display, 'block');
   assert.equal(c.document.getElementById('login').style.display, 'none');
   assert.match(c.text('uname'), /未选择数据范围/);
-  assert.match(c.text('list'), /未选择数据范围/);
-  assert.equal(c.records.pending, 0, '没有数据范围时不该请求记录');
 });
 
 test('T10 退出当前账号后留在工作台，账号列表仍可用', async (t) => {
@@ -247,7 +207,6 @@ test('T10 退出当前账号后留在工作台，账号列表仍可用', async (
   c.setMe({ id: 'A', uid: 'A', name: 'Alice' });
   const p = c.window.boot();
   await c.flush();
-  c.records.respond({ records: [] });
   c.accounts.respond({
     count: 1, ready: 1,
     accounts: [{ id: 'A', current: true, label: 'Alice', loggedIn: true, hasPassword: true }],
@@ -265,7 +224,6 @@ test('T10 退出当前账号后留在工作台，账号列表仍可用', async (
   assert.equal(c.read('sessionUid()'), '');
   assert.equal(c.document.getElementById('app').style.display, 'block');
   assert.equal(c.document.getElementById('login').style.display, 'none');
-  assert.match(c.text('list'), /未选择数据范围/);
 
   c.accounts.respond({
     count: 1, ready: 0,

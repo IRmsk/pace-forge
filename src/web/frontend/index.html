@@ -6,6 +6,7 @@
 <title>运动世界校园 · 控制台</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/console.css">
+<link rel="stylesheet" href="/assets/app.css">
 </head>
 <body>
 
@@ -339,10 +340,14 @@
             <p>本学期</p>
           </div>
         </div>
-        <div id="list"><div class="empty"><span class="spin"></span> 加载记录…</div></div>
+        <!-- Vue 接管记录列表与单条详情；App.vue 用 Teleport 渲染到这里。 -->
+        <div id="vue-records"></div>
       </section>
     </div>
   </main>
+
+  <!-- Vue 接管设置面板；App.vue 用 Teleport 渲染到这里。 -->
+  <div id="vue-settings"></div>
 
   <!-- Vue 应用挂载点：迁移期与旧面板并存，面板逐一接管到这里。 -->
   <div id="vue-root"></div>
@@ -353,10 +358,11 @@
      const/let 不提升，后面的文件直接引用 core.js 的绑定，不能乱。 -->
 <script src="/js/core.js"></script>
 <script src="/js/session.js"></script>
+<script src="/js/geo.js"></script>
+<script src="/js/pacing.js"></script>
 <script src="/js/generate.js"></script>
 <script src="/js/map.js"></script>
 <script src="/js/draw.js"></script>
-<script src="/js/records.js"></script>
 <script src="/js/boot.js"></script>
 <script src="/js/app.js"></script>
 </body>

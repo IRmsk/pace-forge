@@ -75,7 +75,6 @@ export async function createConsole() {
   let meResponse = respond({ ok: false, error: '未登录', kind: 'auth' }, 401);
   route('/api/me', () => meResponse);
 
-  const records = deferred(route.bind(null, '/api/records'));
   // 账号概况单独匹配，别让它落进账号列表的队列里。
   route(/\/api\/accounts\/[^/]+\/summary$/, () => respond({ ok: true, data: {} }));
   const accounts = deferred(route.bind(null, '/api/accounts'));
@@ -117,7 +116,6 @@ export async function createConsole() {
     route,
     /// 构造与 api() 读取方式一致的响应体。
     respond,
-    records,
     accounts,
     run,
     enter,

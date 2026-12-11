@@ -1,6 +1,19 @@
 /* 地图初始化、校区定位、选点与坐标系换算。加载顺序约束见 js/core.js 头注释。 */
 /* ---------- 地图 ---------- */
 let map, layer, marker, previewLayer;
+/* 记录详情的地图部分：清掉上一次的轨迹层，画线并定位。
+ * 记录面板在 Vue 里，列表点击后调用这里（迁移期桥接，地图迁到 Vue 后移除）。 */
+function drawRecordTrack(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return;
+  if (!map) initMap();
+  if (!map) return;
+  layer.clearLayers();
+  const line = L.polyline(pts, { color: '#4493f8', weight: 4, opacity: .9 }).addTo(layer);
+  L.circleMarker(pts[0], { radius: 6, color: '#3fb950', fillOpacity: 1 }).addTo(layer);
+  L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#f85149', fillOpacity: 1 }).addTo(layer);
+  map.fitBounds(line.getBounds(), { padding: [24, 24] });
+  map.invalidateSize();
+}
 function initMap() {
   if (map) return;
   // 和 App 用同一套底图：App 里就是高德（DEX 里 com/amap/api/ 2564 处、

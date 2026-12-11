@@ -154,6 +154,9 @@ if (window.matchMedia) {
 }
 
 /* ---------- 进入主界面 ---------- */
+/* 记录列表与详情由 Vue 渲染：这里只通知它刷新，拉完再把行数据回传给状态条。 */
+const reloadRecords = () => document.dispatchEvent(new CustomEvent('pace:records-reload'));
+
 /// 工作台有数据范围时：写身份、加载该账号的记录。
 function enter(me) {
   // 身份只在这里落库；换号时 applySession 负责递增代次并清空上一账号的状态。
@@ -168,7 +171,7 @@ function enter(me) {
   info.textContent = [me.campus_name, me.depart, me.grade_class].filter(Boolean).join(' · ') || '—';
   info.title = '';
   initMap();
-  loadRecords();
+  reloadRecords();
   loadEgress();
   // 身份变化时 applySession 已清空状态；这里统一重绘一次，避免各写入点自己记得同步。
   renderStatus();
@@ -190,7 +193,7 @@ function enterWorkspace(reason) {
     ? `当前账号加载失败：${reason}`
     : '在账号列表点「查看」，选一个账号';
   info.title = reason || '';
-  $('list').innerHTML = '<div class="empty">未选择数据范围 · 在账号列表点「查看」</div>';
+  reloadRecords();
   initMap();
   loadEgress();
   renderStatus();
@@ -292,7 +295,7 @@ $('lock').onclick = () => {
 };
 
 $('reload').onclick = () => {
-  if (sessionUid()) loadRecords();
+  reloadRecords();
   loadAccounts({ force: true });
 };
 

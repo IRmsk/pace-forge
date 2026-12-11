@@ -109,6 +109,11 @@ function setTodayRecords(rows) {
   renderStatus();
 }
 
+// 记录面板由 Vue 渲染：它拉完当前代次的记录后，把行数据交回来算「今日」。
+document.addEventListener('pace:records-loaded', e => {
+  setTodayRecords(e.detail?.rows || []);
+});
+
 /// 停止状态条倒计时。换号或页面销毁时调用，避免定时器继续跑。
 function stopSessionTimers() {
   if (statusCountdownTimer) {

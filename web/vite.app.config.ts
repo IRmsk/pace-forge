@@ -32,7 +32,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         entryFileNames: 'js/app.js',
-        assetFileNames: 'assets/[name][extname]',
+        // 组件的 scoped 样式统一叫 app.css；文件名不带 hash 是产物可复现的要求。
+        assetFileNames: (info) =>
+          (info.names || []).some((n) => n.endsWith('.css'))
+            ? 'assets/app.css'
+            : 'assets/[name][extname]',
       },
     },
   },

@@ -77,3 +77,68 @@ export interface SemesterState {
   summaryError?: string;
   goalError?: string;
 }
+
+/// GET /api/records 的单条记录。服务端字段名有米/公里两套口径，格式化时统一。
+export interface RecordRow {
+  rrid?: number | string;
+  id?: number | string;
+  recordId?: number | string;
+  startTime?: number | string;
+  start_time?: number | string;
+  totalDistance?: number;
+  totalDis?: number;
+  total_distance?: number;
+  distance?: number;
+  distanceKm?: number;
+  totalTime?: number;
+  total_time?: number;
+  runTime?: number;
+  complete?: boolean;
+  completed?: boolean;
+  isValid?: boolean;
+  is_valid?: boolean;
+  [key: string]: unknown;
+}
+
+/// GET /api/record/{rrid} 的详情；OBS 相关字段用来拼 objectKey。
+export interface RecordDetail {
+  rrid?: number | string;
+  id?: number | string;
+  recordId?: number | string;
+  uuid?: string;
+  runUuid?: string;
+  run_uuid?: string;
+  fileId?: string;
+  uid?: string;
+  sportType?: number;
+  startTime?: number | string;
+  start_time?: number | string;
+  totalDistance?: number;
+  totalDis?: number;
+  total_distance?: number;
+  validDistance?: number;
+  validDis?: number;
+  valid_distance?: number;
+  totalTime?: number;
+  total_time?: number;
+  validTime?: number;
+  valid_time?: number;
+  calorie?: number;
+  avgStepFreq?: number;
+  avg_step_freq?: number;
+  stepFreq?: number;
+  unCompleteReason?: string;
+  uncomplete_reason?: string;
+  reasonList?: Array<{ complete?: boolean; reason?: string }>;
+  jsonFromObs?: number;
+  [key: string]: unknown;
+}
+
+/// /api/records 的外层字段在不同版本里换过名字，读取时逐个找数组。
+export interface RecordsPayload {
+  records?: RecordRow[];
+  list?: RecordRow[];
+  rows?: RecordRow[];
+  data?: RecordRow[];
+  items?: RecordRow[];
+}

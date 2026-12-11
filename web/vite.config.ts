@@ -24,7 +24,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 const FRONTEND = resolve(import.meta.dirname, '../src/web/frontend');
 /* 与旧骨架 <script src> 顺序一致；core.js 的顶层绑定被后面文件直接引用。 */
-const ORDER = ['core', 'session', 'generate', 'map', 'draw', 'records', 'boot'];
+const ORDER = ['core', 'session', 'geo', 'pacing', 'generate', 'map', 'draw', 'boot'];
 const LEAFLET = [
   'leaflet.js',
   'leaflet.css',
@@ -37,6 +37,8 @@ const LEAFLET = [
 ];
 const CSS_TAG = '<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">';
 const JS_TAG = '<script src="/vendor/leaflet/leaflet.js"></script>';
+// Vue 组件的 scoped 样式由 app 构建单独产出，骨架只负责引用；旧构建不处理它。
+const APP_CSS_TAG = '<link rel="stylesheet" href="/assets/app.css">';
 
 function classicBundle(): Plugin {
   return {
@@ -50,6 +52,7 @@ function classicBundle(): Plugin {
         return html
           .replace(CSS_TAG, '<!--PACE_LEAFLET_CSS-->')
           .replace(JS_TAG, '<!--PACE_LEAFLET_JS-->')
+          .replace(APP_CSS_TAG, '<!--PACE_APP_CSS-->')
           .replace(/[ \t]*<script src="\/js\/[a-z]+\.js"><\/script>\r?\n/g, '');
       },
     },
@@ -90,6 +93,7 @@ function restoreLeaflet(): Plugin {
         return html
           .replace('<!--PACE_LEAFLET_CSS-->', CSS_TAG)
           .replace('<!--PACE_LEAFLET_JS-->', JS_TAG)
+          .replace('<!--PACE_APP_CSS-->', APP_CSS_TAG)
           .replace('</head>', '<script src="/js/theme-boot.js"></script>\n</head>')
           .replace(
             '</body>',

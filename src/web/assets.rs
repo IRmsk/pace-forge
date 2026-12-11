@@ -38,6 +38,12 @@ pub(super) const STATIC_ASSETS: &[(&str, &[u8], &str)] = &[
         include_str!("../../web/dist/assets/console.css").as_bytes(),
         "text/css; charset=utf-8",
     ),
+    // Vue 组件的 scoped 样式（vite.app.config.ts 的产物，文件名固定为 app.css）。
+    (
+        "/assets/app.css",
+        include_str!("../../web/dist/assets/app.css").as_bytes(),
+        "text/css; charset=utf-8",
+    ),
     // 七个经典 script 由 web/vite.config.js 按骨架顺序拼成单文件；
     // 顺序约束在构建侧的 ORDER 列表，改顺序要同步改那里。
     (

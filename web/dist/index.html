@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>运动世界校园 · 控制台</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/assets/app.css">
   <link rel="stylesheet" crossorigin href="/assets/console.css">
 <script src="/js/theme-boot.js"></script>
 </head>
@@ -340,10 +341,14 @@
             <p>本学期</p>
           </div>
         </div>
-        <div id="list"><div class="empty"><span class="spin"></span> 加载记录…</div></div>
+        <!-- Vue 接管记录列表与单条详情；App.vue 用 Teleport 渲染到这里。 -->
+        <div id="vue-records"></div>
       </section>
     </div>
   </main>
+
+  <!-- Vue 接管设置面板；App.vue 用 Teleport 渲染到这里。 -->
+  <div id="vue-settings"></div>
 
   <!-- Vue 应用挂载点：迁移期与旧面板并存，面板逐一接管到这里。 -->
   <div id="vue-root"></div>
