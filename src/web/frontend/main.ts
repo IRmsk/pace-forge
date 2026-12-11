@@ -1,5 +1,4 @@
 /* Vue 应用入口：创建应用并挂到骨架里的 #vue-root。 */
-import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 import App from './App.vue';
 import { installDesktopShell } from './lib/desktop-shell';
@@ -19,4 +18,4 @@ import { installDesktopShell } from './lib/desktop-shell';
 
 installDesktopShell();
 
-createApp(App).use(createPinia()).mount('#vue-root');
+createApp(App).mount('#vue-root');
