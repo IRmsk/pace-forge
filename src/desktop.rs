@@ -15,7 +15,7 @@ use std::thread;
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
-use tao::window::{Window, WindowBuilder};
+use tao::window::{Theme, Window, WindowBuilder};
 use wry::WebViewBuilder;
 
 use crate::error::{Error, ErrorKind};
@@ -120,8 +120,18 @@ pub fn run() -> Result<(), Error> {
         .build(&event_loop)
         .map_err(|e| ErrorKind::client(format!("创建窗口失败: {e}")))?;
 
+    // 首帧背景色跟系统主题一致，避免打开瞬间闪一块白（浅色主题下是浅底）。
+    let background: wry::RGBA = match window.theme() {
+        Theme::Dark => (0x0f, 0x11, 0x15, 0xff),
+        Theme::Light => (0xf2, 0xf4, 0xf8, 0xff),
+    };
     let webview = WebViewBuilder::new()
-        .with_url(&url)
+        // shell=desktop 让页面切到桌面外壳的排版与字体，见 console.css 末尾。
+        .with_url(format!("{url}?shell=desktop"))
+        .with_background_color(background)
+        // WebView2 的浏览器快捷键（Ctrl+P / Ctrl+F / Ctrl+滚轮）在这里没有意义，
+        // 关掉之后刷新与缩放由页面自己接管。
+        .with_browser_accelerator_keys(false)
         .build(&window)
         .map_err(|e| {
             ErrorKind::client(format!(

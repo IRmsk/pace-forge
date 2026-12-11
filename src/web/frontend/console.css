@@ -598,3 +598,42 @@ input[type="password"]::-ms-clear { display: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* ---------- 桌面外壳（?shell=desktop） ----------
+ * 只换排版与手感，不改结构：Windows 的 UI 字体比网页字体更紧凑；控件半径
+ * 收小一档；正文不允许拖选（输入框与需要复制的字段除外）；滚动条按桌面应用
+ * 的宽度画。网页版不受影响。
+ */
+html[data-shell="desktop"] {
+  --r-card: 8px;
+  --r-ctl: 6px;
+}
+
+html[data-shell="desktop"] body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, sans-serif;
+  user-select: none;
+}
+
+html[data-shell="desktop"] input,
+html[data-shell="desktop"] textarea,
+html[data-shell="desktop"] pre,
+html[data-shell="desktop"] .mono,
+html[data-shell="desktop"] .rec .rid {
+  user-select: text;
+}
+
+html[data-shell="desktop"] a { text-decoration: none; }
+
+html[data-shell="desktop"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-shell="desktop"] ::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+}
+html[data-shell="desktop"] ::-webkit-scrollbar-thumb:hover { background-color: var(--dim2); }
+html[data-shell="desktop"] ::-webkit-scrollbar-track { background: transparent; }
+
+html[data-shell="desktop"] :focus { outline: none; }
+html[data-shell="desktop"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
