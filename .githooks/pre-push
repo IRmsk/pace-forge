@@ -31,7 +31,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     0000000000000000000000000000000000000000) continue ;;
   esac
   case "$remote_ref" in
-    refs/tags/v*) preflight "${remote_ref#refs/tags/}" ;;
+    refs/tags/v*)
+      tag=${remote_ref#refs/tags/}
+      # 把历史 tag 推到新远端（搬迁、恢复备份）时，旧版本天然通不过今天的内容
+      # 检查。这种场景显式放行，普通发版不会用到这个开关。
+      if [ "${PACE_FORGE_ALLOW_HISTORY_TAGS:-}" = "1" ]; then
+        echo "pre-push: 跳过历史 tag $tag 的预检" >&2
+        continue
+      fi
+      preflight "$tag"
+      ;;
   esac
 done
 

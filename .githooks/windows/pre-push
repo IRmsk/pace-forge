@@ -1,6 +1,7 @@
 #!/usr/bin/python
 """Intercept v* tag pushes with the release preflight (Git for Windows hooks)."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,9 @@ def main() -> int:
         if not remote_ref.startswith("refs/tags/v"):
             continue
         tag = remote_ref[len("refs/tags/") :]
+        if os.environ.get("PACE_FORGE_ALLOW_HISTORY_TAGS") == "1":
+            print(f"pre-push: skipping history tag {tag}", file=sys.stderr)
+            continue
         result = subprocess.run([sys.executable, preflight, "--tag", tag, "--pushing"])
         if result.returncode != 0:
             return result.returncode
