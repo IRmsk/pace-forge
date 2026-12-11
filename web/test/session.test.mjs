@@ -47,54 +47,6 @@ test('T1b 同一账号的正常记录响应仍会写入', async (t) => {
   assert.match(c.text('list'), /9\.88 km/);
 });
 
-test('T2 切号后，旧账号的迟到学期响应被丢弃', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-  c.document.getElementById('semBtn').click();
-  await c.flush();
-
-  c.enter('B');
-  await c.flush();
-  assert.equal(c.semester.pending, 1);
-
-  c.semester.respond({
-    summary: { semesterValidDis: 500000 },
-    goal: { targetDis: 1000000 },
-  });
-  await c.flush();
-
-  assert.equal(c.text('statKm'), '—', '旧账号的学期里程不应写入状态条');
-  // 首次进入也走同一段清理，文案不假定「用户切过号」。
-  assert.match(c.text('semOut'), /查学期/);
-
-  c.records.respond({ records: [] }); // A 的记录
-  c.records.respond({ records: [] }); // B 的记录
-  await c.flush();
-});
-
-test('T2b 同一账号的学期响应仍会写入状态条', async (t) => {
-  const c = await setup(t);
-
-  c.enter('A');
-  await c.flush();
-  c.document.getElementById('semBtn').click();
-  await c.flush();
-
-  c.semester.respond({
-    summary: { semesterValidDis: 500000 },
-    goal: { targetDis: 1000000 },
-  });
-  await c.flush();
-
-  assert.match(c.text('statKm'), /500\.00 km/);
-  assert.match(c.text('statGoal'), /1000\.0 km/);
-
-  c.records.respond({ records: [] });
-  await c.flush();
-});
-
 test('T3 切号后，旧账号的账号列表响应不改身份与倒计时', async (t) => {
   const c = await setup(t);
 

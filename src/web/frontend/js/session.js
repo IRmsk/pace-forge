@@ -132,9 +132,8 @@ function resetAccountStatus() {
   if (goal) goal.textContent = '待查询';
   const bar = $('statBar');
   if (bar) bar.style.width = '0%';
-  const semOut = $('semOut');
-  // 首次进控制台也会走到这里，不能写「切换账号后」——用户根本没切过号。
-  if (semOut) semOut.innerHTML = '<div class="hint">点顶部「查学期」加载</div>';
+  // 学期面板由 Vue 组件渲染：通知它清空，同时递增它的请求代次。
+  document.dispatchEvent(new CustomEvent('pace:session-reset'));
 }
 
 function setCountdown(lastSubmitMs) {

@@ -517,58 +517,27 @@ $('planBtn').onclick = async () => {
     busy(btn, false);
   }
 };
-/* ---------- 记分跑：学期进度 ---------- */
-$('semBtn').onclick = async () => {
+
+/* ---------- 记分跑：学期进度（设置面板由 Vue 组件渲染） ---------- */
+$('semBtn').onclick = () => {
   const btn = $('semBtn');
   if (!sessionUid()) {
-    $('settingsPanel').open = true;
-    $('semOut').innerHTML = '<div class="msg err">先在账号列表点「查看」，选择要查询的账号</div>';
+    document.dispatchEvent(new CustomEvent('pace:semester-message', {
+      detail: { text: '先在账号列表点「查看」，选择要查询的账号', error: true }
+    }));
     return;
   }
-  // 查询期间可能切账号；响应回来时若代次已变，整段丢弃，避免写入上一账号的数据。
-  const token = sessionToken();
   btn.disabled = true;
-  $('settingsPanel').open = true;
-  $('semOut').innerHTML = '<div class="hint"><span class="spin"></span> 查询中…</div>';
-  try {
-    const r = await api('/api/semester');
-    if (!sessionIsCurrent(token)) return;
-    if (r.summaryError) {
-      $('semOut').innerHTML = `<div class="msg err">${esc(r.summaryError)}</div>`;
-      return;
-    }
-    const sm = r.summary || {};
-    const g = r.goal || {};
-    const done = sm.semesterValidDis || 0;
-    const target = g.targetDis || 0;
-    syncSemesterStatus(done, target);
-    const pct = target > 0 ? Math.min(100, done / target * 100) : 0;
-    $('semOut').innerHTML = `
-      <div class="kv"><span>学期</span><b>${esc(sm.sname || '—')}</b></div>
-      <div class="kv"><span>有效里程</span><b>${(done/1000).toFixed(2)} km</b></div>
-      <div class="kv"><span>累计里程</span><b>${((sm.semesterDis||0)/1000).toFixed(2)} km</b></div>
-      ${(g.goalMethod === 2 && !(sm.semesterCount || 0)) ? `
-      <div class="kv"><span>次数</span><b class="warn">本校按里程考核，服务端不统计次数</b></div>` : `
-      <div class="kv"><span>有效次数</span><b>${sm.semesterValidCount || 0} 次</b></div>
-      <div class="kv"><span>累计次数</span><b>${sm.semesterCount || 0} 次</b></div>`}
-      <div class="kv"><span>有效率</span><b class="${(sm.validRatio||0) < 0.9 ? 'warn' : 'ok'}">${((sm.validRatio||0)*100).toFixed(1)}%</b></div>
-      ${target > 0 ? `
-        <div class="kv"><span>目标</span><b>${(target/1000).toFixed(1)} km / ${g.targetCount || 0} 次</b></div>
-        <div class="kv"><span>还差</span><b class="${pct >= 100 ? 'ok' : 'warn'}">${Math.max(0, (target-done)/1000).toFixed(2)} km</b></div>
-        <div class="kv"><span>学期剩余</span><b class="${g.daysLeft < 7 ? 'err' : ''}">${g.daysLeft >= 0 ? g.daysLeft + ' 天' : '已结束'}</b></div>
-        <div style="margin-top:10px;height:8px;background:var(--line-soft);border-radius:4px;overflow:hidden">
-          <div style="width:${pct}%;height:100%;background:${pct>=100?'var(--ok)':'var(--accent)'}"></div>
-        </div>
-        <div class="hint" style="margin-top:6px">完成 ${pct.toFixed(1)}%</div>
-      ` : '<div class="hint" style="margin-top:8px">未取到学期目标</div>'}
-      ${r.goalError ? `<div class="msg warn" style="margin-top:6px">${esc(r.goalError)}</div>` : ''}`;
-  } catch (e) {
-    if (!sessionIsCurrent(token)) return;
-    $('semOut').innerHTML = `<div class="msg err">${esc(e.message)}</div>`;
-  } finally {
-    btn.disabled = false;
-  }
+  document.dispatchEvent(new CustomEvent('pace:semester-query'));
 };
+// 组件查完学期后把结果交给状态条；状态条迁到 Vue 后这层桥接一起删除。
+document.addEventListener('pace:semester-status', e => {
+  syncSemesterStatus(e.detail.done, e.detail.target);
+});
+document.addEventListener('pace:semester-settled', () => {
+  const btn = $('semBtn');
+  if (btn) btn.disabled = false;
+});
 
 /* 「更多状态」是 details，默认点外面不会收起；点空白或按 Esc 关掉。 */
 document.addEventListener('click', e => {
@@ -717,9 +686,8 @@ function resetAccountStatus() {
   if (goal) goal.textContent = '待查询';
   const bar = $('statBar');
   if (bar) bar.style.width = '0%';
-  const semOut = $('semOut');
-  // 首次进控制台也会走到这里，不能写「切换账号后」——用户根本没切过号。
-  if (semOut) semOut.innerHTML = '<div class="hint">点顶部「查学期」加载</div>';
+  // 学期面板由 Vue 组件渲染：通知它清空，同时递增它的请求代次。
+  document.dispatchEvent(new CustomEvent('pace:session-reset'));
 }
 
 function setCountdown(lastSubmitMs) {
@@ -929,181 +897,6 @@ function fenceIsGcj(f) {
   return !!(f && Array.isArray(f.ringGcj) && f.ringGcj.length);
 }
 
-  // ── 网络出口（代理） ──────────────────────────────────────────────
-  // 保存后重建所有 client，提交链路下一次请求就走新出口；探测接口本身仍直连。
-  async function egLoad() {
-    try {
-      const d = await api('/api/egress-ip');
-      $('egIp').textContent = d.ok ? `${d.ip}（${d.source}）` : '未知';
-      $('egProxy').textContent = d.proxy || '未设置（直连）';
-      $('egProxy').className = d.proxy ? 'ok' : 'hint';
-    } catch (e) {
-      $('egIp').textContent = '读取失败';
-    }
-  }
-  async function egSave(proxy) {
-    try {
-      const d = await api('/api/egress', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ proxy })
-      });
-      $('egMsg').className = 'msg ok';
-      $('egMsg').textContent = `${d.note}（重建 ${d.rebuilt} 个会话）`;
-      await egLoad();
-    } catch (e) {
-      $('egMsg').className = 'msg err';
-      $('egMsg').textContent = '保存失败：' + e.message;
-    }
-  }
-  if ($('egInput')) {
-    $('egSave').onclick = () => {
-      const v = $('egInput').value.trim();
-      $('egMsg').textContent = '';
-      egSave(v || null);
-    };
-    $('egProbe').onclick = () => { egLoad(); };
-    egLoad();
-  }
-
-  // ── 硬跑闸门 ──────────────────────────────────────────────────────
-  // 手机端改不了环境变量，这两道闸门必须在界面上能开关；状态存服务端，
-  // 换浏览器也一致。
-  function gateRender(d) {
-    $('gateDaily').checked = !!d.ignoreDailyLimit;
-    $('gateCheat').checked = !!d.ignoreCheatFlag;
-    const cfg = d.fromConfig || {};
-    $('gateDaily').disabled = !!cfg.ignoreDailyLimit;
-    $('gateCheat').disabled = !!cfg.ignoreCheatFlag;
-    $('gateDaily').title = cfg.ignoreDailyLimit ? 'config.toml 或环境变量已打开' : '';
-    $('gateCheat').title = cfg.ignoreCheatFlag ? 'config.toml 或环境变量已打开' : '';
-  }
-  async function gateLoad() {
-    try {
-      gateRender(await api('/api/gates'));
-    } catch (e) {
-      $('gateMsg').className = 'msg err';
-      $('gateMsg').textContent = '读取失败：' + e.message;
-    }
-  }
-  if ($('gatePanel')) {
-    $('gateSave').onclick = async () => {
-      $('gateMsg').textContent = '';
-      try {
-        const d = await api('/api/gates', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ignoreDailyLimit: $('gateDaily').checked,
-            ignoreCheatFlag: $('gateCheat').checked
-          })
-        });
-        gateRender(d);
-        $('gateMsg').className = 'msg ok';
-        $('gateMsg').textContent = d.note || '已保存';
-      } catch (e) {
-        $('gateMsg').className = 'msg err';
-        $('gateMsg').textContent = '保存失败：' + e.message;
-      }
-    };
-    gateLoad();
-  }
-
-  // ── 设备机型（按品牌分组的两个下拉） ──────────────────────────────
-  // 品牌 → 机型 两级联动，平台单独一个下拉（内置 17 条）。
-  // 只改 cpuModel，不动 device_id；映射按账号落在本机。
-  const DEV = { brands: [], platforms: [], model: '' };
-  function devRender(d) {
-    DEV.model = d.model || '';
-    $('devCpu').textContent = d.cpuModel || 'arm64-v8a';
-    const hit = d.catalogHit;
-    $('devSrc').textContent = d.model
-      ? `${d.model}${hit ? ` · ${hit.brand} ${hit.name}` : '（官方目录未收录）'}`
-      : '未设置（ABI 兜底）';
-    $('devSrc').className = d.abiFallback ? 'hint' : 'ok';
-  }
-  function devFillSelect(el, placeholder, items, labelOf, valueOf) {
-    el.innerHTML = '';
-    el.appendChild(new Option(placeholder, ''));
-    for (const it of items) el.appendChild(new Option(labelOf(it), valueOf(it)));
-  }
-  async function devInit() {
-    try {
-      const d = await api('/api/device');
-      DEV.brands = d.brands || [];
-      DEV.platforms = d.platforms || [];
-      devRender(d);
-      devFillSelect($('devBrand'), '品牌…', DEV.brands,
-        b => `${b.name}（${b.count}）`, b => b.name);
-      devFillSelect($('devPlatformSel'), '平台（可选）', DEV.platforms,
-        p => `${p.name}（${p.code} → ${p.soc}）`, p => p.code);
-      // 当前机型所属品牌预选，省得每次重新找
-      if (d.catalogHit) {
-        const opt = [...$('devBrand').options].find(o => o.value.toLowerCase() === String(d.catalogHit.brand).toLowerCase());
-        if (opt) { $('devBrand').value = opt.value; await devPickBrand(opt.value); }
-      }
-    } catch (e) {
-      $('devMsg').className = 'msg err';
-      $('devMsg').textContent = '读取机型列表失败：' + e.message;
-    }
-  }
-  async function devPickBrand(brand) {
-    const sel = $('devModel');
-    if (!brand) { devFillSelect(sel, '先选品牌', [], () => '', () => ''); return; }
-    sel.innerHTML = '';
-    sel.appendChild(new Option('加载中…', ''));
-    try {
-      const d = await api('/api/device?brand=' + encodeURIComponent(brand));
-      devFillSelect(sel, '机型…', d.results || [],
-        r => `${r.name} · ${r.model}`, r => r.model);
-    } catch (e) {
-      devFillSelect(sel, '读取失败', [], () => '', () => '');
-      $('devMsg').className = 'msg err';
-      $('devMsg').textContent = e.message;
-    }
-  }
-  async function devSave(model, platform) {
-    try {
-      const d = await api('/api/device', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, platform: platform || undefined })
-      });
-      devRender(d);
-      $('devMsg').className = 'msg ok';
-      $('devMsg').textContent = d.note || '已保存';
-    } catch (e) {
-      $('devMsg').className = 'msg err';
-      $('devMsg').textContent = '保存失败：' + e.message;
-    }
-  }
-  if ($('devBrand')) {
-    // 搜索直接用目录检索，输什么都在列表里出现；清空就回到按品牌浏览。
-    let devTimer = null;
-    $('devSearch').oninput = () => {
-      clearTimeout(devTimer);
-      const q = $('devSearch').value.trim();
-      devTimer = setTimeout(async () => {
-        if (!q) { await devPickBrand($('devBrand').value); return; }
-        try {
-          const d = await api('/api/device?q=' + encodeURIComponent(q));
-          devFillSelect($('devModel'), '搜索结果', d.results || [],
-            r => `${r.name} · ${r.model}`, r => r.model);
-        } catch (e) {
-          $('devMsg').className = 'msg err';
-          $('devMsg').textContent = e.message;
-        }
-      }, 300);
-    };
-    $('devBrand').onchange = () => { $('devSearch').value = ''; devPickBrand($('devBrand').value); };
-    $('devApply').onclick = () => {
-      const model = $('devModel').value;
-      if (!model) { $('devMsg').className = 'msg err'; $('devMsg').textContent = '先选一个机型'; return; }
-      devSave(model, $('devPlatformSel').value);
-    };
-    $('devClear').onclick = () => {
-      $('devMsg').textContent = '';
-      devSave(null);
-    };
-    devInit();
-  }
 
 function drawPreview(coords, fence, checkpoints) {
   if (!map) return;

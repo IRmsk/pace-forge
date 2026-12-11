@@ -7,7 +7,7 @@
   "packageManager": "pnpm@12.23.0",
   "scripts": {
     "build": "vite build && vite build --config vite.app.config.ts",
-    "test": "pnpm run build && node --test \"test/*.test.mjs\"",
+    "test": "pnpm run build && node --test \"test/*.test.mjs\" && vitest run",
     "check": "biome check ../src/web/frontend ../web && vue-tsc --noEmit"
   },
   "devDependencies": {

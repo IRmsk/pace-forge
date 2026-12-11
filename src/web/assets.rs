@@ -299,7 +299,8 @@ mod tests {
         for ent in ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"] {
             assert!(console_js().contains(ent), "esc 实体映射缺失: {ent}");
         }
-        // 上游可控字段进入 innerHTML / 弹窗的拼接点必须走 esc()，漏包任一即红
+        // 上游可控字段进入 innerHTML / 弹窗的拼接点必须走 esc()，漏包任一即红。
+        // 学期面板改为 Vue 模板渲染后不再拼 HTML（模板自动转义），这里不再列 sm.*。
         for sink in [
             "esc(r.fence.name)",
             "esc(c.name)",
@@ -309,7 +310,6 @@ mod tests {
             "esc(x.error)",
             "esc(r.issueSummary)",
             "esc(r.logs.join('\\n'))",
-            "esc(sm.sname",
             "esc(e.message)",
         ] {
             assert!(console_js().contains(sink), "缺少转义包裹: {sink}");

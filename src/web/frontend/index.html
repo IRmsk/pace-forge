@@ -344,54 +344,6 @@
     </div>
   </main>
 
-  <details class="panel settings-panel" id="settingsPanel">
-    <summary>更多设置</summary>
-    <div class="settings-body">
-      <section class="settings-section" id="devPanel">
-        <h3>设备机型 <span class="hint">cpuModel</span></h3>
-        <div class="kv"><span>当前发出</span><b id="devCpu">…</b></div>
-        <div class="kv"><span>机型来源</span><b id="devSrc" class="hint">未设置（ABI 兜底）</b></div>
-        <div class="runform">
-          <input id="devSearch" placeholder="搜型号：Xiaomi 13 / 2211133C" aria-label="搜索机型">
-          <select id="devBrand" aria-label="品牌"><option value="">品牌…</option></select>
-          <select id="devModel" aria-label="机型"><option value="">先选品牌</option></select>
-          <select id="devPlatformSel" aria-label="平台"><option value="">平台（可选）</option></select>
-          <button id="devApply">应用</button>
-          <button class="ghost" id="devClear">恢复 ABI</button>
-        </div>
-        <div id="devMsg" class="msg"></div>
-      </section>
-
-      <section class="settings-section" id="egressPanel">
-        <h3>网络出口</h3>
-        <div class="kv"><span>当前出口</span><b id="egIp">…</b></div>
-        <div class="kv"><span>代理</span><b id="egProxy" class="hint">未设置（直连）</b></div>
-        <div class="runform">
-          <input id="egInput" placeholder="http://host:port（留空 = 直连）" aria-label="代理地址">
-          <button id="egSave">保存</button>
-          <button class="ghost" id="egProbe">重新探测</button>
-        </div>
-        <div id="egMsg" class="msg"></div>
-      </section>
-
-      <section class="settings-section" id="gatePanel">
-        <h3>硬跑闸门</h3>
-        <p class="hint">两道闸门默认拦截提交。打开后仍会提交，流程日志里保留警告：每日上限超出部分不计入有效里程，违规名单会继续累计违规记录。</p>
-        <div class="runform">
-          <label class="check"><input id="gateDaily" type="checkbox"> 忽略每日上限</label>
-          <label class="check"><input id="gateCheat" type="checkbox"> 忽略违规名单</label>
-          <button id="gateSave">保存</button>
-        </div>
-        <div id="gateMsg" class="msg"></div>
-      </section>
-
-      <section class="settings-section" id="semPanel">
-        <h3>学期进度</h3>
-        <div id="semOut" class="planout"><div class="hint">点顶部「查学期」加载</div></div>
-      </section>
-    </div>
-  </details>
-
   <!-- Vue 应用挂载点：迁移期与旧面板并存，面板逐一接管到这里。 -->
   <div id="vue-root"></div>
 </div>

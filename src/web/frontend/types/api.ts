@@ -1,0 +1,79 @@
+/* 控制台 /api/* 的响应类型，字段名与 Rust 侧 DTO 一致。
+ * 可空性按服务端实际返回标注：接口失败或缺数据时这些字段可能直接缺席。 */
+
+export interface DeviceBrand {
+  name: string;
+  count: number;
+}
+
+export interface DevicePlatform {
+  name: string;
+  code: string;
+  soc: string;
+}
+
+export interface DeviceCatalogHit {
+  name: string;
+  brand: string;
+  codename?: string;
+}
+
+export interface DeviceCatalogEntry {
+  model: string;
+  name: string;
+  brand?: string;
+}
+
+/// GET /api/device 返回当前机型；带 ?brand= / ?q= 时额外带 results。
+export interface DeviceState {
+  model?: string | null;
+  cpuModel?: string | null;
+  abiFallback?: boolean;
+  catalogHit?: DeviceCatalogHit | null;
+  brands?: DeviceBrand[];
+  platforms?: DevicePlatform[];
+  results?: DeviceCatalogEntry[];
+  note?: string;
+}
+
+/// GET /api/egress-ip：探测成功才有 ip/source，失败时只有 proxy。
+export interface EgressIp {
+  ok?: boolean;
+  ip?: string;
+  source?: string;
+  proxy?: string | null;
+}
+
+/// POST /api/egress 的返回。
+export interface EgressSaved {
+  proxy?: string | null;
+  desc?: string;
+  rebuilt?: number;
+  note?: string;
+}
+
+export interface SemesterSummary {
+  sname?: string;
+  semesterDis?: number;
+  semesterValidDis?: number;
+  semesterCount?: number;
+  semesterValidCount?: number;
+  validRatio?: number;
+  text?: string;
+}
+
+export interface SemesterGoal {
+  targetDis?: number;
+  targetCount?: number;
+  daysLeft?: number;
+  inTerm?: boolean;
+  goalMethod?: number;
+}
+
+/// GET /api/semester：summary 与 goal 各自可能失败，分别带错误字段。
+export interface SemesterState {
+  summary?: SemesterSummary;
+  goal?: SemesterGoal;
+  summaryError?: string;
+  goalError?: string;
+}

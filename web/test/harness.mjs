@@ -76,7 +76,6 @@ export async function createConsole() {
   route('/api/me', () => meResponse);
 
   const records = deferred(route.bind(null, '/api/records'));
-  const semester = deferred(route.bind(null, '/api/semester'));
   // 账号概况单独匹配，别让它落进账号列表的队列里。
   route(/\/api\/accounts\/[^/]+\/summary$/, () => respond({ ok: true, data: {} }));
   const accounts = deferred(route.bind(null, '/api/accounts'));
@@ -84,7 +83,7 @@ export async function createConsole() {
 
   window.eval(bundle);
 
-  // 地图、外网探测与轨迹绘制与本次测试无关；保留记录列表与学期的真实逻辑。
+  // 地图、外网探测与轨迹绘制与本次测试无关；保留记录列表的真实逻辑。
   window.initMap = () => {};
   window.loadEgress = () => {};
   window.drawPreview = () => {};
@@ -119,7 +118,6 @@ export async function createConsole() {
     /// 构造与 api() 读取方式一致的响应体。
     respond,
     records,
-    semester,
     accounts,
     run,
     enter,
