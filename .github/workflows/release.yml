@@ -280,12 +280,13 @@ jobs:
           gradle-version: '8.9'
       - name: Build the APK
         run: |
-          $version = (python tools/package_release.py version).Trim()
-          gradle -p android assembleRelease --no-daemon -PversionName=$version -PversionCode=$env:GITHUB_RUN_NUMBER
+          $version = (python3 tools/package_release.py version).Trim()
+          # 版本号走 GitHub 表达式，别依赖 pwsh 在原生参数里展开 $env:。
+          gradle -p android assembleRelease --no-daemon -PversionName=$version -PversionCode=${{ github.run_number }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package the APK and its checksum
         run: |
-          $version = (python tools/package_release.py version).Trim()
+          $version = (python3 tools/package_release.py version).Trim()
           $apk = 'android/app/build/outputs/apk/release/app-release.apk'
           unzip -l $apk | Select-String 'lib/arm64-v8a/libpace_forge.so|lib/x86_64/libpace_forge.so'
           if (((unzip -l $apk | Select-String 'libpace_forge.so').Count) -ne 2) { throw 'APK is missing one ABI' }
