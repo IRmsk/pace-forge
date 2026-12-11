@@ -1,0 +1,30 @@
+plugins {
+    id "com.android.application"
+}
+
+def versionNameValue = project.findProperty("versionName") ?: "0.1.17"
+def versionCodeValue = (project.findProperty("versionCode") ?: "1") as int
+
+android {
+    namespace "dev.irmsk.paceforge"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "dev.irmsk.paceforge"
+        minSdk 26
+        targetSdk 33
+        versionCode versionCodeValue
+        versionName versionNameValue
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
