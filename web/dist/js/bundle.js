@@ -480,8 +480,17 @@ $('planBtn').onclick = async () => {
       <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
       ${issueHtml}
       ${r.logs && r.logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${r.logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(r.logs.join('\n'))}</pre></details>` : ''}
-      <div class="note">${esc(r.note)}</div>`;
+      <div class="note">${esc(r.note)}</div>
+      ${(() => {
+        // 提交前先看一眼配速分布：plan 只回几何坐标，这里按等时间采样反推。
+        // 提交阶段还会叠加 GPS 冻结仿真，所以预览比真实上报更平滑——注释里写明。
+        const est = paceFromCoords(r.coords, r.duration * 60);
+        if (!est) return '';
+        return paceChartHtml(est, 'planPaceChart') +
+          '<div class="note">预览曲线按几何轨迹估算，不含提交时叠加的 GPS 冻结仿真；实际上报会有少量点偏离。</div>';
+      })()}`;
     drawPreview(r.coords, r.fence, r.checkpoints);
+    renderPaceChart(paceChartData.get('planPaceChart'), 'planPaceChart');
     revealResult();
   } catch (e) {
     setOut(e.message, true);
@@ -2548,16 +2557,8 @@ async function selectRec(r, el) {
       L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#f85149', fillOpacity: 1 }).addTo(layer);
       map.fitBounds(line.getBounds(), { padding: [24, 24] });
       map.invalidateSize();
-      $('detail').innerHTML = detailHtml(d, pts.length) + paceChartHtml(obsItems);
-      renderPaceChart(obsItems);
-      const modeBtn = document.querySelector('.pace-mode');
-      if (modeBtn) {
-        modeBtn.addEventListener('click', () => {
-          paceChartMode = paceChartMode === 'detail' ? 'full' : 'detail';
-          modeBtn.textContent = paceChartMode === 'detail' ? '看全览' : '看细节';
-          renderPaceChart(paceChartItems);
-        });
-      }
+      $('detail').innerHTML = detailHtml(d, pts.length) + paceChartHtml(obsItems, 'recPaceChart');
+      renderPaceChart(obsItems, 'recPaceChart');
     } else {
       // 画不出线时**不要移动地图**。这里原来 setView 到成都 (30.5,104.0)，
       // 一个东北某平原校区的记录点进去，地图直接跳到四川，比不画线更迷惑。
@@ -2631,21 +2632,56 @@ const PACE_BODY_MAX = 20.0; // 细节视图主体刻度上限；更高的值进�
 //   detail —— 0~20 断轴，看清区间分布（默认）
 //   full   —— 纵轴跟随最大值，看极端值到底有多深（对齐 App 的观感）
 let paceChartMode = 'detail';
-let paceChartItems = null;
+// 每张图各自持有数据：记录详情和预演面板可能同时存在，共用一个变量会串。
+const paceChartData = new Map();
 
-function paceChartHtml(items) {
+function paceChartHtml(items, id) {
   if (!Array.isArray(items) || items.length < 3) return '';
-  paceChartItems = items;
+  const cid = id || ('paceChart-' + Math.random().toString(36).slice(2, 8));
+  paceChartData.set(cid, items);
   return '<div class="pace-chart"><div class="pace-chart-hd">' +
     '<span class="pace-summary">配速（分/公里）</span>' +
-    '<button type="button" class="pace-mode" data-pace-mode="toggle">' +
+    '<button type="button" class="pace-mode" data-pace-toggle="' + cid + '">' +
     (paceChartMode === 'detail' ? '看全览' : '看细节') + '</button>' +
-    '</div><canvas id="paceChart"></canvas></div>';
+    '</div><canvas id="' + cid + '"></canvas></div>';
 }
 
-function renderPaceChart(items) {
-  const canvas = document.getElementById('paceChart');
+/* 预览用：plan 只给几何坐标，没有逐点速度。
+ * 等时间采样下 dt = 总时长 / 段数，相邻点距离除以它就是这个点的瞬时速度。
+ * 这条曲线不含提交阶段叠加的 GPS 冻结仿真，比真实上报更平滑——界面上要写明。 */
+function paceFromCoords(coords, durationSec) {
+  const n = Array.isArray(coords) ? coords.length : 0;
+  if (n < 3 || !(durationSec > 0)) return null;
+  const dt = durationSec / (n - 1);
+  const items = [];
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    if (i > 0) {
+      const a = coords[i - 1], b = coords[i];
+      const d = Math.hypot((b[0] - a[0]) * 111000, (b[1] - a[1]) * 85000);
+      v = d / dt;
+    }
+    items.push({ totalTime: i * dt, speed: v > 0 ? 1000 / (60 * v) : 0 });
+  }
+  return items;
+}
+
+// 切换按钮统一用事件委托：两张图共用一个处理器，重绘时不必重新绑定。
+document.addEventListener('click', ev => {
+  const btn = ev.target.closest('[data-pace-toggle]');
+  if (!btn) return;
+  const cid = btn.getAttribute('data-pace-toggle');
+  const items = paceChartData.get(cid);
+  if (!items) return;
+  paceChartMode = paceChartMode === 'detail' ? 'full' : 'detail';
+  btn.textContent = paceChartMode === 'detail' ? '看全览' : '看细节';
+  renderPaceChart(items, cid);
+});
+
+function renderPaceChart(items, id) {
+  const canvas = document.getElementById(id || 'paceChart');
   if (!canvas || !Array.isArray(items)) return;
+  if (!paceChartData.has(canvas.id)) paceChartData.set(canvas.id, items);
 
   const pts = [];
   let t0 = null;
