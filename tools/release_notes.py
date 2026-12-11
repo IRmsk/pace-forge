@@ -50,15 +50,20 @@ def validate(text: str, tag: str) -> None:
         fail(f"{tag}: note file contains a generated commit list", 2)
 
 
-def previous_tag(tag: str) -> str:
+def previous_tag(tag: str) -> str | None:
+    """The tag this release follows, or None when this is the first one.
+
+    A fresh fork or a rehearsal copy has no earlier tags at all; that is not a
+    reason to refuse the publish, only a reason to skip the compare link.
+    """
     result = subprocess.run(
         ["git", "describe", "--tags", "--abbrev=0", "--match", "v*", f"{tag}^"],
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
-        fail(f"{tag}: cannot find the previous release tag ({result.stderr.strip()})", 3)
-    return result.stdout.strip()
+        return None
+    return result.stdout.strip() or None
 
 
 def finish(tag: str, notes: Path, out: Path, repo: str, base: str | None = None) -> None:
@@ -68,7 +73,10 @@ def finish(tag: str, notes: Path, out: Path, repo: str, base: str | None = None)
     validate(text, tag)
     if "compare/" not in text:
         previous = base or previous_tag(tag)
-        text = f"{text.rstrip()}\n\n**完整变更**：https://github.com/{repo}/compare/{previous}...{tag}\n"
+        if previous:
+            text = f"{text.rstrip()}\n\n**完整变更**：https://github.com/{repo}/compare/{previous}...{tag}\n"
+        else:
+            print(f"release_notes: {tag}: no earlier tag to compare against", file=sys.stderr)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(f"release_notes: {tag} -> {out}")

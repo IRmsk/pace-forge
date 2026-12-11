@@ -42,6 +42,11 @@ class FinishTest(unittest.TestCase):
         self.assertIn("**完整变更**：https://github.com/o/r/compare/v9.9.8...v9.9.9", text)
         self.assertTrue(text.startswith("# v9.9.9"))
 
+    def test_first_release_skips_the_compare_link(self) -> None:
+        out = self.root / "out.md"
+        release_notes.finish("v9.9.9", self.write(NOTE), out, "o/r")
+        self.assertNotIn("**完整变更**", out.read_text(encoding="utf-8"))
+
     def test_keeps_existing_compare_link(self) -> None:
         note = NOTE + "\n**完整变更**：https://github.com/o/r/compare/v9.9.7...v9.9.9\n"
         out = self.root / "out.md"
