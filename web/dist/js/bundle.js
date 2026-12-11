@@ -965,6 +965,48 @@ function fenceIsGcj(f) {
     egLoad();
   }
 
+  // ── 硬跑闸门 ──────────────────────────────────────────────────────
+  // 手机端改不了环境变量，这两道闸门必须在界面上能开关；状态存服务端，
+  // 换浏览器也一致。
+  function gateRender(d) {
+    $('gateDaily').checked = !!d.ignoreDailyLimit;
+    $('gateCheat').checked = !!d.ignoreCheatFlag;
+    const cfg = d.fromConfig || {};
+    $('gateDaily').disabled = !!cfg.ignoreDailyLimit;
+    $('gateCheat').disabled = !!cfg.ignoreCheatFlag;
+    $('gateDaily').title = cfg.ignoreDailyLimit ? 'config.toml 或环境变量已打开' : '';
+    $('gateCheat').title = cfg.ignoreCheatFlag ? 'config.toml 或环境变量已打开' : '';
+  }
+  async function gateLoad() {
+    try {
+      gateRender(await api('/api/gates'));
+    } catch (e) {
+      $('gateMsg').className = 'msg err';
+      $('gateMsg').textContent = '读取失败：' + e.message;
+    }
+  }
+  if ($('gatePanel')) {
+    $('gateSave').onclick = async () => {
+      $('gateMsg').textContent = '';
+      try {
+        const d = await api('/api/gates', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ignoreDailyLimit: $('gateDaily').checked,
+            ignoreCheatFlag: $('gateCheat').checked
+          })
+        });
+        gateRender(d);
+        $('gateMsg').className = 'msg ok';
+        $('gateMsg').textContent = d.note || '已保存';
+      } catch (e) {
+        $('gateMsg').className = 'msg err';
+        $('gateMsg').textContent = '保存失败：' + e.message;
+      }
+    };
+    gateLoad();
+  }
+
   // ── 设备机型（按品牌分组的两个下拉） ──────────────────────────────
   // 品牌 → 机型 两级联动，平台单独一个下拉（内置 17 条）。
   // 只改 cpuModel，不动 device_id；映射按账号落在本机。

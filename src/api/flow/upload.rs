@@ -224,16 +224,19 @@ pub fn run_full(
             if after > cap as f64 {
                 // 超日上限直接拦：超出部分不计入有效里程，等于白跑，而且
                 // 一条明显超量的记录更容易被风控盯上。要硬跑就显式开开关。
-                if crate::config::global().run.ignore_daily_limit {
+                if crate::config::global().run.ignore_daily_limit
+                    || crate::api::gates::ignore_daily_limit()
+                {
                     log(&format!(
-                        "! [quota] 超日上限 {}m，但已设 run.ignore_daily_limit，继续提交",
+                        "! [quota] 超日上限 {}m，但已开启「忽略每日上限」，继续提交",
                         (after - cap as f64).round()
                     ));
                 } else {
                     return Err(ErrorKind::client(format!(
                         "今日已跑 {done:.0}m，再加 {:.0}m 合计 {after:.0}m，超过日上限 {cap}m。\n    \
                          超出部分不计入有效里程。把距离降到 {:.0}m 以内，\n    \
-                         或者设 PACE_IGNORE_DAILY_LIMIT=1 硬跑。",
+                         或者打开网页「更多设置 → 硬跑闸门 → 忽略每日上限」，\n    \
+                         或设 PACE_IGNORE_DAILY_LIMIT=1 硬跑。",
                         p.distance_m,
                         (cap as f64 - done).max(0.0)
                     )));
@@ -298,17 +301,19 @@ pub fn run_full(
         match crate::api::cheat::query(client, 1, &mut |l| log(l)) {
             Ok(rep) => match rep.status() {
                 Status::Flagged => {
-                    if crate::config::global().run.ignore_cheat_flag {
+                    if crate::config::global().run.ignore_cheat_flag
+                        || crate::api::gates::ignore_cheat_flag()
+                    {
                         // 名单里的记录是**过去**留下的（旧轨迹的毛病）。新轨迹
                         // 修好之后本来值得再试一条 —— 但「提交成功」不等于
                         // 「没被标记」，所以这个开关必须显式开，而且留日志。
                         log(&format!(
-                            "! [cheat] 账号在服务端违规名单里（{}），但已设 run.ignore_cheat_flag，继续提交",
+                            "! [cheat] 账号在服务端违规名单里（{}），但已开启「忽略违规名单」，继续提交",
                             rep.summary()
                         ));
                     } else {
                         return Err(ErrorKind::client(format!(
-                            "服务端已把当前账号标记为违规（{}）：先处理，别继续提交。\n    核对：App「我的 → 跑步记录」里看哪几条被标；名单和「冻结」是两回事，没冻结也会被这条拦住。\n    确认名单里是旧轨迹、且现在的轨迹形状已经改好，才显式打开 run.ignore_cheat_flag（PACE_IGNORE_CHEAT_FLAG=1）再试一条。详见 [cheat] 那几行",
+                            "服务端已把当前账号标记为违规（{}）：先处理，别继续提交。\n    核对：App「我的 → 跑步记录」里看哪几条被标；名单和「冻结」是两回事，没冻结也会被这条拦住。\n    确认名单里是旧轨迹、且现在的轨迹形状已经改好，才打开网页「更多设置 → 硬跑闸门 → 忽略违规名单」，或设 run.ignore_cheat_flag（PACE_IGNORE_CHEAT_FLAG=1）再试一条。详见 [cheat] 那几行",
                             rep.summary()
                         )));
                     }

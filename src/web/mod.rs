@@ -38,10 +38,10 @@ use crate::web::state::{AccountSessionAction, Shared, State, lock_state};
 use routes::{
     handle_account_summary, handle_accounts, handle_add_account, handle_batch, handle_blockers_get,
     handle_blockers_put, handle_cheat, handle_del_account, handle_device_get, handle_device_put,
-    handle_egress_put, handle_fences, handle_login, handle_login_all, handle_login_one,
-    handle_logout_one, handle_netcheck, handle_obs_fetch, handle_plan, handle_points, handle_raw,
-    handle_record_detail, handle_records, handle_run, handle_semester, handle_starttimes,
-    handle_switch, handle_toggle,
+    handle_egress_put, handle_fences, handle_gates_get, handle_gates_put, handle_login,
+    handle_login_all, handle_login_one, handle_logout_one, handle_netcheck, handle_obs_fetch,
+    handle_plan, handle_points, handle_raw, handle_record_detail, handle_records, handle_run,
+    handle_semester, handle_starttimes, handle_switch, handle_toggle,
 };
 
 /// 同时在处理的请求上限。
@@ -307,6 +307,14 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
                 Err(e) => return json_err_code(request, 400, &e.to_string()),
             };
             handle_egress_put(request, state, &body)
+        }
+        (Method::Get, "/api/gates") => handle_gates_get(request),
+        (Method::Post, "/api/gates") => {
+            let body = match read_json(&mut request) {
+                Ok(v) => v,
+                Err(e) => return json_err_code(request, 400, &e.to_string()),
+            };
+            handle_gates_put(request, &body)
         }
         (Method::Get, "/api/device") => handle_device_get(request, state, &query),
         (Method::Post, "/api/device") => {
