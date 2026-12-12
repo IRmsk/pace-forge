@@ -605,6 +605,8 @@ input[type="password"]::-ms-clear { display: none; }
 
   /* 账号行：名字占满一行，五个操作收成一条细文字条，不再各自一个方块按钮。 */
   .accrow { flex-wrap: wrap; row-gap: 4px; padding: 10px 0; }
+  /* 状态点单独一行太占位，手机上状态已经写在副标题里。 */
+  .accrow .accdot { display: none; }
   .accname { flex: 1 1 100%; }
   .accrow button.mini {
     flex: 0 0 auto; min-height: 0; padding: 3px 0;
