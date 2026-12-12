@@ -139,7 +139,7 @@ pub fn run() -> Result<(), Error> {
                 return true;
             }
             let _ = std::process::Command::new("rundll32")
-                .args(["url.dll,FileProtocolHandler", &url])
+                .args(["url.dll,FileProtocolHandler", url.as_str()])
                 .spawn();
             false
         })
