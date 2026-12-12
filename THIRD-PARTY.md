@@ -74,18 +74,30 @@
 
 | 依赖 | 版本 | 许可 |
 | --- | --- | --- |
-| Vue | 3.5.47 | MIT |
+| Vue（含 @vue/runtime-core、runtime-dom、reactivity、shared） | 3.5.47 | MIT |
 | Naive UI | 2.45.3 | MIT |
 | axios | 1.22.0 | MIT |
-| ECharts | 6.1.0 | Apache-2.0 |
+| ECharts | 6.1.0 | Apache-2.0（另附 NOTICE） |
 | vue-echarts | 8.3.2 | MIT |
 | Leaflet | 1.9.4 | BSD-2-Clause |
 | zrender（ECharts 依赖） | 6.1.0 | BSD-3-Clause |
 | tslib（ECharts 依赖） | 2.3.0 | 0BSD |
+| d3（ECharts 内含，`licenses/LICENSE-d3`） | — | BSD-3-Clause |
+| vueuc（Naive UI 依赖） | 0.4.66 | MIT |
+| seemly（Naive UI 依赖） | 0.3.10 | MIT |
+| css-render / @css-render/plugin-bem / @css-render/vue3-ssr（Naive UI 依赖） | 0.15.14 | MIT |
+| evtd（Naive UI 依赖） | 0.2.4 | MIT |
+| vdirs（Naive UI 依赖） | 0.1.8 | MIT |
+| vooks（Naive UI 依赖） | 0.2.12 | MIT |
+| lodash-es（Naive UI 依赖） | 4.18.1 | MIT |
+| @emotion/hash（Naive UI 依赖） | 0.8.0 | MIT |
+| @juggle/resize-observer（Naive UI 依赖） | 3.4.0 | Apache-2.0 |
 
-Naive UI 的传递依赖（`vueuc`、`seemly`、`treemate`、`vdirs`、`vooks`、`evtd`、
-`css-render`、`date-fns`、`lodash-es` 等）随包分发，采用 MIT / ISC 等宽松许可；
-精确版本见 `web/pnpm-lock.yaml`，版权行保留在各自包的 LICENSE。
+本表按 `web/dist/js/app.js` 的实际打包内容列全（可用构建时 `--sourcemap` 复核
+`sources`），每个包的版权行与许可全文见
+[`THIRD-PARTY-LICENSES/WebConsole-Runtime.txt`](THIRD-PARTY-LICENSES/WebConsole-Runtime.txt)。
+Naive UI 的传递依赖各有独立版权人，**不能**靠「node_modules 里留着 LICENSE」履行
+再分发义务——`node_modules` 不随二进制或压缩包分发。
 
 Leaflet 不再从 CDN 拉取：外链被拦时控制台会整页静默失效（#86）。
 
