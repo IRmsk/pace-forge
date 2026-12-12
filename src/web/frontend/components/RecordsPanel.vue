@@ -15,6 +15,10 @@ import PaceChart from './PaceChart.vue';
 
 const session = useSession();
 
+/// 地图下方有没有详情挂载点。App 的 Teleport 顺序保证 MapView 先挂上，
+/// 所以正常运行时这里为真；单独挂载本组件（单测）时就地渲染。
+const detailHost = !!document.getElementById('detail');
+
 type ListState = 'loading' | 'ready' | 'empty' | 'error' | 'no-scope';
 
 const state = ref<ListState>('loading');
@@ -268,23 +272,29 @@ onBeforeUnmount(() => {
     </template>
   </div>
 
-  <div v-if="detail || detailLoading || detailError" class="record-detail">
-    <div v-if="detailLoading" class="hint"><span class="spin"></span> 加载轨迹…</div>
-    <div v-else-if="detailError" class="record-error">{{ detailError }}</div>
-    <template v-else-if="detail">
-      <div class="detail-grid">
-        <div
-          v-for="cell in detailCells"
-          :key="cell.label"
-          class="stat"
-          :class="{ wide: cell.wide }"
-        >
-          <span>{{ cell.label }}</span>
-          <b :class="{ mono: cell.mono }">{{ cell.value }}</b>
+  <!-- 记录详情与配速曲线放在地图下面（旧版 #detail 的位置），不占右栏：
+       右栏是「预演/判定 + 记录列表」，详情塞进去会把整列拉得很长。
+       地图还没挂上时（单测单独挂载本组件）就地渲染，不要丢内容。 -->
+  <Teleport to="#detail" :disabled="!detailHost">
+    <div class="record-detail" :class="{ empty: !detail && !detailLoading && !detailError }">
+      <div v-if="detailLoading" class="hint"><span class="spin"></span> 加载轨迹…</div>
+      <div v-else-if="detailError" class="record-error">{{ detailError }}</div>
+      <template v-else-if="detail">
+        <div class="detail-grid">
+          <div
+            v-for="cell in detailCells"
+            :key="cell.label"
+            class="stat"
+            :class="{ wide: cell.wide }"
+          >
+            <span>{{ cell.label }}</span>
+            <b :class="{ mono: cell.mono }">{{ cell.value }}</b>
+          </div>
         </div>
-      </div>
-      <div v-if="detailNote" class="record-note">{{ detailNote }}</div>
-      <PaceChart v-if="chartItems.length" :items="chartItems" />
-    </template>
-  </div>
+        <div v-if="detailNote" class="record-note">{{ detailNote }}</div>
+        <PaceChart v-if="chartItems.length" :items="chartItems" />
+      </template>
+      <div v-else class="hint">点一条记录看轨迹</div>
+    </div>
+  </Teleport>
 </template>

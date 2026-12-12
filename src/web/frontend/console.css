@@ -409,6 +409,9 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 /* ---------- 地图 ---------- */
 #map { height: 46vh; min-height: 340px; width: 100%; background: var(--map-bg); }
 #detail { padding: 10px 16px 12px; border-top: 1px solid var(--line-soft); font-size: var(--t-sm); }
+/* 记录详情由 RecordsPanel Teleport 到这里：外层已经给了内边距和分隔线，
+   内层不要再叠一层。 */
+#detail .record-detail { padding: 0; border-top: none; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px 14px; }
 .detail-grid .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .detail-grid .stat > span { color: var(--dim); font-size: var(--t-xs); }

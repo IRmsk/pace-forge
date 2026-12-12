@@ -1291,6 +1291,8 @@ onBeforeUnmount(() => {
       <label><input v-model="showRec" type="checkbox" /> 记录轨迹</label>
     </div>
     <div id="map"></div>
-    <div id="detail" class="hint">点一条记录看轨迹</div>
+    <!-- 记录详情与配速曲线由 RecordsPanel 用 Teleport 填进来；占位文案也在那边，
+         这里只留一个挂载点，避免与 Teleport 的内容重复。 -->
+    <div id="detail" class="detail-host"></div>
   </section>
 </template>
