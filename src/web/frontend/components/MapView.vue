@@ -1224,6 +1224,13 @@ watch(showTrack, (on) => {
 watch(viewMode, (m) => {
   showRec.value = m === 'record';
   showTrack.value = m === 'preview';
+  // 围栏、打卡点与中心点同属预演，看记录时一并让位；切回预演再挂回来。
+  if (!map) return;
+  if (m === 'record') {
+    if (previewLayer) map.removeLayer(previewLayer);
+  } else if (previewLayer) {
+    previewLayer.addTo(map);
+  }
 });
 
 /* 地图在登录层后面挂载，容器当时是 display:none。可见后必须让它重新量
