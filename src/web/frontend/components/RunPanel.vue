@@ -301,7 +301,7 @@ function buildPlanHtml(r: PlanResult): string {
     ${policyHtml}
     <div class="kv"><span>实际里程</span><b>${r.actualLength} m</b></div>
     <div class="kv"><span>轨迹点数</span><b>${r.pointCount}</b></div>
-    <div class="kv"><span>地图</span><b class="ok">${coordCount ? `已画 ${coordCount} 点（取消勾选「预览轨迹」可隐藏）` : '没有轨迹点可画'}</b></div>
+    <div class="kv"><span>地图</span><b class="ok">${coordCount ? `已画 ${coordCount} 点` : '没有轨迹点可画'}</b></div>
     <div class="kv"><span>时间桶</span><b>${r.bucketCount}</b></div>
     <div class="kv"><span>平均步频</span><b>${(r.avgCadence ?? 0).toFixed(1)} 步/分</b></div>
     <div class="kv"><span>步数自相关</span><b>${acTxt}</b></div>

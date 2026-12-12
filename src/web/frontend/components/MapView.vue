@@ -1218,8 +1218,8 @@ watch(showTrack, (on) => {
   if (on) trackLayer.addTo(map);
   else map.removeLayer(trackLayer);
 });
-/* 两种视角互斥：看记录时不画预演轨迹，看预演时不画记录轨迹。
- * 两个复选框还在（用户仍可临时打开叠加），但进入某个视角时只留一套。 */
+/* 两种视角互斥：看记录时只留记录轨迹，看预演时只留预览轨迹。
+ * 图层开关已不再暴露到界面，进入哪个视角由这里决定。 */
 watch(viewMode, (m) => {
   showRec.value = m === 'record';
   showTrack.value = m === 'preview';
@@ -1287,20 +1287,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="panel map-panel">
-    <div class="panel-head">
-      <div>
-        <h2>轨迹地图</h2>
-        <p>点一条记录看轨迹</p>
-      </div>
-    </div>
-    <div class="trackbar">
-      <label><input v-model="showTrack" type="checkbox" /> 预览轨迹</label>
-      <label><input v-model="showRec" type="checkbox" /> 记录轨迹</label>
-    </div>
+  <div class="map-body">
     <div id="map"></div>
-    <!-- 记录详情与配速曲线由 RecordsPanel 用 Teleport 填进来；占位文案也在那边，
-         这里只留一个挂载点，避免与 Teleport 的内容重复。 -->
-    <div id="detail" class="detail-host"></div>
-  </section>
+  </div>
 </template>

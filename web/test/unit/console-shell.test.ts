@@ -66,6 +66,24 @@ describe('App 外壳', () => {
     });
   });
 
+  it('中栏只承载一个当前对象，右栏只剩记录列表', async () => {
+    const wrapper = mount(App, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+
+    const panels = wrapper.findAll('section.result-panel');
+    expect(panels).toHaveLength(1);
+    expect(panels[0].find('#vue-map').exists()).toBe(true);
+    expect(panels[0].find('#vue-result').exists()).toBe(true);
+    expect(panels[0].find('#detail').exists()).toBe(true);
+
+    const right = wrapper.find('.col-right');
+    expect(right.find('#vue-result').exists()).toBe(false);
+    expect(right.find('#vue-records').exists()).toBe(true);
+    expect(right.findAll('section.panel')).toHaveLength(1);
+
+    wrapper.unmount();
+  });
+
   it('退出账号后仍在工作台，且不清主题偏好（T8/T10）', async () => {
     const wrapper = mount(App, { global: { stubs: { teleport: true } } });
     await flushPromises();

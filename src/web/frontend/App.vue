@@ -13,8 +13,10 @@ import SettingsPanel from './components/SettingsPanel.vue';
 import StatusStrip from './components/StatusStrip.vue';
 import TopBar from './components/TopBar.vue';
 import { useConsoleSession } from './composables/useConsoleSession';
+import { useViewMode } from './composables/useViewMode';
 
 const { entered, boot, loadVersion, startClock, stopClock } = useConsoleSession();
+const { mode } = useViewMode();
 
 onMounted(() => {
   startClock();
@@ -41,19 +43,13 @@ onBeforeUnmount(stopClock);
       <main class="workspace">
         <div id="vue-run"></div>
 
-        <div id="vue-map"></div>
+        <section id="resultPanel" class="panel result-panel">
+          <div id="vue-map"></div>
+          <div id="vue-result" v-show="mode === 'preview'"></div>
+          <div id="detail" class="detail-host" v-show="mode === 'record'"></div>
+        </section>
 
         <div class="col-right">
-          <section id="resultPanel" class="panel result-panel">
-            <div class="panel-head">
-              <div>
-                <h2>预演 / 判定</h2>
-                <p>生成轨迹或提交后显示</p>
-              </div>
-            </div>
-            <div id="vue-result"></div>
-          </section>
-
           <section class="panel records-panel">
             <div class="panel-head">
               <div>
