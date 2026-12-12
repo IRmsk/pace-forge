@@ -15,6 +15,7 @@ import { api } from '../composables/useConsole';
 import { useConsoleSession } from '../composables/useConsoleSession';
 import { registerMapInvalidator } from '../composables/useMapControl';
 import { useSession } from '../composables/useSession';
+import { useViewMode } from '../composables/useViewMode';
 import { type CoordPair, coordOf, isPlaceholderCoord } from '../lib/track';
 import type {
   BlockersResult,
@@ -26,6 +27,7 @@ import type {
 } from '../types/api';
 
 const { entered, sessionId, setAnchor, clearAnchor } = useConsoleSession();
+const { mode: viewMode } = useViewMode();
 const session = useSession();
 
 L.Icon.Default.mergeOptions({
@@ -1215,6 +1217,12 @@ watch(showTrack, (on) => {
   if (!map || !trackLayer) return;
   if (on) trackLayer.addTo(map);
   else map.removeLayer(trackLayer);
+});
+/* 两种视角互斥：看记录时不画预演轨迹，看预演时不画记录轨迹。
+ * 两个复选框还在（用户仍可临时打开叠加），但进入某个视角时只留一套。 */
+watch(viewMode, (m) => {
+  showRec.value = m === 'record';
+  showTrack.value = m === 'preview';
 });
 
 /* 地图在登录层后面挂载，容器当时是 display:none。可见后必须让它重新量

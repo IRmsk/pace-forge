@@ -8,12 +8,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api } from '../composables/useConsole';
 import { sessionUid } from '../composables/useConsoleSession';
 import { useSession } from '../composables/useSession';
+import { useViewMode } from '../composables/useViewMode';
 import { fmtDate, fmtDur, int, km, pace } from '../lib/format';
 import { type CoordPair, fetchObsTrack, findTrack, type PaceItem } from '../lib/track';
 import type { RecordDetail, RecordRow, RecordsPayload } from '../types/api';
 import PaceChart from './PaceChart.vue';
 
 const session = useSession();
+const { mode: viewMode, setMode } = useViewMode();
 
 /// 地图下方有没有详情挂载点。App 的 Teleport 顺序保证 MapView 先挂上，
 /// 所以正常运行时这里为真；单独挂载本组件（单测）时就地渲染。
@@ -100,6 +102,8 @@ function resetList() {
 async function selectRow(row: RecordRow) {
   const rrid = ridOf(row);
   selected.value = rrid;
+  // 切到「看记录」视角：地图只画这条记录，预演结果区让位。
+  setMode('record');
   detail.value = null;
   detailError.value = '';
   detailNote.value = '';
@@ -294,7 +298,10 @@ onBeforeUnmount(() => {
         <div v-if="detailNote" class="record-note">{{ detailNote }}</div>
         <PaceChart v-if="chartItems.length" :items="chartItems" />
       </template>
-      <div v-else class="hint">点一条记录看轨迹</div>
+      <div v-else-if="viewMode === 'record'" class="hint">点一条记录看轨迹</div>
+      <div v-else class="hint">
+        上方是预演结果。点列表里的任意一条记录，这里换成那条记录的轨迹与配速曲线。
+      </div>
     </div>
   </Teleport>
 </template>

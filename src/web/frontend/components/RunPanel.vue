@@ -11,6 +11,7 @@ import { api } from '../composables/useConsole';
 import { sessionDisplayName, sessionUid } from '../composables/useConsoleSession';
 import { invalidateMapSize } from '../composables/useMapControl';
 import { useSession } from '../composables/useSession';
+import { useViewMode } from '../composables/useViewMode';
 import type { CoordPair, PaceItem } from '../lib/track';
 import type { Checkpoint, Fence, PlanResult, RunResult, StartAt } from '../types/api';
 import PaceChart from './PaceChart.vue';
@@ -20,6 +21,7 @@ type WhenMode = 'now' | 'at' | 'ago' | 'rand';
 
 const dialog = useDialog();
 const session = useSession();
+const { mode: viewMode, setMode } = useViewMode();
 
 const distance = ref(2);
 const duration = ref(12);
@@ -108,9 +110,12 @@ const durHint = ref('');
 const whenLabel = computed(
   () => ({ now: '现在', at: '指定时刻', ago: 'N 分钟前', rand: '当天随机' })[when.value],
 );
-const resultHtml = computed(
-  () => planHtml.value || '<div class="hint">生成轨迹或提交后显示结果</div>',
-);
+const resultHtml = computed(() => {
+  if (planHtml.value) return planHtml.value;
+  return viewMode.value === 'record'
+    ? '<div class="hint">正在看历史记录。点「生成轨迹」回到预演结果。</div>'
+    : '<div class="hint">生成轨迹或提交后显示结果</div>';
+});
 watch([autoDur, paceMin, paceMax, distance, duration], () => {
   if (!autoDur.value) {
     durHint.value = '';
@@ -414,6 +419,8 @@ async function plan() {
     planHtml.value = buildPlanHtml(r);
     chartItems.value = paceFromCoords(r.coords, (r.duration ?? inputs.dur) * 60) || [];
     window.paceDrawPreview?.(r.coords, r.fence ?? null, r.checkpoints);
+    // 回到「看预演」视角：地图上的记录轨迹让位给这次的预览。
+    setMode('preview');
     reveal();
   } catch (e) {
     if (seq !== planSeq || !session.isCurrent(token)) return;
@@ -475,6 +482,7 @@ async function run() {
     if (!session.isCurrent(token)) return;
     planHtml.value = buildSubmitHtml(r);
     chartItems.value = [];
+    setMode('preview');
     document.dispatchEvent(new CustomEvent('pace:records-reload'));
     document.dispatchEvent(new CustomEvent('pace:accounts-reload', { detail: { force: true } }));
     reveal();
