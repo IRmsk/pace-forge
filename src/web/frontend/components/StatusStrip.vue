@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /* 状态条：身份、学期进度、今日里程与提交冷却、锚点/出口/版本。
  * 所有数值由 useConsoleSession 派生；这里只负责渲染与「更多状态」的收起。 */
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useConsoleSession } from '../composables/useConsoleSession';
 
 const {
@@ -21,6 +21,9 @@ const {
 } = useConsoleSession();
 
 const more = ref<HTMLDetailsElement | null>(null);
+
+/// 学期进度未知时（首屏、未选账号）不画进度槽：一条 0% 的灰线看起来像断掉的加载条。
+const hasSemester = computed(() => semesterKm.value !== '—');
 
 /// 「更多状态」是 details，默认点外面不会收起；点空白或按 Esc 关掉。
 function closeOnOutside(event: Event): void {
@@ -56,7 +59,7 @@ onBeforeUnmount(() => {
     <div class="status-metric">
       <span>学期有效</span>
       <b><span>{{ semesterKm }}</span> <small>{{ semesterGoal }}</small></b>
-      <div class="bar" aria-hidden="true"><i :style="{ width: `${semesterBar}%` }"></i></div>
+      <div v-if="hasSemester" class="bar" aria-hidden="true"><i :style="{ width: `${semesterBar}%` }"></i></div>
     </div>
 
     <div

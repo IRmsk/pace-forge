@@ -65,6 +65,15 @@ onBeforeUnmount(stopClock);
       </main>
 
       <div id="vue-settings"></div>
+
+      <!-- 作者主页与仓库入口：APK / 桌面窗口里交给系统浏览器打开，不覆盖控制台。 -->
+      <footer class="app-links">
+        <a href="https://github.com/IRmsk" target="_blank" rel="noopener noreferrer">我的主页</a>
+        <span class="sep">·</span>
+        <a href="https://github.com/IRmsk/pace-forge" target="_blank" rel="noopener noreferrer">
+          项目主页
+        </a>
+      </footer>
     </div>
 
     <Teleport to="#vue-run"><RunPanel /></Teleport>

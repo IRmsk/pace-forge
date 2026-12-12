@@ -68,10 +68,21 @@ onBeforeUnmount(() => document.removeEventListener('pace:semester-settled', sett
       <div class="brand-text"><b>运动世界校园</b><span>本地控制台</span></div>
     </div>
     <div class="top-actions">
-      <button id="semBtn" class="ghost small" :disabled="semesterBusy" @click="querySemester">
-        查学期
+      <!-- 窄屏只留图标：四个文字按钮平分一行会把顶栏撑成两块砖。 -->
+      <button id="semBtn" class="ghost small" :disabled="semesterBusy" title="查学期" @click="querySemester">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="3" />
+          <path d="M8 3v4M16 3v4M3 10h18" />
+        </svg>
+        <span class="lbl">查学期</span>
       </button>
-      <button id="reload" class="ghost small" @click="reloadAll">刷新</button>
+      <button id="reload" class="ghost small" title="刷新" @click="reloadAll">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+          <path d="M20 4v5h-5" />
+        </svg>
+        <span class="lbl">刷新</span>
+      </button>
       <ThemeToggle />
       <button
         id="logout"
@@ -80,7 +91,11 @@ onBeforeUnmount(() => document.removeEventListener('pace:semester-settled', sett
         :disabled="!hasScope || logoutBusy"
         @click="logout"
       >
-        {{ logoutBusy ? '退出中…' : '退出账号' }}
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+          <path d="M10 8l-4 4 4 4M6 12h9" />
+        </svg>
+        <span class="lbl">{{ logoutBusy ? '退出中…' : '退出账号' }}</span>
       </button>
       <button
         v-if="lockVisible"
@@ -89,7 +104,11 @@ onBeforeUnmount(() => document.removeEventListener('pace:semester-settled', sett
         title="清除本机控制台口令，回到解锁页"
         @click="lockConsole"
       >
-        锁定
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="10" rx="2" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        </svg>
+        <span class="lbl">锁定</span>
       </button>
     </div>
   </header>

@@ -2,11 +2,16 @@ package dev.irmsk.paceforge;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -51,7 +56,22 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setAllowFileAccess(false);
-        web.setWebViewClient(new WebViewClient());
+        // 页面换肤时通过 pfShell.setTheme 同步系统栏，别让顶部留一条对不上的色带。
+        web.addJavascriptInterface(new ShellBridge(), "pfShell");
+        web.setWebViewClient(
+                new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        Uri uri = request.getUrl();
+                        String host = uri.getHost();
+                        if (host == null || "127.0.0.1".equals(host) || "localhost".equals(host)) {
+                            return false;
+                        }
+                        // 页脚的作者/项目链接走系统浏览器，不能把控制台顶掉。
+                        openExternal(uri);
+                        return true;
+                    }
+                });
         root.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(web, new LinearLayout.LayoutParams(
@@ -87,6 +107,36 @@ public final class MainActivity extends Activity {
                 }
             });
         }, "server-probe").start();
+    }
+
+    /** 页脚外链：交给系统浏览器，失败就算了，不能崩控制台。 */
+    private void openExternal(Uri uri) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (Exception ignored) {
+            // 设备上没有浏览器时保持页面不动。
+        }
+    }
+
+    /** 页面主题变化时同步系统栏底色与图标明暗（浅色主题用深色图标）。 */
+    private void applyBars(boolean dark) {
+        getWindow().setStatusBarColor(Color.parseColor(dark ? "#0F1115" : "#F2F4F8"));
+        getWindow().setNavigationBarColor(Color.parseColor(dark ? "#0F1115" : "#F2F4F8"));
+        int flags = dark
+                ? 0
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            flags = dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        }
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /** 注入到页面的 window.pfShell；方法运行在 WebView 的 JS 线程，切回 UI 线程再改窗口。 */
+    public final class ShellBridge {
+        @JavascriptInterface
+        public void setTheme(String theme) {
+            ui.post(() -> applyBars("dark".equals(theme)));
+        }
     }
 
     /** 失败时把日志尾巴直接摊在屏幕上，省得为了看一行错误去连 adb。 */

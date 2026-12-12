@@ -17,9 +17,18 @@ function savedTheme(): Theme | '' {
   }
 }
 
+/* APK 外壳（MainActivity 注入的 pfShell）需要同步系统栏颜色；
+ * 浏览器与桌面窗口没有这个对象，可选调用即可。 */
+type Shell = { setTheme?: (theme: Theme) => void };
+
 function apply(next: Theme, persist: boolean): void {
   document.documentElement.setAttribute('data-theme', next);
   theme.value = next;
+  try {
+    (window as unknown as { pfShell?: Shell }).pfShell?.setTheme?.(next);
+  } catch {
+    // 外壳接口异常不影响页面本身换色。
+  }
   if (persist) {
     try {
       localStorage.setItem(THEME_KEY, next);

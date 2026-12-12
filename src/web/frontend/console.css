@@ -193,6 +193,12 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .brand-text b { font-size: var(--t-md); }
 .brand-text span { color: var(--dim); font-size: var(--t-xs); }
 .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-left: auto; }
+/* 顶栏按钮的线性图标：宽屏带文字，窄屏只留图标（见 680px 断点）。 */
+.top-actions .ico {
+  width: 15px; height: 15px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round;
+}
 .theme-btn svg { width: 16px; height: 16px; fill: currentColor; }
 .theme-btn .theme-sun { display: none; }
 :root[data-theme="light"] .theme-btn .theme-sun { display: block; }
@@ -295,6 +301,7 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
   border-radius: var(--r-card);
   overflow: hidden;
   min-width: 0;
+  box-shadow: 0 1px 2px var(--shadow);
 }
 .panel-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3);
@@ -395,7 +402,7 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .review-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: 14px; }
 
 /* ---------- 地图 ---------- */
-#map { height: 52vh; min-height: 360px; width: 100%; background: var(--map-bg); }
+#map { height: 46vh; min-height: 340px; width: 100%; background: var(--map-bg); }
 #detail { padding: 10px 16px 12px; border-top: 1px solid var(--line-soft); font-size: var(--t-sm); }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px 14px; }
 .detail-grid .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -469,6 +476,14 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 
 /* ---------- 账号行 ---------- */
 #accList { margin-top: 8px; }
+/* 空账号时把提示收进一个虚线框：否则整片卡片只剩一行浮在中间，像少画了东西。 */
+#accList > .empty {
+  margin: 4px 0 10px;
+  padding: 14px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--panel2);
+}
 .accrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 .accrow.current { background: var(--panel2); border-radius: 6px; padding-left: 8px; padding-right: 8px; }
 .accdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -538,12 +553,39 @@ input[type="password"]::-ms-clear { display: none; }
 }
 
 @media (max-width: 680px) {
-  .topbar { flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
-  .top-actions { margin-left: 0; width: 100%; }
-  .top-actions button { flex: 1; min-height: 44px; }
-  .status-strip { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
+  /* 顶栏一行：品牌 + 图标按钮。文字按钮在 390px 上平分一行会变成四块大砖，
+     所以窄屏只留图标（图标带 title，宽屏仍有文字）。 */
+  .topbar { flex-wrap: nowrap; gap: 8px; padding: 8px 12px; }
+  .brand { gap: 8px; min-width: 0; }
+  .brand-mark { width: 26px; height: 26px; border-radius: 8px; font-size: var(--t-xs); }
+  .brand-text b { font-size: 13px; white-space: nowrap; }
+  .brand-text span { display: none; }
+  .top-actions { width: auto; margin-left: auto; flex-wrap: nowrap; gap: 6px; }
+  .top-actions button { flex: 0 0 auto; width: 34px; min-height: 34px; padding: 0; border-radius: 9px; }
+  .top-actions .lbl { display: none; }
+  .top-actions .ico { width: 16px; height: 16px; }
+  .top-actions .theme-btn svg { width: 16px; height: 16px; }
+
+  /* 状态条压成两行：身份一行、两个指标并排；「更多状态」挂右上角，不再占一行。 */
+  .status-strip {
+    position: relative;
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: 8px 14px; padding: 9px 12px;
+    grid-template-columns: none;
+  }
+  .status-account { flex: 1 1 100%; gap: 8px; padding-right: 62px; }
+  .avatar { width: 30px; height: 30px; font-size: var(--t-xs); }
+  .status-account-text b { font-size: 13px; }
+  .status-more { position: absolute; right: 12px; top: 10px; }
+  .status-more summary { padding: 2px 8px; }
+  .status-metric { flex: 1 1 0; min-width: 0; }
+  .status-metric > b { font-size: var(--t-sm); }
+  .status-metric .bar { height: 3px; }
   .status-more-body { position: static; margin-top: 6px; min-width: 0; }
+
   .account-panel, .settings-panel { width: calc(100% - 20px); }
+  .account-body { padding: 0 12px 10px; }
+  .account-panel > summary { padding: 10px 12px; }
   .workspace { padding: 12px 10px 0; }
   .fields.cols-2 { grid-template-columns: minmax(0, 1fr); }
   .submit-bar { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -551,18 +593,26 @@ input[type="password"]::-ms-clear { display: none; }
   .actions button { flex: 1; min-height: 46px; }
   .review-grid { grid-template-columns: minmax(0, 1fr); }
   .rec { padding: 10px 12px; }
-  .run-field input, .run-field select { height: 44px; font-size: 16px; }
-  .runform input, .runform select { height: 44px; font-size: 16px; }
-  button { min-height: 44px; }
-  button.ghost, button.danger, button.primary { min-height: 44px; }
-  button.small { min-height: 40px; }
+  .run-field input, .run-field select { height: 42px; font-size: 15px; }
+  .runform input, .runform select { height: 42px; font-size: 15px; }
+  button { min-height: 40px; }
+  button.ghost, button.danger, button.primary { min-height: 40px; }
+  button.small { min-height: 34px; }
   #list { max-height: 38vh; }
-  #map { height: 46vh; min-height: 260px; }
+  #map { height: 42vh; min-height: 260px; }
   .settings-section .runform { flex-direction: column; align-items: stretch; }
   .settings-section .runform > * { width: 100%; }
-  .accrow { flex-wrap: wrap; row-gap: 8px; }
-  .accname { flex: 1 0 calc(100% - 18px); }
-  .accrow button.mini { flex: 1 1 0; min-width: 0; padding: 7px 4px; }
+
+  /* 账号行：名字占满一行，五个操作收成一条细文字条，不再各自一个方块按钮。 */
+  .accrow { flex-wrap: wrap; row-gap: 4px; padding: 10px 0; }
+  .accname { flex: 1 1 100%; }
+  .accrow button.mini {
+    flex: 0 0 auto; min-height: 0; padding: 3px 0;
+    border: 0; background: transparent; color: var(--dim); font-size: var(--t-xs);
+  }
+  .accrow button.mini:disabled { opacity: .38; }
+  .accrow button.mini + button.mini { margin-left: 14px; }
+  .accrow button.mini:first-of-type { margin-left: 0; color: var(--accent); }
 }
 
 /* 手机：账号输入和登录卡片按整行排，避免拇指目标被挤窄 */
@@ -570,10 +620,11 @@ input[type="password"]::-ms-clear { display: none; }
   #login { margin: 4vh auto; padding: 22px 16px; border-radius: 10px; }
   #login p.sub { margin-bottom: 18px; }
 
-  .accrow-inputs > input { flex: 1 1 100%; width: 100%; }
-  .accrow-inputs > .pw { flex: 1 1 100%; width: 100%; }
-  .accrow-inputs > #accAdd { flex: 1 1 100%; }
-  .accrow-inputs > button.ghost { flex: 1 1 calc(50% - var(--s1)); }
+  /* 添加账号：手机号/密码一行，三个按钮一行。原来是四行全宽，滚动要多划两屏。 */
+  .accrow-inputs { gap: 8px; }
+  .accrow-inputs > input { flex: 1 1 calc(50% - 4px); width: auto; min-width: 0; }
+  .accrow-inputs > .pw { flex: 1 1 calc(50% - 4px); }
+  .accrow-inputs > button { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: var(--t-xs); }
 
   #detail { padding: 10px 12px; }
   .detail-grid { gap: 8px 12px; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
@@ -582,18 +633,36 @@ input[type="password"]::-ms-clear { display: none; }
 /* 触摸设备不按屏幕宽度判断：平板也要 44px 目标和 16px 输入字号（防 iOS 聚焦放大） */
 @media (hover: none) and (pointer: coarse) {
   button:not(.mini) { min-height: 44px; }
+  /* 顶栏图标与账号行动作按视觉尺寸走，不受 44px 兜底影响。 */
+  .top-actions button { min-height: 34px; }
+  .accrow button.mini { min-height: 0; }
   button.mini { min-height: 36px; padding: 7px 11px; font-size: var(--t-xs); }
   button.pw-eye { min-height: 0; }
   input:not([type="checkbox"]):not([type="radio"]),
   select { min-height: 44px; font-size: 16px; }
+  .runform input, .runform select { min-height: 42px; font-size: 15px; }
   .rec { padding-top: 13px; padding-bottom: 13px; }
   .leaflet-container { -webkit-tap-highlight-color: transparent; }
 }
+
+/* 页脚：作者与项目入口。APK 与桌面窗口里都靠它跳到浏览器。 */
+.app-links {
+  display: flex; justify-content: center; align-items: center; gap: 10px;
+  padding: 20px 16px 26px;
+  color: var(--dim2); font-size: var(--t-xs);
+}
+.app-links a {
+  color: var(--dim); text-decoration: none;
+  border-bottom: 1px solid var(--line); padding-bottom: 1px;
+}
+.app-links a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.app-links .sep { opacity: .45; }
 
 /* iPhone 底部安全区：设置区留白和吸底提交条都要让开 Home 指示条 */
 @supports (padding: env(safe-area-inset-bottom)) {
   .settings-panel { margin-bottom: calc(48px + env(safe-area-inset-bottom)); }
   .submit-bar { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .app-links { padding-bottom: calc(26px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }

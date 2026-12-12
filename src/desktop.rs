@@ -132,6 +132,17 @@ pub fn run() -> Result<(), Error> {
         // WebView2 的浏览器快捷键（Ctrl+P / Ctrl+F / Ctrl+滚轮）在这里没有意义，
         // 关掉之后刷新与缩放由页面自己接管。
         .with_browser_accelerator_keys(false)
+        // 只让本地控制台在窗口内导航；页脚的作者/项目链接交给默认浏览器，
+        // 否则窗口会被 GitHub 顶掉且没有后退按钮。
+        .with_navigation_handler(|url| {
+            if url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
+                return true;
+            }
+            let _ = std::process::Command::new("rundll32")
+                .args(["url.dll,FileProtocolHandler", &url])
+                .spawn();
+            false
+        })
         .build(&window)
         .map_err(|e| {
             ErrorKind::client(format!(

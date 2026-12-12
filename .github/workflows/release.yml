@@ -5,7 +5,14 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # 手动入口：填 release_tag 才发版，留空只出包（以前为了「打包不发版」
+  # 得先停用本工作流再推 tag，容易漏恢复）。
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '要发布的 tag（例如 v0.2.1）；留空只构建产物，不创建 Release'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -303,7 +310,7 @@ jobs:
           Copy-Item $apk "dist/$name"
           $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content "dist/$name.sha256" "$hash  $name" -Encoding utf8NoBOM
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pace-forge-apk-${{ github.sha }}
           path: |
@@ -313,7 +320,7 @@ jobs:
 
   publish:
     needs: [build, android]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # 发货前停一下：在仓库 Settings → Environments 里给 `release` 配必需审批人，
@@ -325,7 +332,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
       # 必须 checkout：手写发版说明在 `docs/release-notes/<tag>.md`。
       # fetch-depth 0 是为了让 tools/release_notes.py 能用 `git describe`
