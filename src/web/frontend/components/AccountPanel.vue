@@ -411,7 +411,6 @@ onBeforeUnmount(() => {
                   </span>
                 </template>
               </div>
-              <div v-else class="accmeter"><span class="dimtxt">—</span></div>
             </div>
             <button
               class="ghost mini"
