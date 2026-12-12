@@ -28,7 +28,6 @@ use tiny_http::{Method, Response, Server};
 
 use crate::api::session;
 use crate::error::{Error, ErrorKind};
-use crate::web::assets::{INDEX_HTML, STATIC_ASSETS};
 use crate::web::console_auth::{auth_token, check_auth, origin_matches_host};
 use crate::web::http::{
     header, json_err, json_err_code, json_err_kind, json_ok, query_param, read_json, respond_json,
@@ -189,14 +188,15 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
     // 本地静态资源（css/js）与首页同级公开：不进 /api 的口令链，浏览器
     // 加载页面时就要拉它们。只拦 GET，写方法一律落到下面的 404/路由表。
     if let Method::Get = method
-        && let Some((_, body, ctype)) = STATIC_ASSETS.iter().find(|(p, ..)| *p == path.as_str())
+        && let Some((body, ctype)) = crate::web::assets::get(path.trim_start_matches('/'))
     {
-        return respond_static(request, body, ctype);
+        return respond_static(request, body.as_ref(), ctype);
     }
 
     match (method.clone(), path.as_str()) {
         (Method::Get, "/") => {
-            respond_static(request, INDEX_HTML.as_bytes(), "text/html; charset=utf-8")
+            let html = crate::web::assets::index_html();
+            respond_static(request, html.as_ref(), "text/html; charset=utf-8")
         }
         (Method::Post, "/api/login") => {
             // body 坏掉是客户端问题，必须回 400 + 具体原因；早先经 `?` 上抛

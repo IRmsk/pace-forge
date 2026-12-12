@@ -2,7 +2,7 @@
  * 手动选择或系统偏好的那套配色。由构建注入 </head> 同步执行；bundle 在页尾，
  * 赶不上首屏。
  *
- * 选择存 localStorage 的 pace.theme（与 core.js 的 THEME_KEY 保持一致）：
+ * 选择存 localStorage 的 pace.theme（与 useTheme.ts 的 THEME_KEY 保持一致）：
  * 有值就优先，没有值才跟随系统。
  */
 (() => {

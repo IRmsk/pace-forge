@@ -103,6 +103,7 @@ webpki-roots = "1.0"
 # OBS 明细要 gzip+base64
 flate2 = "1"
 rand = "0.10"
+rust-embed = "8.14.0"
 
 [profile.release]
 opt-level = "z"

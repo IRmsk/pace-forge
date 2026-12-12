@@ -1,0 +1,76 @@
+<script setup lang="ts">
+/* 控制台外壳：登录/解锁、顶栏、状态条与各面板的挂载点。
+ * 面板仍用 Teleport 填到留出的位置；顺序上 Run 必须先于 Map，地图要绑定
+ * 刷跑面板渲染出来的按钮与输入框。 */
+import { NDialogProvider } from 'naive-ui';
+import { onBeforeUnmount, onMounted } from 'vue';
+import AccountPanel from './components/AccountPanel.vue';
+import LoginGate from './components/LoginGate.vue';
+import MapView from './components/MapView.vue';
+import RecordsPanel from './components/RecordsPanel.vue';
+import RunPanel from './components/RunPanel.vue';
+import SettingsPanel from './components/SettingsPanel.vue';
+import StatusStrip from './components/StatusStrip.vue';
+import TopBar from './components/TopBar.vue';
+import { useConsoleSession } from './composables/useConsoleSession';
+
+const { entered, boot, loadVersion, startClock, stopClock } = useConsoleSession();
+
+onMounted(() => {
+  startClock();
+  void loadVersion();
+  void boot();
+});
+onBeforeUnmount(stopClock);
+</script>
+
+<template>
+  <NDialogProvider>
+    <div id="login" v-show="!entered">
+      <LoginGate />
+    </div>
+
+    <div id="app" v-show="entered">
+      <TopBar />
+      <StatusStrip />
+
+      <div id="vue-accounts"></div>
+
+      <main class="workspace">
+        <div id="vue-run"></div>
+
+        <div id="vue-map"></div>
+
+        <div class="col-right">
+          <section id="resultPanel" class="panel result-panel">
+            <div class="panel-head">
+              <div>
+                <h2>预演 / 判定</h2>
+                <p>生成轨迹或提交后显示</p>
+              </div>
+            </div>
+            <div id="vue-result"></div>
+          </section>
+
+          <section class="panel records-panel">
+            <div class="panel-head">
+              <div>
+                <h2>跑步记录</h2>
+                <p>本学期</p>
+              </div>
+            </div>
+            <div id="vue-records"></div>
+          </section>
+        </div>
+      </main>
+
+      <div id="vue-settings"></div>
+    </div>
+
+    <Teleport to="#vue-run"><RunPanel /></Teleport>
+    <Teleport to="#vue-map"><MapView /></Teleport>
+    <Teleport to="#vue-settings"><SettingsPanel /></Teleport>
+    <Teleport to="#vue-records"><RecordsPanel /></Teleport>
+    <Teleport to="#vue-accounts"><AccountPanel /></Teleport>
+  </NDialogProvider>
+</template>

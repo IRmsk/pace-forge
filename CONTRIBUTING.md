@@ -34,8 +34,8 @@
 ## 开发环境
 
 - **Rust**：使用 Rust stable 工具链；运行 `cargo test --lib` 无需联网。
-- **前端控制台**：源码位于 `src/web/frontend`（经典 `<script>` 模式，多个 JS 文件按 HTML 引入顺序共享全局词法作用域）。构建使用 Bun + Vite：执行 `cd web && bun install --frozen-lockfile && bun run build`，构建产物位于 `web/dist` 并**随仓库提交**，Rust 侧通过 `include_bytes!` 嵌入二进制（因此未安装 Bun 也可直接执行 `cargo build`）。修改前端源码后必须重新构建并一并提交 `web/dist`，CI 会重新构建并比对差异，不一致将直接失败。
-- **前端 JS 检查**：改动 JS 后请先运行 `node --check`（构建阶段 esbuild 也会做语法校验）；所有来自上游的可控文本（点位名称、围栏名称、报错原文等）一律经过 `esc()` 转义，数值字段保持原样。
+- **前端控制台**：源码位于 `src/web/frontend`（Vue 3 + TypeScript，入口 `main.ts`）。构建使用 pnpm + Vite：执行 `cd web && pnpm install --frozen-lockfile && pnpm run build`，构建产物位于 `web/dist` 并**随仓库提交**，Rust 侧通过 `rust-embed` 在编译期嵌入整棵目录（因此未安装 Node 工具链也可直接执行 `cargo build`）。修改前端源码后必须重新构建并一并提交 `web/dist`，CI 会重新构建并比对差异，不一致将直接失败。
+- **前端检查**：提交前运行 `cd web && pnpm run check && pnpm run test`（biome + vue-tsc + vitest）；构建期 Vite 会再解析一次产物。所有来自上游的可控文本（点位名称、围栏名称、报错原文等）一律经过 `esc()` 转义，数值字段保持原样。
 
 ## 非代码贡献方式
 

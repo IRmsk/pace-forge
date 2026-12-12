@@ -19,35 +19,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 前端构建门（#86，@AptS-1547 建议的 nodejs 生态）：bun + vite 重新构建，
+  # 前端构建门（#86，@AptS-1547 建议的 nodejs 生态）：pnpm + vite 重新构建，
   # 并钉住「提交的 web/dist == 源构建产物」。dist 随仓库提交是为了让没装
-  # bun 的人也能 cargo build（include_bytes! 嵌入）；一致性由这条门保证。
+  # 没装包管理器的人也能 cargo build（include_bytes! 嵌入）；一致性由这条门保证。
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      # 版本由 web/package.json 的 packageManager 指定，CI 与本地用同一个 pnpm。
+      - uses: pnpm/action-setup@v4
         with:
-          bun-version: 1.3.3
-      # jsdom 31 要求 Node >=22.22；测试入口用 node --test，构建仍用 bun。
+          package_json_file: web/package.json
+      # jsdom 31 要求 Node >=22.22；测试走 vitest，构建走 vite。
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: 缓存 bun 安装目录
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          cache: 'pnpm'
+          cache-dependency-path: web/pnpm-lock.yaml
       - name: Install（frozen lockfile）
         working-directory: web
-        run: bun install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - name: Build（vite；esbuild 解析兼作语法门）
         working-directory: web
-        run: bun run build
+        run: pnpm run build
       - name: 行为测试（jsdom）
         working-directory: web
-        run: bun run test
+        run: pnpm run test
       - name: 提交的 dist 必须等于新鲜构建
         run: |
           git diff --exit-code -- web/dist
@@ -73,8 +71,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      # 前端脚本没有编译期检查，`node --check` 是唯一能在合并前抓住语法错误的门。
-      # 代价是一次真实的翻车：boot.js 里一个多余的 `{` 让整个文件解析失败，
+      # 首屏主题脚本仍是经典 JS；构建期 esbuild 已解析一次，这里用 node --check 兜底。
+      # 这条门来自一次真实事故：经典脚本里一个多余的 `{` 让整个文件解析失败，
       # 控制台所有按钮静默失灵（#86），而 CI 当时只看 Rust。
       - name: 前端脚本语法（node --check）
         run: |
