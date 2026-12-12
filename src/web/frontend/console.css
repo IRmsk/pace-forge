@@ -613,6 +613,14 @@ input[type="password"]::-ms-clear { display: none; }
   .actions { width: 100%; }
   .actions button { flex: 1; min-height: 46px; }
   .review-grid { grid-template-columns: minmax(0, 1fr); }
+  /* 一行放不下「对象 / 参数 / 状态」：状态留在首行右侧，参数换到下一行 */
+  .view-head {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .view-kind { grid-area: 1 / 1; }
+  .view-badge { grid-area: 1 / 2; }
+  .view-detail { grid-area: 2 / 1 / 3 / 3; }
   .rec { padding: 10px 12px; }
   .run-field input, .run-field select { height: 42px; font-size: 15px; }
   .runform input, .runform select { height: 42px; font-size: 15px; }
