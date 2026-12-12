@@ -10,6 +10,7 @@ import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../composables/useConsole';
 import { sessionDisplayName, sessionUid } from '../composables/useConsoleSession';
 import { invalidateMapSize } from '../composables/useMapControl';
+import { useSession } from '../composables/useSession';
 import type { CoordPair, PaceItem } from '../lib/track';
 import type { Checkpoint, Fence, PlanResult, RunResult, StartAt } from '../types/api';
 import PaceChart from './PaceChart.vue';
@@ -18,6 +19,7 @@ type RunMode = 'free' | 'draw' | 'stadium' | 'stadium_spatial';
 type WhenMode = 'now' | 'at' | 'ago' | 'rand';
 
 const dialog = useDialog();
+const session = useSession();
 
 const distance = ref(2);
 const duration = ref(12);
@@ -33,9 +35,10 @@ const days = ref(0);
 const ago = ref(60);
 const altMin = ref('');
 const altMax = ref('');
-const steps = ref('');
+const steps = ref<number | null>(null);
 const noRoads = ref(false);
 const submitting = ref(false);
+const planning = ref(false);
 const planHtml = ref('');
 const chartItems = ref<PaceItem[]>([]);
 
@@ -89,10 +92,14 @@ function readDur(dist: number): number {
   return d;
 }
 
-/// 海拔区间：两个都填、且上界大于下界 1m 以上才发。
+/// 海拔区间：两个框都真的填了、且上界大于下界 1m 以上才发。
+/// 不能先 Number() 再判断：`Number('')` 是 0，会把「只填了最高」当成 0~500。
 function altBody(): Record<string, unknown> {
-  const lo = Number(altMin.value);
-  const hi = Number(altMax.value);
+  const rawLo = String(altMin.value).trim();
+  const rawHi = String(altMax.value).trim();
+  if (!rawLo || !rawHi) return {};
+  const lo = Number(rawLo);
+  const hi = Number(rawHi);
   if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo + 1) return {};
   return { altMin: lo, altMax: hi };
 }
@@ -104,27 +111,38 @@ const whenLabel = computed(
 const resultHtml = computed(
   () => planHtml.value || '<div class="hint">生成轨迹或提交后显示结果</div>',
 );
-watch([autoDur, paceMin, paceMax, distance], () => {
+watch([autoDur, paceMin, paceMax, distance, duration], () => {
   if (!autoDur.value) {
     durHint.value = '';
-    return;
+  } else {
+    const dist = Number(distance.value) || 2;
+    const [lo, hi] = paceRange();
+    durHint.value = `（${fmtPaceMin(lo)}~${fmtPaceMin(hi)}/km → ${(dist * lo).toFixed(1)}~${(dist * hi).toFixed(1)} 分）`;
   }
-  const dist = Number(distance.value) || 2;
-  const [lo, hi] = paceRange();
-  durHint.value = `（${fmtPaceMin(lo)}~${fmtPaceMin(hi)}/km → ${(dist * lo).toFixed(1)}~${(dist * hi).toFixed(1)} 分）`;
+  // 手绘的「目标 X km，还差 Y m」要跟着距离/配速变化重算，否则画完再改距离差值不动。
+  if (mode.value === 'draw') window.paceRedrawStrokes?.();
 });
 
 /* ---------- 路线模式 ---------- */
+const modeHint: Record<RunMode, string> = {
+  free: '已切到自动规划：算法按围栏和点位算路',
+  draw: '已切到手绘：先点「开始绘制」，再在地图上按住拖动画出路线',
+  stadium: '已切到操场绕圈：按服务端点位编号生成',
+  stadium_spatial:
+    '已切到空间顺序：沿操场周围的点位顺序绕圈；需在线预演，成绩可能受点位顺序规则影响',
+};
+
 watch(mode, (v) => {
   if (v === 'draw') {
     window.paceInitDrawing?.();
-    window.paceSetDrawMode?.(true);
     document.getElementById('map')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     // 对齐上游：手绘切换要等滚动开始后再让地图按当前容器重排一次。
     requestAnimationFrame(() => invalidateMapSize());
   } else {
     window.paceSetDrawMode?.(false);
   }
+  // 切跑法后上一种跑法的结果不再适用；提示同时会清掉旧曲线。
+  setOut(modeHint[v]);
 });
 
 /* ---------- 确认框 ---------- */
@@ -147,6 +165,8 @@ function confirmDialog(title: string, content: string, positiveText: string): Pr
       onPositiveClick: () => finish(true),
       onNegativeClick: () => finish(false),
       onClose: () => finish(false),
+      onEsc: () => finish(false),
+      onMaskClick: () => finish(false),
     });
     // 创建过程中就被同步确认的测试替身不会再留可关闭的句柄。
     if (settled) return;
@@ -163,9 +183,10 @@ function closeRunReview(): void {
 }
 
 /* ---------- 起点时间 ---------- */
-async function resolveStartAt(): Promise<StartAt | null> {
+/// `durMin` 由调用方先算好并贯穿校验、确认框与请求体，避免自动时长现算两次。
+async function resolveStartAt(durMin?: number): Promise<StartAt | null> {
   if (when.value === 'now') return null;
-  const dur = Math.round(Number(duration.value) * 60) || 720;
+  const dur = Math.round(Number(durMin ?? duration.value) * 60) || 720;
   const qs = new URLSearchParams({ mode: when.value, dur: String(dur) });
   if (when.value === 'at') {
     qs.set('hhmm', at.value || '07:30');
@@ -189,6 +210,9 @@ async function resolveStartAt(): Promise<StartAt | null> {
 
 /* ---------- 结果渲染 ---------- */
 function setOut(text: string, err = false) {
+  // 曲线与文字是两条独立状态；结果被替换时必须一起清掉，否则旧的配速曲线
+  // 会挂在新的错误或提示下面。
+  chartItems.value = [];
   planHtml.value = text ? `<div class="msg ${err ? 'err' : ''}">${esc(text)}</div>` : '';
   if (err) reveal();
 }
@@ -324,32 +348,58 @@ function metersBetween(a: CoordPair, b: CoordPair) {
 }
 
 /* ---------- 预演与提交 ---------- */
+let planSeq = 0;
+
+/// 距离/时长先校验再请求补跑时刻：填错时不该先打一次 /api/starttimes。
+function validateRunInputs(): { dist: number; dur: number } | null {
+  const dist = Number(distance.value);
+  if (!(dist > 0)) {
+    setOut('距离和时长要填正数', true);
+    return null;
+  }
+  const dur = readDur(dist);
+  if (!(dur > 0)) {
+    setOut('距离和时长要填正数', true);
+    return null;
+  }
+  return { dist, dur };
+}
+
+/// 手绘模式下取当前笔迹；`null` 表示没有可提交的线，调用方必须中断。
+function drawingPath(): CoordPair[] | null | undefined {
+  if (mode.value !== 'draw') return undefined;
+  const m = window.useDrawing?.();
+  return m && m.length >= 2 ? m : null;
+}
+
 async function plan() {
+  if (planning.value) return;
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要生成轨迹的账号', true);
     return;
   }
-  let st: StartAt | null = null;
+  planning.value = true;
+  const seq = ++planSeq;
+  const token = session.token();
   try {
-    st = await resolveStartAt();
-  } catch (e) {
-    if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
-    return;
-  }
-  const dist = Number(distance.value);
-  const dur = readDur(dist);
-  if (!(dist > 0) || !(dur > 0)) {
-    setOut('距离和时长要填正数', true);
-    return;
-  }
-  const stepsNum = steps.value.trim() === '' ? 0 : Number.parseInt(steps.value, 10);
+    const inputs = validateRunInputs();
+    if (!inputs) return;
+    const customPath = drawingPath();
+    if (customPath === null) return;
+    let st: StartAt | null = null;
+    try {
+      st = await resolveStartAt(inputs.dur);
+    } catch (e) {
+      if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
+      return;
+    }
+    const stepsNum = Number(steps.value);
 
-  setOut('生成中…');
-  try {
+    setOut('生成中…');
     const r = await api.post<PlanResult>('/api/plan', {
-      distance: dist,
-      duration: dur,
-      steps: Number.isFinite(stepsNum) && stepsNum > 0 ? stepsNum : 0,
+      distance: inputs.dist,
+      duration: inputs.dur,
+      steps: Number.isFinite(stepsNum) && stepsNum > 0 ? Math.trunc(stepsNum) : 0,
       mode: mode.value,
       lane: Number(lane.value) || 1,
       preferRoads: !noRoads.value,
@@ -358,60 +408,58 @@ async function plan() {
       startAtMs: st ? st.startMs : undefined,
       ...(window.paceLocBody?.() || {}),
       ...(window.paceEndBody?.() || {}),
-      customPath:
-        mode.value === 'draw'
-          ? (() => {
-              const m = window.useDrawing?.();
-              return m && m.length >= 2 ? m : undefined;
-            })()
-          : undefined,
+      customPath,
     });
+    if (seq !== planSeq || !session.isCurrent(token)) return;
     planHtml.value = buildPlanHtml(r);
-    chartItems.value = paceFromCoords(r.coords, (r.duration ?? dur) * 60) || [];
+    chartItems.value = paceFromCoords(r.coords, (r.duration ?? inputs.dur) * 60) || [];
     window.paceDrawPreview?.(r.coords, r.fence ?? null, r.checkpoints);
     reveal();
   } catch (e) {
+    if (seq !== planSeq || !session.isCurrent(token)) return;
     setOut((e as Error).message, true);
+  } finally {
+    if (seq === planSeq) planning.value = false;
   }
 }
 
 async function run() {
+  if (submitting.value) return;
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要提交的账号', true);
     return;
   }
-  let st: StartAt | null = null;
-  try {
-    st = await resolveStartAt();
-  } catch (e) {
-    if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
-    return;
-  }
-  const dist = Number(distance.value);
-  const dur = readDur(dist);
-  if (!(dist > 0) || !(dur > 0)) {
-    setOut('距离和时长要填正数', true);
-    return;
-  }
-  const modeNum = Number(runMode.value) || 1;
-  const modeName = modeNum === 4 ? '户外跑' : '记分跑';
-  const caution =
-    mode.value === 'stadium_spatial' ? '空间顺序可能与点位编号顺序不同，记录可能无效。' : '';
-  const whenText = st ? `${st.startText} ~ ${st.stopText}` : '现在';
-  const accountId = scope();
-  const ok = await confirmDialog(
-    '确认提交',
-    `账号：${accountName()}\n跑法：${modeName}\n目标：${dist} km / ${dur.toFixed(1)} 分\n开始：${whenText}\n锚点：${anchorText()}\n${caution ? `${caution}\n` : ''}\n不可撤回 · 10 分钟内不要重复提交`,
-    '提交',
-  );
-  if (!ok) return;
-
   submitting.value = true;
-  setOut('提交中，别关页面…');
+  const token = session.token();
   try {
+    const inputs = validateRunInputs();
+    if (!inputs) return;
+    const customPath = drawingPath();
+    if (customPath === null) return;
+    let st: StartAt | null = null;
+    try {
+      st = await resolveStartAt(inputs.dur);
+    } catch (e) {
+      if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
+      return;
+    }
+    const modeNum = Number(runMode.value) || 1;
+    const modeName = modeNum === 4 ? '户外跑' : '记分跑';
+    const caution =
+      mode.value === 'stadium_spatial' ? '空间顺序可能与点位编号顺序不同，记录可能无效。' : '';
+    const whenText = st ? `${st.startText} ~ ${st.stopText}` : '现在';
+    const accountId = scope();
+    const ok = await confirmDialog(
+      '确认提交',
+      `账号：${accountName()}\n跑法：${modeName}\n目标：${inputs.dist} km / ${inputs.dur.toFixed(1)} 分\n开始：${whenText}\n锚点：${anchorText()}\n${caution ? `${caution}\n` : ''}\n不可撤回 · 10 分钟内不要重复提交`,
+      '提交',
+    );
+    if (!ok || !session.isCurrent(token)) return;
+
+    setOut('提交中，别关页面…');
     const r = await api.post<RunResult>('/api/run', {
-      distance: dist,
-      duration: dur,
+      distance: inputs.dist,
+      duration: inputs.dur,
       expectUid: accountId || undefined,
       runMode: modeNum === 1 ? 1 : 2,
       sportType: modeNum,
@@ -422,20 +470,16 @@ async function run() {
       startAtMs: st ? st.startMs : undefined,
       ...(window.paceLocBody?.() || {}),
       ...(window.paceEndBody?.() || {}),
-      customPath:
-        mode.value === 'draw'
-          ? (() => {
-              const m = window.useDrawing?.();
-              return m && m.length >= 2 ? m : undefined;
-            })()
-          : undefined,
+      customPath,
     });
+    if (!session.isCurrent(token)) return;
     planHtml.value = buildSubmitHtml(r);
     chartItems.value = [];
     document.dispatchEvent(new CustomEvent('pace:records-reload'));
-    document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
+    document.dispatchEvent(new CustomEvent('pace:accounts-reload', { detail: { force: true } }));
     reveal();
   } catch (e) {
+    if (!session.isCurrent(token)) return;
     planHtml.value = `<div class="msg err">提交失败</div><pre class="mono logpre" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc((e as Error).message)}</pre>`;
     reveal();
   } finally {
@@ -698,8 +742,8 @@ onBeforeUnmount(() => {
           <i>·</i><span>{{ whenLabel }}</span>
         </div>
         <div class="actions">
-          <button type="button" :disabled="submitting" @click="plan">生成轨迹</button>
-          <button type="button" class="danger" :disabled="submitting" @click="run">提交记录</button>
+          <button type="button" :disabled="submitting || planning" @click="plan">生成轨迹</button>
+          <button type="button" class="danger" :disabled="submitting || planning" @click="run">提交记录</button>
         </div>
       </div>
     </section>
