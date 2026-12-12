@@ -320,6 +320,31 @@ describe('MapView', () => {
     await nextTick();
     expect(previewLayer?.addTo).toHaveBeenCalledWith(leaflet.map);
 
+    // 记录视角下再查一次点位：只更新缓存，不挂图层、不挪视野。
+    view.setView('record', { detail: 'rrid 2', badge: '有效' });
+    await flushPromises();
+    leaflet.featureGroup.mockClear();
+    leaflet.map.fitBounds.mockClear();
+    window.paceDrawPreview?.(
+      [
+        [30, 104],
+        [30.1, 104.1],
+      ],
+      null,
+      [],
+    );
+    const cached = leaflet.featureGroup.mock.results[0]?.value as
+      | { addTo: ReturnType<typeof vi.fn> }
+      | undefined;
+    expect(cached).toBeTruthy();
+    expect(cached?.addTo).not.toHaveBeenCalled();
+    expect(leaflet.map.fitBounds).not.toHaveBeenCalled();
+
+    // 切回预演才把缓存内容挂上来。
+    view.setView('preview', { detail: '2 km / 12.0 分', badge: '未提交' });
+    await nextTick();
+    expect(cached?.addTo).toHaveBeenCalledWith(leaflet.map);
+
     wrapper.unmount();
     host.remove();
   });

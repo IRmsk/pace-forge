@@ -64,8 +64,7 @@ async function load() {
   const token = session.token();
   state.value = 'loading';
   listError.value = '';
-  detail.value = null;
-  detailError.value = '';
+  // 详情跟着当前选中的记录走；后台刷新只换列表，不清掉正在看的那一条。
   try {
     const data = await api.get<RecordsPayload>('/api/records?page=1&size=20&type=1');
     if (!session.isCurrent(token)) return;
@@ -78,7 +77,7 @@ async function load() {
       return;
     }
     state.value = 'ready';
-    await selectRow(list[0]);
+    // 后台加载只更新列表；视角由用户点记录时才切换，避免刷新把预演或提交结果顶掉。
   } catch (e) {
     if (!session.isCurrent(token)) return;
     listError.value = (e as Error).message;

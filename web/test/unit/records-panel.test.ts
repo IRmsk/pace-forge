@@ -74,7 +74,7 @@ describe('RecordsPanel', () => {
     delete (window as unknown as { drawRecordTrack?: unknown }).drawRecordTrack;
   });
 
-  it('列表渲染并自动选中第一条，详情带轨迹点', async () => {
+  it('加载列表不自动切走视角，点击记录才加载详情', async () => {
     mocks.get.mockImplementation((url: string) =>
       url.startsWith('/api/records')
         ? Promise.resolve({ records: [rowA, rowB] })
@@ -83,20 +83,47 @@ describe('RecordsPanel', () => {
 
     const wrapper = mount(RecordsPanel);
     await flushPromises();
-    await flushPromises();
 
     expect(wrapper.findAll('.rec')).toHaveLength(2);
     expect(wrapper.text()).toContain('9.88 km');
     expect(wrapper.text()).toContain('2.00 km');
     expect(wrapper.text()).toContain('有效');
     expect(wrapper.text()).toContain('未达标');
+    // 后台加载只填列表：不拉详情，也不把中栏切到记录视角。
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/record/111');
+    expect(useViewMode().mode.value).toBe('preview');
+
+    await wrapper.findAll('.rec')[0].trigger('click');
+    await flushPromises();
+
     expect(wrapper.find('.detail-grid').text()).toContain('9.00 km');
     expect(wrapper.find('.detail-grid').text()).toContain('175 步/分');
+    expect(useViewMode().mode.value).toBe('record');
     // 选中时立即清屏，详情返回后再画一次。
     const calls = vi.mocked(window.drawRecordTrack as () => void).mock.calls;
     expect(calls).toHaveLength(2);
     expect(calls[0][0]).toEqual([]);
     expect(calls[1][0]).toEqual(detailA.coords);
+    wrapper.unmount();
+  });
+
+  it('记录列表刷新不切走当前预演', async () => {
+    mocks.get.mockImplementation((url: string) =>
+      url.startsWith('/api/records')
+        ? Promise.resolve({ records: [rowA, rowB] })
+        : routeDetail(url),
+    );
+    const view = useViewMode();
+    view.setView('preview', { detail: '2 km / 12.0 分', badge: '未提交' });
+
+    const wrapper = mount(RecordsPanel);
+    await flushPromises();
+    document.dispatchEvent(new CustomEvent('pace:records-reload'));
+    await flushPromises();
+
+    expect(view.mode.value).toBe('preview');
+    expect(view.meta.value.detail).toBe('2 km / 12.0 分');
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/record/111');
     wrapper.unmount();
   });
 

@@ -433,6 +433,7 @@ async function plan() {
     try {
       st = await resolveStartAt(inputs.dur);
     } catch (e) {
+      if (!session.isCurrent(token) || seq !== planSeq) return;
       if ((e as Error).message !== '已取消') {
         setOut((e as Error).message, true);
         previewMeta('生成失败');
@@ -494,6 +495,7 @@ async function run() {
     try {
       st = await resolveStartAt(inputs.dur);
     } catch (e) {
+      if (!session.isCurrent(token)) return;
       if ((e as Error).message !== '已取消') {
         setOut((e as Error).message, true);
         previewMeta('提交失败');

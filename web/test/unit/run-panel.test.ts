@@ -198,6 +198,36 @@ describe('RunPanel', () => {
     wrapper.unmount();
   });
 
+  it.each(['生成轨迹', '提交记录'])('切号后迟到的起点时间错误不写入新账号：%s', async (label) => {
+    let rejectStart: ((e: Error) => void) | undefined;
+    mocks.get.mockImplementation((url: string) => {
+      if (url.startsWith('/api/starttimes')) {
+        return new Promise((_, reject) => {
+          rejectStart = reject;
+        });
+      }
+      throw new Error(`未配置路由：${url}`);
+    });
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    await wrapper.find('#rWhen').setValue('at');
+    const btn = wrapper.findAll('button').find((b) => b.text() === label);
+    await btn?.trigger('click');
+    await flushPromises();
+
+    // 切号：代次递增，中栏复位。
+    document.dispatchEvent(new CustomEvent('pace:session-reset'));
+    useViewMode().resetView();
+    rejectStart?.(new Error('需要控制台口令'));
+    await flushPromises();
+
+    const view = useViewMode();
+    expect(view.mode.value).toBe('preview');
+    expect(view.meta.value).toEqual({ detail: '尚未生成', badge: '' });
+    wrapper.unmount();
+  });
+
   it('提交前取消：不发出 /api/run', async () => {
     mocks.warning.mockImplementation(() => {
       // 用户点取消：不调用 onPositiveClick。

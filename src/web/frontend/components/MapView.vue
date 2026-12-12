@@ -1075,12 +1075,14 @@ function drawPreview(coords: CoordPair[] | null, fence: Fence | null, checkpoint
       map.removeLayer(trackLayer);
       trackLayer = null;
     }
+    // 记录视角下只更新缓存，等切回预演再挂图层、调整视野。
+    const inPreview = viewMode.value === 'preview';
     const path = coords ?? [];
     if (path.length) {
       trackLayer = L.layerGroup();
       L.polyline(path, { color: tok('--accent'), weight: 4, opacity: 0.9 }).addTo(trackLayer);
-      showTrack.value = true;
-      trackLayer.addTo(map);
+      showTrack.value = inPreview;
+      if (inPreview) trackLayer.addTo(map);
     }
 
     if (cps.length) {
@@ -1123,7 +1125,9 @@ function drawPreview(coords: CoordPair[] | null, fence: Fence | null, checkpoint
       );
     }
 
-    previewLayer = group.addTo(map);
+    previewLayer = group;
+    if (!inPreview) return;
+    previewLayer.addTo(map);
     const b = group.getBounds();
     if (b.isValid()) map.fitBounds(b, { padding: [30, 30] });
   } catch (e) {
