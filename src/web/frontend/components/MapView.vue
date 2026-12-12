@@ -1040,8 +1040,9 @@ function initDrawing() {
 /* ---------- 预览与记录轨迹 ---------- */
 function drawPreview(coords: CoordPair[] | null, fence: Fence | null, checkpoints?: Checkpoint[]) {
   if (!map) return;
-  // 服务端明确给了（哪怕是空数组）就替换；只有没传时才沿用上一次的点位。
-  if (Array.isArray(checkpoints)) lastCheckpoints = checkpoints;
+  // 空点集通常是「这个围栏没有必到点」，沿用上一次查到的点位；切号时由
+  // resetSessionView 显式清空，避免旧账号的点位被留下来。
+  if (Array.isArray(checkpoints) && checkpoints.length) lastCheckpoints = checkpoints;
   const cps = lastCheckpoints;
   if (previewLayer) {
     map.removeLayer(previewLayer);
@@ -1195,7 +1196,6 @@ function resetSessionView() {
   }
   if (layer) layer.clearLayers();
   lastCheckpoints = [];
-  showTrack.value = false;
   localBlockers = [];
   blockersState = 'idle';
   blockersError = '';

@@ -297,4 +297,47 @@ describe('MapView', () => {
     wrapper.unmount();
     host.remove();
   });
+
+  it('空点位预览不清掉已查到的打卡点', async () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<button id="blockSave"></button><button id="blockStart"></button>' +
+        '<button id="blockUndo"></button><button id="blockRetry"></button>' +
+        '<span id="blockInfo"></span>',
+    );
+    const poly = [
+      [29, 103],
+      [31, 103],
+      [31, 105],
+      [29, 105],
+    ];
+    mocks.get.mockImplementation((url: string) => {
+      if (url === '/api/fences') return Promise.resolve({ fences: [] });
+      if (url === '/api/blockers') return Promise.resolve({ polys: [poly] });
+      throw new Error(`未配置路由：${url}`);
+    });
+    mocks.warning.mockImplementation((opts: { onNegativeClick?: () => void }) => {
+      opts.onNegativeClick?.();
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    useConsoleSession().entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    const point = { index: 1, gcjLat: 30, gcjLng: 104 };
+    window.paceDrawPreview?.([], { name: '操场', ring: [] }, [point]);
+    window.paceDrawPreview?.([], { name: '操场', ring: [] }, []);
+    (document.getElementById('blockSave') as HTMLButtonElement).click();
+    await flushPromises();
+
+    expect(mocks.warning).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '禁区压住了打卡点' }),
+    );
+
+    wrapper.unmount();
+    host.remove();
+  });
 });
