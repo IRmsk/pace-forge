@@ -296,7 +296,7 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
   align-items: start;
 }
 .form-panel { grid-column: 1; display: flex; flex-direction: column; }
-.map-panel { grid-column: 2; position: sticky; top: 12px; }
+.result-panel { grid-column: 2; position: sticky; top: 12px; display: flex; flex-direction: column; gap: 0; overflow: hidden; }
 .col-right { grid-column: 3; display: flex; flex-direction: column; gap: var(--s4); min-width: 0; position: sticky; top: 12px; align-self: start; }
 
 /* ---------- 面板 ---------- */
@@ -406,9 +406,42 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .review-grid b { font-size: var(--t-sm); }
 .review-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: 14px; }
 
+/* 中栏归属栏：切换当前对象，并写明关键参数与状态 */
+.view-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
+  padding: 10px 16px; border-bottom: 1px solid var(--line-soft);
+  font-size: var(--t-sm);
+}
+.view-tabs {
+  display: inline-flex; flex: none; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-pill);
+}
+.view-tab {
+  min-height: 26px; padding: 0 10px; border: 0; border-radius: 0;
+  background: transparent; color: var(--dim);
+  font-size: var(--t-xs); font-weight: 600;
+}
+.view-tab + .view-tab { border-left: 1px solid var(--line); }
+.view-tab.on { background: var(--accent-dim); color: var(--accent); }
+.view-tab:disabled { background: transparent; color: var(--dim2); opacity: .55; cursor: not-allowed; }
+.view-detail { min-width: 0; color: var(--dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.view-badge {
+  margin-left: auto; padding: 1px 8px; border-radius: var(--r-pill);
+  font-size: var(--t-xs); border: 1px solid currentColor;
+}
+
+/* 两种对象各用一套配色，归属栏、轨迹与曲线保持一致 */
+.result-panel.record .view-tab.on { background: var(--ok-bg); color: var(--ok); }
+.result-panel.preview .view-badge { color: var(--accent); }
+.result-panel.record .view-badge { color: var(--ok); }
+
 /* ---------- 地图 ---------- */
+.result-panel .map-body { border-top: 1px solid var(--line-soft); }
 #map { height: 46vh; min-height: 340px; width: 100%; background: var(--map-bg); }
 #detail { padding: 10px 16px 12px; border-top: 1px solid var(--line-soft); font-size: var(--t-sm); }
+/* 记录详情由 RecordsPanel Teleport 到这里：外层已经给了内边距和分隔线，
+   内层不要再叠一层。 */
+#detail .record-detail { padding: 0; border-top: none; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px 14px; }
 .detail-grid .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .detail-grid .stat > span { color: var(--dim); font-size: var(--t-xs); }
@@ -429,13 +462,6 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .record-detail { padding: 12px 16px; border-top: 1px solid var(--line); }
 .record-note { margin-top: 8px; color: var(--dim); font-size: var(--t-xs); }
 .record-error { color: var(--bad); }
-.trackbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4);
-  padding: 10px 16px; border-bottom: 1px solid var(--line);
-  font-size: var(--t-xs); color: var(--dim);
-}
-.trackbar label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none; }
-.trackbar input { accent-color: var(--accent); cursor: pointer; margin: 0; width: 15px; height: 15px; flex: none; }
 .anchor-icon { pointer-events: none; }
 .anchor-cross { width: 20px; height: 20px; margin: 0 auto; position: relative; }
 .anchor-cross::before, .anchor-cross::after { content: ''; position: absolute; background: var(--warn); box-shadow: 0 0 3px #000; }
@@ -548,8 +574,8 @@ input[type="password"]::-ms-clear { display: none; }
 
 @media (max-width: 1023px) {
   .workspace { grid-template-columns: minmax(0, 1fr); padding-bottom: 0; }
-  .form-panel, .map-panel, .col-right { grid-column: 1; }
-  .map-panel { position: static; isolation: isolate; }
+  .form-panel, .result-panel, .col-right { grid-column: 1; }
+  .result-panel { position: static; isolation: isolate; }
   .col-right { position: static; }
   #map { height: 48vh; }
   .settings-body { grid-template-columns: minmax(0, 1fr); }
@@ -597,6 +623,14 @@ input[type="password"]::-ms-clear { display: none; }
   .actions { width: 100%; }
   .actions button { flex: 1; min-height: 46px; }
   .review-grid { grid-template-columns: minmax(0, 1fr); }
+  /* 一行放不下「切换 / 参数 / 状态」：状态留在首行右侧，参数换到下一行 */
+  .view-head {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .view-tabs { grid-area: 1 / 1; justify-self: start; }
+  .view-badge { grid-area: 1 / 2; }
+  .view-detail { grid-area: 2 / 1 / 3 / 3; }
   .rec { padding: 10px 12px; }
   .run-field input, .run-field select { height: 42px; font-size: 15px; }
   .runform input, .runform select { height: 42px; font-size: 15px; }

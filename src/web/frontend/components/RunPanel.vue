@@ -11,6 +11,7 @@ import { api } from '../composables/useConsole';
 import { sessionDisplayName, sessionUid } from '../composables/useConsoleSession';
 import { invalidateMapSize } from '../composables/useMapControl';
 import { useSession } from '../composables/useSession';
+import { useViewMode } from '../composables/useViewMode';
 import type { CoordPair, PaceItem } from '../lib/track';
 import type { Checkpoint, Fence, PlanResult, RunResult, StartAt } from '../types/api';
 import PaceChart from './PaceChart.vue';
@@ -20,6 +21,7 @@ type WhenMode = 'now' | 'at' | 'ago' | 'rand';
 
 const dialog = useDialog();
 const session = useSession();
+const { setView } = useViewMode();
 
 const distance = ref(2);
 const duration = ref(12);
@@ -209,6 +211,21 @@ async function resolveStartAt(durMin?: number): Promise<StartAt | null> {
 }
 
 /* ---------- 结果渲染 ---------- */
+/// 只更新预演缓存：请求在途时用户可能切去看记录，响应回来不能把视角抢回去。
+function previewMeta(detail: string, badge = ''): void {
+  setView('preview', { detail, badge }, false);
+}
+
+/// 用户主动发起生成/提交：切到预演视角，旧记录不该和这次动作同时显示。
+function previewStart(detail: string): void {
+  setView('preview', { detail, badge: '' });
+}
+
+/// 与记录详情同一套网格单元：标签在上、值在下。
+function cell(label: string, valueHtml: string, cls = ''): string {
+  return `<div class="stat"><span>${esc(label)}</span><b${cls ? ` class="${cls}"` : ''}>${valueHtml}</b></div>`;
+}
+
 function setOut(text: string, err = false) {
   // 曲线与文字是两条独立状态；结果被替换时必须一起清掉，否则旧的配速曲线
   // 会挂在新的错误或提示下面。
@@ -242,20 +259,21 @@ function buildPlanHtml(r: PlanResult): string {
         })
         .join('')
     : '<div class="msg" style="margin-top:6px">自检全部通过</div>';
-  const policyHtml = r.policy
-    ? `<div class="kv"><span>规则最小里程</span><b>${r.policy.minDistance} m</b></div>
-       <div class="kv"><span>规则有效时长</span><b>${r.policy.validTime} s</b></div>`
-    : '';
-  const fenceHtml = r.fence
-    ? `<div class="kv"><span>围栏</span><b class="${r.fence.fallback ? 'warn' : 'ok'}">${esc(r.fence.name)}${r.fence.fallback ? `（兜底 ${Math.round(r.fence.distance || 0)}m）` : ''}</b></div>`
-    : '<div class="kv"><span>围栏</span><b class="warn">未取到</b></div>';
+  const fenceCell = r.fence
+    ? cell(
+        '围栏',
+        `${esc(r.fence.name)}${r.fence.fallback ? `（兜底 ${Math.round(r.fence.distance || 0)}m）` : ''}`,
+        r.fence.fallback ? 'warn' : 'ok',
+      )
+    : cell('围栏', '未取到', 'warn');
   const logs = r.logs || [];
   const joined = logs.join('\n');
-  let roadHtml = '';
+  let roadCell = '';
+  let roadNote = '';
   if (/\[tiles\] 沿瓦片道路/.test(joined)) {
-    roadHtml = '<div class="kv"><span>路网</span><b class="ok">按高德瓦片道路</b></div>';
+    roadCell = cell('路网', '按高德瓦片道路', 'ok');
   } else if (/\[roads\] 路网 .*按真实道路规划/.test(joined)) {
-    roadHtml = '<div class="kv"><span>路网</span><b class="ok">按 OSM 真实道路</b></div>';
+    roadCell = cell('路网', '按 OSM 真实道路', 'ok');
   } else {
     const reasons = logs.filter(
       (l) =>
@@ -263,20 +281,41 @@ function buildPlanHtml(r: PlanResult): string {
         /(失败|没拿到|只有|改走|跳变|不连通|退回|不按)/.test(l),
     );
     const why = reasons.length ? reasons[reasons.length - 1] : '没有路网数据';
-    roadHtml = `<div class="kv"><span>路网</span><b class="warn">未按路网</b></div>
-      <div class="msg warn" style="margin-top:4px">${esc(why)}<br>几何规划只在围栏里铺线，不认道路和楼，轨迹会穿过去。</div>`;
+    roadCell = cell('路网', '未按路网', 'warn');
+    roadNote = `<div class="msg warn">${esc(why)}<br>几何规划只在围栏里铺线，不认道路和楼，轨迹会穿过去。</div>`;
   }
   const spatialNote =
     mode.value === 'stadium_spatial'
       ? '<div class="msg warn">空间顺序可能与服务端点位编号顺序不同；请核对预演地图与结果。</div>'
       : '';
-  const cpHtml =
-    r.checkpointTotal != null
-      ? `<div class="kv"><span>打卡点</span><b class="${r.checkpointPassed === r.checkpointTotal ? 'ok' : 'err'}">${r.checkpointPassed || 0} / ${r.checkpointTotal} 经过</b></div>`
-      : '';
   const coordCount = r.coords?.length || 0;
-  const trackHtml = (() => {
-    if (!r.trackMode) return '';
+  const cells: string[] = [
+    cell('模式', `${r.online ? '已连服务端' : '本地合成'} · ${esc(modeTxt)}`),
+    fenceCell,
+  ];
+  if (r.checkpointTotal != null) {
+    const ok = r.checkpointPassed === r.checkpointTotal;
+    cells.push(
+      cell('打卡点', `${r.checkpointPassed || 0} / ${r.checkpointTotal} 经过`, ok ? 'ok' : 'err'),
+    );
+  }
+  if (r.policy) {
+    cells.push(cell('规则最小里程', `${r.policy.minDistance} m`));
+    cells.push(cell('规则有效时长', `${r.policy.validTime} s`));
+  }
+  cells.push(
+    cell('实际里程', `${r.actualLength} m`),
+    cell('轨迹点数', `${r.pointCount}`),
+    cell(
+      '地图',
+      coordCount ? `已画 ${coordCount} 点` : '没有轨迹点可画',
+      coordCount ? 'ok' : 'warn',
+    ),
+    cell('时间桶', `${r.bucketCount}`),
+    cell('平均步频', `${(r.avgCadence ?? 0).toFixed(1)} 步/分`),
+    cell('步数自相关', esc(acTxt)),
+  );
+  if (r.trackMode) {
     const m =
       {
         stadium: '操场绕圈（点位编号）',
@@ -285,37 +324,37 @@ function buildPlanHtml(r: PlanResult): string {
         draw: '手绘轨迹',
       }[r.trackMode] || r.trackMode;
     const warn = r.stadiumFallback;
-    return `<div class="kv"><span>实际路线</span><b class="${warn ? 'err' : 'ok'}">${esc(m)}${warn ? '（操场判定失败，已退回路线规划）' : ''}</b></div>`;
-  })();
+    cells.push(
+      cell(
+        '实际路线',
+        `${esc(m)}${warn ? '（操场判定失败，已退回路线规划）' : ''}`,
+        warn ? 'err' : 'ok',
+      ),
+    );
+  }
+  cells.push(roadCell);
+  cells.push(cell('自检', esc(r.issueSummary), r.blocked ? 'err' : 'ok'));
 
   return `
-    <div class="kv"><span>模式</span><b>${r.online ? '已连服务端' : '本地合成'} · ${modeTxt}</b></div>
-    ${fenceHtml}
-    ${cpHtml}
+    <div class="detail-grid">${cells.join('')}</div>
     ${spatialNote}
-    ${policyHtml}
-    <div class="kv"><span>实际里程</span><b>${r.actualLength} m</b></div>
-    <div class="kv"><span>轨迹点数</span><b>${r.pointCount}</b></div>
-    <div class="kv"><span>地图</span><b class="ok">${coordCount ? `已画 ${coordCount} 点（取消勾选「预览轨迹」可隐藏）` : '没有轨迹点可画'}</b></div>
-    <div class="kv"><span>时间桶</span><b>${r.bucketCount}</b></div>
-    <div class="kv"><span>平均步频</span><b>${(r.avgCadence ?? 0).toFixed(1)} 步/分</b></div>
-    <div class="kv"><span>步数自相关</span><b>${acTxt}</b></div>
-    ${trackHtml}
-    ${roadHtml}
-    <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
+    ${roadNote}
     ${issueHtml}
     ${logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(logs.join('\n'))}</pre></details>` : ''}
     <div class="note">${esc(r.note)}</div>`;
 }
 
 function buildSubmitHtml(r: RunResult): string {
+  const cells = [
+    cell('记录 id', esc(r.recordId ?? '—'), 'mono'),
+    cell('里程', `${r.distance} m`),
+    cell('步数', `${r.steps}`),
+    cell('步频', `${(r.cadence || 0).toFixed(1)} 步/分`),
+    cell('明细 key', `${r.obsKeys || 0} 个已上传`),
+  ];
   return `
-    <div class="msg ok result-headline">${r.submitted ? '✓ 提交成功' : '未提交'}</div>
-    <div class="kv"><span>记录 id</span><b>${esc(r.recordId ?? '—')}</b></div>
-    <div class="kv"><span>里程</span><b>${r.distance} m</b></div>
-    <div class="kv"><span>步数</span><b>${r.steps}</b></div>
-    <div class="kv"><span>步频</span><b>${(r.cadence || 0).toFixed(1)} 步/分</b></div>
-    <div class="kv"><span>明细 key</span><b>${r.obsKeys || 0} 个已上传</b></div>
+    <div class="msg ${r.submitted ? 'ok' : 'warn'} result-headline">${r.submitted ? '✓ 提交成功' : '未提交'}</div>
+    <div class="detail-grid">${cells.join('')}</div>
     ${
       (r.logs || []).length
         ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono logpre" style="max-height:240px;overflow:auto;white-space:pre-wrap">${esc((r.logs || []).join('\n'))}</pre></details>`
@@ -374,8 +413,11 @@ function drawingPath(): CoordPair[] | null | undefined {
 
 async function plan() {
   if (planning.value) return;
+  // 点生成就离开记录视角：旧记录不该和这次预演同时在屏幕上。
+  previewStart('生成中…');
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要生成轨迹的账号', true);
+    previewMeta('生成失败');
     return;
   }
   planning.value = true;
@@ -383,19 +425,32 @@ async function plan() {
   const token = session.token();
   try {
     const inputs = validateRunInputs();
-    if (!inputs) return;
+    if (!inputs) {
+      previewMeta('生成失败');
+      return;
+    }
     const customPath = drawingPath();
-    if (customPath === null) return;
+    if (customPath === null) {
+      previewMeta('生成失败');
+      return;
+    }
     let st: StartAt | null = null;
     try {
       st = await resolveStartAt(inputs.dur);
     } catch (e) {
-      if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
+      if (!session.isCurrent(token) || seq !== planSeq) return;
+      if ((e as Error).message !== '已取消') {
+        setOut((e as Error).message, true);
+        previewMeta('生成失败');
+      } else {
+        previewMeta('已取消');
+      }
       return;
     }
     const stepsNum = Number(steps.value);
 
     setOut('生成中…');
+    previewMeta('生成中…');
     const r = await api.post<PlanResult>('/api/plan', {
       distance: inputs.dist,
       duration: inputs.dur,
@@ -414,10 +469,12 @@ async function plan() {
     planHtml.value = buildPlanHtml(r);
     chartItems.value = paceFromCoords(r.coords, (r.duration ?? inputs.dur) * 60) || [];
     window.paceDrawPreview?.(r.coords, r.fence ?? null, r.checkpoints);
+    previewMeta(`${inputs.dist} km / ${inputs.dur.toFixed(1)} 分`, '未提交');
     reveal();
   } catch (e) {
     if (seq !== planSeq || !session.isCurrent(token)) return;
     setOut((e as Error).message, true);
+    previewMeta('生成失败');
   } finally {
     if (seq === planSeq) planning.value = false;
   }
@@ -427,20 +484,28 @@ async function run() {
   if (submitting.value) return;
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要提交的账号', true);
+    previewMeta('提交失败');
     return;
   }
   submitting.value = true;
   const token = session.token();
   try {
     const inputs = validateRunInputs();
-    if (!inputs) return;
+    if (!inputs) {
+      previewMeta('提交失败');
+      return;
+    }
     const customPath = drawingPath();
     if (customPath === null) return;
     let st: StartAt | null = null;
     try {
       st = await resolveStartAt(inputs.dur);
     } catch (e) {
-      if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
+      if (!session.isCurrent(token)) return;
+      if ((e as Error).message !== '已取消') {
+        setOut((e as Error).message, true);
+        previewMeta('提交失败');
+      }
       return;
     }
     const modeNum = Number(runMode.value) || 1;
@@ -457,6 +522,7 @@ async function run() {
     if (!ok || !session.isCurrent(token)) return;
 
     setOut('提交中，别关页面…');
+    previewStart('提交中…');
     const r = await api.post<RunResult>('/api/run', {
       distance: inputs.dist,
       duration: inputs.dur,
@@ -475,16 +541,26 @@ async function run() {
     if (!session.isCurrent(token)) return;
     planHtml.value = buildSubmitHtml(r);
     chartItems.value = [];
+    previewMeta(
+      `${inputs.dist} km / ${inputs.dur.toFixed(1)} 分`,
+      r.submitted ? '已提交' : '未提交',
+    );
     document.dispatchEvent(new CustomEvent('pace:records-reload'));
     document.dispatchEvent(new CustomEvent('pace:accounts-reload', { detail: { force: true } }));
     reveal();
   } catch (e) {
     if (!session.isCurrent(token)) return;
     planHtml.value = `<div class="msg err">提交失败</div><pre class="mono logpre" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc((e as Error).message)}</pre>`;
+    previewMeta('提交失败');
     reveal();
   } finally {
     submitting.value = false;
   }
+}
+
+/// 切号后上一账号的预演结果不能留在中栏，否则与归属栏的「尚未生成」矛盾。
+function resetResults(): void {
+  setOut('');
 }
 
 onMounted(() => {
@@ -493,6 +569,7 @@ onMounted(() => {
   window.altBody = altBody;
   window.resolveStartAt = resolveStartAt;
   window.paceCloseRunReview = closeRunReview;
+  document.addEventListener('pace:session-reset', resetResults);
 });
 
 onBeforeUnmount(() => {
@@ -501,6 +578,7 @@ onBeforeUnmount(() => {
   delete window.altBody;
   delete window.resolveStartAt;
   delete window.paceCloseRunReview;
+  document.removeEventListener('pace:session-reset', resetResults);
 });
 </script>
 

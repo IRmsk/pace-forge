@@ -8,12 +8,18 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api } from '../composables/useConsole';
 import { sessionUid } from '../composables/useConsoleSession';
 import { useSession } from '../composables/useSession';
+import { useViewMode } from '../composables/useViewMode';
 import { fmtDate, fmtDur, int, km, pace } from '../lib/format';
 import { type CoordPair, fetchObsTrack, findTrack, type PaceItem } from '../lib/track';
 import type { RecordDetail, RecordRow, RecordsPayload } from '../types/api';
 import PaceChart from './PaceChart.vue';
 
 const session = useSession();
+const { setView } = useViewMode();
+
+/// 中栏有没有详情挂载点。归属栏外壳由 App 常驻渲染，正常运行时这里为真；
+/// 单独挂载本组件（单测）时就地渲染。
+const detailHost = !!document.getElementById('detail');
 
 type ListState = 'loading' | 'ready' | 'empty' | 'error' | 'no-scope';
 
@@ -58,8 +64,7 @@ async function load() {
   const token = session.token();
   state.value = 'loading';
   listError.value = '';
-  detail.value = null;
-  detailError.value = '';
+  // 详情跟着当前选中的记录走；后台刷新只换列表，不清掉正在看的那一条。
   try {
     const data = await api.get<RecordsPayload>('/api/records?page=1&size=20&type=1');
     if (!session.isCurrent(token)) return;
@@ -72,7 +77,7 @@ async function load() {
       return;
     }
     state.value = 'ready';
-    await selectRow(list[0]);
+    // 后台加载只更新列表；视角由用户点记录时才切换，避免刷新把预演或提交结果顶掉。
   } catch (e) {
     if (!session.isCurrent(token)) return;
     listError.value = (e as Error).message;
@@ -96,6 +101,11 @@ function resetList() {
 async function selectRow(row: RecordRow) {
   const rrid = ridOf(row);
   selected.value = rrid;
+  // 切到「看记录」视角：中栏整体换成这条记录，归属栏写明日期与 rrid。
+  setView('record', {
+    detail: `${fmtDate(rowStart(row))} · rrid ${rrid}`,
+    badge: rowValid(row) ? '有效' : '未达标',
+  });
   detail.value = null;
   detailError.value = '';
   detailNote.value = '';
@@ -268,23 +278,29 @@ onBeforeUnmount(() => {
     </template>
   </div>
 
-  <div v-if="detail || detailLoading || detailError" class="record-detail">
-    <div v-if="detailLoading" class="hint"><span class="spin"></span> 加载轨迹…</div>
-    <div v-else-if="detailError" class="record-error">{{ detailError }}</div>
-    <template v-else-if="detail">
-      <div class="detail-grid">
-        <div
-          v-for="cell in detailCells"
-          :key="cell.label"
-          class="stat"
-          :class="{ wide: cell.wide }"
-        >
-          <span>{{ cell.label }}</span>
-          <b :class="{ mono: cell.mono }">{{ cell.value }}</b>
+  <!-- 记录详情与配速曲线放在中栏地图下面，不占右栏：
+       右栏只留记录列表，详情塞进去会把整列拉得很长。
+       中栏还没挂上时（单测单独挂载本组件）就地渲染，不要丢内容。 -->
+  <Teleport to="#detail" :disabled="!detailHost">
+    <div class="record-detail" :class="{ empty: !detail && !detailLoading && !detailError }">
+      <div v-if="detailLoading" class="hint"><span class="spin"></span> 加载轨迹…</div>
+      <div v-else-if="detailError" class="record-error">{{ detailError }}</div>
+      <template v-else-if="detail">
+        <div class="detail-grid">
+          <div
+            v-for="cell in detailCells"
+            :key="cell.label"
+            class="stat"
+            :class="{ wide: cell.wide }"
+          >
+            <span>{{ cell.label }}</span>
+            <b :class="{ mono: cell.mono }">{{ cell.value }}</b>
+          </div>
         </div>
-      </div>
-      <div v-if="detailNote" class="record-note">{{ detailNote }}</div>
-      <PaceChart v-if="chartItems.length" :items="chartItems" />
-    </template>
-  </div>
+        <div v-if="detailNote" class="record-note">{{ detailNote }}</div>
+        <PaceChart v-if="chartItems.length" :items="chartItems" />
+      </template>
+      <div v-else class="hint">点右侧列表选一条记录</div>
+    </div>
+  </Teleport>
 </template>

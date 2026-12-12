@@ -21,6 +21,7 @@ vi.mock('vue-echarts', () => ({
 }));
 
 import RecordsPanel from '../../../src/web/frontend/components/RecordsPanel.vue';
+import { useViewMode } from '../../../src/web/frontend/composables/useViewMode';
 
 const rowA = {
   rrid: 111,
@@ -65,6 +66,7 @@ describe('RecordsPanel', () => {
     mocks.get.mockReset();
     mocks.post.mockReset();
     setScope('A');
+    useViewMode().resetView();
     (window as unknown as { drawRecordTrack?: unknown }).drawRecordTrack = vi.fn();
   });
 
@@ -72,7 +74,7 @@ describe('RecordsPanel', () => {
     delete (window as unknown as { drawRecordTrack?: unknown }).drawRecordTrack;
   });
 
-  it('列表渲染并自动选中第一条，详情带轨迹点', async () => {
+  it('加载列表不自动切走视角，点击记录才加载详情', async () => {
     mocks.get.mockImplementation((url: string) =>
       url.startsWith('/api/records')
         ? Promise.resolve({ records: [rowA, rowB] })
@@ -81,20 +83,47 @@ describe('RecordsPanel', () => {
 
     const wrapper = mount(RecordsPanel);
     await flushPromises();
-    await flushPromises();
 
     expect(wrapper.findAll('.rec')).toHaveLength(2);
     expect(wrapper.text()).toContain('9.88 km');
     expect(wrapper.text()).toContain('2.00 km');
     expect(wrapper.text()).toContain('有效');
     expect(wrapper.text()).toContain('未达标');
+    // 后台加载只填列表：不拉详情，也不把中栏切到记录视角。
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/record/111');
+    expect(useViewMode().mode.value).toBe('preview');
+
+    await wrapper.findAll('.rec')[0].trigger('click');
+    await flushPromises();
+
     expect(wrapper.find('.detail-grid').text()).toContain('9.00 km');
     expect(wrapper.find('.detail-grid').text()).toContain('175 步/分');
+    expect(useViewMode().mode.value).toBe('record');
     // 选中时立即清屏，详情返回后再画一次。
     const calls = vi.mocked(window.drawRecordTrack as () => void).mock.calls;
     expect(calls).toHaveLength(2);
     expect(calls[0][0]).toEqual([]);
     expect(calls[1][0]).toEqual(detailA.coords);
+    wrapper.unmount();
+  });
+
+  it('记录列表刷新不切走当前预演', async () => {
+    mocks.get.mockImplementation((url: string) =>
+      url.startsWith('/api/records')
+        ? Promise.resolve({ records: [rowA, rowB] })
+        : routeDetail(url),
+    );
+    const view = useViewMode();
+    view.setView('preview', { detail: '2 km / 12.0 分', badge: '未提交' });
+
+    const wrapper = mount(RecordsPanel);
+    await flushPromises();
+    document.dispatchEvent(new CustomEvent('pace:records-reload'));
+    await flushPromises();
+
+    expect(view.mode.value).toBe('preview');
+    expect(view.meta.value.detail).toBe('2 km / 12.0 分');
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/record/111');
     wrapper.unmount();
   });
 
@@ -158,6 +187,10 @@ describe('RecordsPanel', () => {
 
     expect(mocks.get).toHaveBeenCalledWith('/api/record/222');
     expect(wrapper.findAll('.rec')[1].classes()).toContain('sel');
+    const { mode, meta } = useViewMode();
+    expect(mode.value).toBe('record');
+    expect(meta.value.detail).toContain('222');
+    expect(meta.value.badge).toBe('未达标');
     wrapper.unmount();
   });
 

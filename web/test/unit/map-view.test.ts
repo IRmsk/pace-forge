@@ -34,6 +34,9 @@ const leaflet = vi.hoisted(() => {
       }),
       addLayer: vi.fn(),
       clearLayers: vi.fn(),
+      bindPopup: vi.fn(function (this: unknown) {
+        return this;
+      }),
       getBounds: () => ({ isValid: () => false }),
     };
     layers.push(obj);
@@ -99,6 +102,7 @@ vi.mock('leaflet', () => ({
 
 import MapView from '../../../src/web/frontend/components/MapView.vue';
 import { useConsoleSession } from '../../../src/web/frontend/composables/useConsoleSession';
+import { useViewMode } from '../../../src/web/frontend/composables/useViewMode';
 
 describe('MapView', () => {
   beforeEach(() => {
@@ -276,6 +280,70 @@ describe('MapView', () => {
     window.drawRecordTrack?.([]);
     const cleared = leaflet.layers.reduce((n, l) => n + l.clearLayers.mock.calls.length, 0);
     expect(cleared).toBe(2);
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('看记录时预演围栏与打卡点一起让位，切回预演再挂回来', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    useConsoleSession().entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    const view = useViewMode();
+    view.resetView();
+    leaflet.featureGroup.mockClear();
+    window.paceDrawPreview?.(
+      [
+        [30, 104],
+        [30.1, 104.1],
+      ],
+      null,
+      [{ lat: 30.05, lng: 104.05, passed: true }],
+    );
+    const previewLayer = leaflet.featureGroup.mock.results[0]?.value as
+      | { addTo: ReturnType<typeof vi.fn> }
+      | undefined;
+    expect(previewLayer).toBeTruthy();
+
+    leaflet.map.removeLayer.mockClear();
+    view.setView('record', { detail: 'rrid 1', badge: '有效' });
+    expect(view.mode.value).toBe('record');
+    await flushPromises();
+    expect(leaflet.map.removeLayer).toHaveBeenCalledWith(previewLayer);
+
+    previewLayer?.addTo.mockClear();
+    view.setView('preview', { detail: '2 km / 12.0 分', badge: '未提交' });
+    await nextTick();
+    expect(previewLayer?.addTo).toHaveBeenCalledWith(leaflet.map);
+
+    // 记录视角下再查一次点位：只更新缓存，不挂图层、不挪视野。
+    view.setView('record', { detail: 'rrid 2', badge: '有效' });
+    await flushPromises();
+    leaflet.featureGroup.mockClear();
+    leaflet.map.fitBounds.mockClear();
+    window.paceDrawPreview?.(
+      [
+        [30, 104],
+        [30.1, 104.1],
+      ],
+      null,
+      [],
+    );
+    const cached = leaflet.featureGroup.mock.results[0]?.value as
+      | { addTo: ReturnType<typeof vi.fn> }
+      | undefined;
+    expect(cached).toBeTruthy();
+    expect(cached?.addTo).not.toHaveBeenCalled();
+    expect(leaflet.map.fitBounds).not.toHaveBeenCalled();
+
+    // 切回预演才把缓存内容挂上来。
+    view.setView('preview', { detail: '2 km / 12.0 分', badge: '未提交' });
+    await nextTick();
+    expect(cached?.addTo).toHaveBeenCalledWith(leaflet.map);
 
     wrapper.unmount();
     host.remove();

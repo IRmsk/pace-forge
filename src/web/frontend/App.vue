@@ -13,15 +13,26 @@ import SettingsPanel from './components/SettingsPanel.vue';
 import StatusStrip from './components/StatusStrip.vue';
 import TopBar from './components/TopBar.vue';
 import { useConsoleSession } from './composables/useConsoleSession';
+import { useViewMode } from './composables/useViewMode';
 
 const { entered, boot, loadVersion, startClock, stopClock } = useConsoleSession();
+const { mode, meta, hasRecord, switchTo, resetView } = useViewMode();
+
+/// 切号后旧账号的预演与记录都属于上一个数据范围，归属栏一并复位。
+function onSessionReset(): void {
+  resetView();
+}
 
 onMounted(() => {
   startClock();
   void loadVersion();
   void boot();
+  document.addEventListener('pace:session-reset', onSessionReset);
 });
-onBeforeUnmount(stopClock);
+onBeforeUnmount(() => {
+  stopClock();
+  document.removeEventListener('pace:session-reset', onSessionReset);
+});
 </script>
 
 <template>
@@ -41,19 +52,33 @@ onBeforeUnmount(stopClock);
       <main class="workspace">
         <div id="vue-run"></div>
 
-        <div id="vue-map"></div>
+        <section id="resultPanel" class="panel result-panel" :class="mode">
+          <header class="view-head">
+            <div class="view-tabs">
+              <button
+                type="button"
+                class="view-tab"
+                :class="{ on: mode === 'preview' }"
+                @click="switchTo('preview')"
+              >预演</button>
+              <button
+                type="button"
+                class="view-tab"
+                :class="{ on: mode === 'record' }"
+                :disabled="!hasRecord"
+                @click="switchTo('record')"
+              >历史记录</button>
+            </div>
+            <span class="view-detail">{{ meta.detail }}</span>
+            <span v-if="meta.badge" class="view-badge">{{ meta.badge }}</span>
+          </header>
+
+          <div id="vue-map"></div>
+          <div id="vue-result" v-show="mode === 'preview'"></div>
+          <div id="detail" class="detail-host" v-show="mode === 'record'"></div>
+        </section>
 
         <div class="col-right">
-          <section id="resultPanel" class="panel result-panel">
-            <div class="panel-head">
-              <div>
-                <h2>预演 / 判定</h2>
-                <p>生成轨迹或提交后显示</p>
-              </div>
-            </div>
-            <div id="vue-result"></div>
-          </section>
-
           <section class="panel records-panel">
             <div class="panel-head">
               <div>

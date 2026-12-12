@@ -15,6 +15,7 @@ import { api } from '../composables/useConsole';
 import { useConsoleSession } from '../composables/useConsoleSession';
 import { registerMapInvalidator } from '../composables/useMapControl';
 import { useSession } from '../composables/useSession';
+import { useViewMode } from '../composables/useViewMode';
 import { type CoordPair, coordOf, isPlaceholderCoord } from '../lib/track';
 import type {
   BlockersResult,
@@ -26,6 +27,7 @@ import type {
 } from '../types/api';
 
 const { entered, sessionId, setAnchor, clearAnchor } = useConsoleSession();
+const { mode: viewMode } = useViewMode();
 const session = useSession();
 
 L.Icon.Default.mergeOptions({
@@ -51,8 +53,9 @@ const busy = (btn: DomEl | null | undefined, on: boolean) => {
 const dialog = useDialog();
 
 /* ---------- 地图状态 ---------- */
-const showTrack = ref(false);
-const showRec = ref(true);
+// 初始视角是预演，图层开关与它保持一致；之后完全由 viewMode 驱动。
+const showTrack = ref(true);
+const showRec = ref(false);
 
 let map: L.Map | null = null;
 let layer: L.LayerGroup | null = null;
@@ -1072,12 +1075,14 @@ function drawPreview(coords: CoordPair[] | null, fence: Fence | null, checkpoint
       map.removeLayer(trackLayer);
       trackLayer = null;
     }
+    // 记录视角下只更新缓存，等切回预演再挂图层、调整视野。
+    const inPreview = viewMode.value === 'preview';
     const path = coords ?? [];
     if (path.length) {
       trackLayer = L.layerGroup();
       L.polyline(path, { color: tok('--accent'), weight: 4, opacity: 0.9 }).addTo(trackLayer);
-      showTrack.value = true;
-      trackLayer.addTo(map);
+      showTrack.value = inPreview;
+      if (inPreview) trackLayer.addTo(map);
     }
 
     if (cps.length) {
@@ -1120,7 +1125,9 @@ function drawPreview(coords: CoordPair[] | null, fence: Fence | null, checkpoint
       );
     }
 
-    previewLayer = group.addTo(map);
+    previewLayer = group;
+    if (!inPreview) return;
+    previewLayer.addTo(map);
     const b = group.getBounds();
     if (b.isValid()) map.fitBounds(b, { padding: [30, 30] });
   } catch (e) {
@@ -1143,7 +1150,7 @@ function drawRecordTrack(pts: CoordPair[]) {
   // 选中记录就清屏；能不能画线由下面的点位数决定，避免上一条轨迹留在图上。
   layer.clearLayers();
   if (!Array.isArray(pts) || pts.length < 2) return;
-  const line = L.polyline(pts, { color: '#4493f8', weight: 4, opacity: 0.9 }).addTo(layer);
+  const line = L.polyline(pts, { color: tok('--ok'), weight: 4, opacity: 0.9 }).addTo(layer);
   L.circleMarker(pts[0], { radius: 6, color: '#3fb950', fillOpacity: 1 }).addTo(layer);
   L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#f85149', fillOpacity: 1 }).addTo(layer);
   map.fitBounds(line.getBounds(), { padding: [24, 24] });
@@ -1216,6 +1223,19 @@ watch(showTrack, (on) => {
   if (on) trackLayer.addTo(map);
   else map.removeLayer(trackLayer);
 });
+/* 两种视角互斥：看记录时只留记录轨迹，看预演时只留预览轨迹。
+ * 图层开关已不再暴露到界面，进入哪个视角由这里决定。 */
+watch(viewMode, (m) => {
+  showRec.value = m === 'record';
+  showTrack.value = m === 'preview';
+  // 围栏、打卡点与中心点同属预演，看记录时一并让位；切回预演再挂回来。
+  if (!map) return;
+  if (m === 'record') {
+    if (previewLayer) map.removeLayer(previewLayer);
+  } else if (previewLayer) {
+    previewLayer.addTo(map);
+  }
+});
 
 /* 地图在登录层后面挂载，容器当时是 display:none。可见后必须让它重新量
  * 尺寸，并按当前账号重取围栏与禁区；Leaflet 会缓存第一次读到的 0×0。 */
@@ -1279,18 +1299,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="panel map-panel">
-    <div class="panel-head">
-      <div>
-        <h2>轨迹地图</h2>
-        <p>点一条记录看轨迹</p>
-      </div>
-    </div>
-    <div class="trackbar">
-      <label><input v-model="showTrack" type="checkbox" /> 预览轨迹</label>
-      <label><input v-model="showRec" type="checkbox" /> 记录轨迹</label>
-    </div>
+  <div class="map-body">
     <div id="map"></div>
-    <div id="detail" class="hint">点一条记录看轨迹</div>
-  </section>
+  </div>
 </template>

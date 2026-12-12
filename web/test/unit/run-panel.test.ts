@@ -25,6 +25,7 @@ vi.mock('vue-echarts', () => ({
 }));
 
 import RunPanel from '../../../src/web/frontend/components/RunPanel.vue';
+import { useViewMode } from '../../../src/web/frontend/composables/useViewMode';
 
 function prepareDom() {
   document.body.innerHTML = `
@@ -42,6 +43,7 @@ describe('RunPanel', () => {
     mocks.warning.mockReset();
     prepareDom();
     mocks.uid = 'A';
+    useViewMode().resetView();
     (window as unknown as { paceLocBody?: unknown }).paceLocBody = () => ({
       lat: 30,
       lng: 104,
@@ -105,6 +107,9 @@ describe('RunPanel', () => {
     });
     expect(typeof body.duration).toBe('number');
     expect(Number(body.duration)).toBeGreaterThan(0);
+    const { mode, meta } = useViewMode();
+    expect(mode.value).toBe('preview');
+    expect(meta.value.badge).toBe('未提交');
     wrapper.unmount();
   });
 
@@ -139,6 +144,116 @@ describe('RunPanel', () => {
       lat: 30,
       lng: 104,
     });
+    expect(useViewMode().meta.value.badge).toBe('已提交');
+    wrapper.unmount();
+  });
+
+  it('提交接口返回未提交时，归属栏按实际结果显示', async () => {
+    mocks.warning.mockImplementation((opts: { onPositiveClick?: () => void }) => {
+      opts.onPositiveClick?.();
+    });
+    mocks.post.mockResolvedValue({ submitted: false, logs: [] });
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const runBtn = wrapper.findAll('button').find((b) => b.text() === '提交记录');
+    await runBtn?.trigger('click');
+    await flushPromises();
+
+    expect(useViewMode().mode.value).toBe('preview');
+    expect(useViewMode().meta.value.badge).toBe('未提交');
+    wrapper.unmount();
+  });
+
+  it('记录视角下点生成轨迹立即切回预演', async () => {
+    let resolvePlan: ((value: unknown) => void) | undefined;
+    mocks.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePlan = resolve;
+        }),
+    );
+    useViewMode().setView('record', {
+      detail: '2026-12-12 06:56 · rrid 111',
+      badge: '有效',
+    });
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const planBtn = wrapper.findAll('button').find((b) => b.text() === '生成轨迹');
+    await planBtn?.trigger('click');
+
+    const { mode, meta } = useViewMode();
+    expect(mode.value).toBe('preview');
+    expect(meta.value.detail).toBe('生成中…');
+
+    resolvePlan?.({ coords: [], logs: [], note: '' });
+    await flushPromises();
+
+    // 记录本身仍在：归属栏切回记录时不需要重新拉详情。
+    const view = useViewMode();
+    view.switchTo('record');
+    expect(view.mode.value).toBe('record');
+    expect(view.meta.value.detail).toContain('rrid 111');
+    wrapper.unmount();
+  });
+
+  it('预演在途时切去记录，响应回来不把视角抢回去', async () => {
+    let resolvePlan: ((value: unknown) => void) | undefined;
+    mocks.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePlan = resolve;
+        }),
+    );
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const planBtn = wrapper.findAll('button').find((b) => b.text() === '生成轨迹');
+    await planBtn?.trigger('click');
+    await flushPromises();
+
+    // 请求还没回来，用户点了一条记录。
+    useViewMode().setView('record', { detail: 'rrid 222', badge: '有效' });
+    resolvePlan?.({ coords: [], logs: [], note: '' });
+    await flushPromises();
+
+    const view = useViewMode();
+    expect(view.mode.value).toBe('record');
+    expect(view.meta.value.detail).toContain('rrid 222');
+
+    view.switchTo('preview');
+    expect(view.meta.value.badge).toBe('未提交');
+    wrapper.unmount();
+  });
+
+  it.each(['生成轨迹', '提交记录'])('切号后迟到的起点时间错误不写入新账号：%s', async (label) => {
+    let rejectStart: ((e: Error) => void) | undefined;
+    mocks.get.mockImplementation((url: string) => {
+      if (url.startsWith('/api/starttimes')) {
+        return new Promise((_, reject) => {
+          rejectStart = reject;
+        });
+      }
+      throw new Error(`未配置路由：${url}`);
+    });
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    await wrapper.find('#rWhen').setValue('at');
+    const btn = wrapper.findAll('button').find((b) => b.text() === label);
+    await btn?.trigger('click');
+    await flushPromises();
+
+    // 切号：代次递增，中栏复位。
+    document.dispatchEvent(new CustomEvent('pace:session-reset'));
+    useViewMode().resetView();
+    rejectStart?.(new Error('需要控制台口令'));
+    await flushPromises();
+
+    const view = useViewMode();
+    expect(view.mode.value).toBe('preview');
+    expect(view.meta.value).toEqual({ detail: '尚未生成', badge: '' });
     wrapper.unmount();
   });
 

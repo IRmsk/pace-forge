@@ -66,6 +66,29 @@ describe('App 外壳', () => {
     });
   });
 
+  it('中栏只承载一个当前对象，右栏只剩记录列表', async () => {
+    const wrapper = mount(App, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+
+    const panels = wrapper.findAll('section.result-panel');
+    expect(panels).toHaveLength(1);
+    expect(panels[0].find('#vue-map').exists()).toBe(true);
+    expect(panels[0].find('#vue-result').exists()).toBe(true);
+    expect(panels[0].find('#detail').exists()).toBe(true);
+
+    // 归属栏可在两种对象间切换；没选过记录时记录一侧不可点。
+    const tabs = panels[0].findAll('.view-tab');
+    expect(tabs.map((t) => t.text())).toEqual(['预演', '历史记录']);
+    expect(tabs[1].attributes('disabled')).toBeDefined();
+
+    const right = wrapper.find('.col-right');
+    expect(right.find('#vue-result').exists()).toBe(false);
+    expect(right.find('#vue-records').exists()).toBe(true);
+    expect(right.findAll('section.panel')).toHaveLength(1);
+
+    wrapper.unmount();
+  });
+
   it('退出账号后仍在工作台，且不清主题偏好（T8/T10）', async () => {
     const wrapper = mount(App, { global: { stubs: { teleport: true } } });
     await flushPromises();
