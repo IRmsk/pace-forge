@@ -12,6 +12,27 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+0.2.1 把网页控制台从「7 个经典脚本按固定顺序拼接」迁到 Vue 3 + TypeScript + Vite（#118，@heimenkyou，提案见 #117）。界面、`/api/*` 契约与数据目录都不变，变的是前端工程结构与构建链。
+
+### 变更
+
+- **[行为变化]** 控制台前端迁到 Vue 3 `<script setup>` + TypeScript（#118）：10 个单文件组件 + 5 个 composable + 类型化 `/api/*` 契约，旧脚本只剩首屏主题用的 `js/theme-boot.js`；地图、记录、刷跑、设置、账号等面板行为平移，硬跑闸门开关保留在设置面板。
+- **[行为变化]** 构建链从 bun 换成 pnpm（`packageManager: pnpm@12.23.0`），CI 与发版流水线同步；前端测试从 `node --test` 换成 vitest + @vue/test-utils + jsdom，59 个用例。
+- **[行为变化]** Leaflet 不再手工拷进 `vendor/`，改为 npm 依赖打进 `app.js`；静态资源由固定路径表改成 `rust-embed` 按目录嵌入 `web/dist`（#117）。
+- 产物体积：`app.js` 1.07 MB（gzip 366 KB），旧的 `bundle.js` + `leaflet.js` 合计 282 KB（gzip 91 KB）；本机/局域网场景影响主要是首屏解析，后续可对 ECharts 做动态 `import()`。
+
+### 修复
+
+- 地图在登录层隐藏状态下挂载时尺寸为 `0×0`：进入工作台或切号后在 `nextTick` 里 `invalidateSize()` 并按当前账号重取围栏与禁区。
+- 切号时未确认的提交对话框会残留旧账号参数：切号即销毁未确认的对话框；记录轨迹选中、空点位预览、刷跑在途状态与结果残留一并收敛。
+
+### 文档
+
+- 第三方许可补全：`THIRD-PARTY-LICENSES/WebConsole-Runtime.txt` 按 `app.js` 实际打包内容补齐 Naive UI 传递依赖、ECharts `NOTICE` 与内含 d3 的 BSD-3 文本；`THIRD-PARTY.md` 表格同步。
+
+
 ## [0.2.0] - 2026-12-11
 
 0.2.0 把桌面窗口、Android 版与硬跑闸门合入同一条发布线。Windows、Linux、Android 三端由同一份 Rust 二进制产出，网页控制台嵌在二进制里；手机版在本机启动服务端，桌面版双击即开控制台，不再依赖浏览器。
@@ -525,7 +546,8 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/IRmsk/pace-forge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...v0.2.0
 [0.1.17]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/IRmsk/pace-forge/compare/v0.1.15...v0.1.16
