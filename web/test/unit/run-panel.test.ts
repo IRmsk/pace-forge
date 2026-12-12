@@ -198,6 +198,35 @@ describe('RunPanel', () => {
     wrapper.unmount();
   });
 
+  it('预演在途时切去记录，响应回来不把视角抢回去', async () => {
+    let resolvePlan: ((value: unknown) => void) | undefined;
+    mocks.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePlan = resolve;
+        }),
+    );
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const planBtn = wrapper.findAll('button').find((b) => b.text() === '生成轨迹');
+    await planBtn?.trigger('click');
+    await flushPromises();
+
+    // 请求还没回来，用户点了一条记录。
+    useViewMode().setView('record', { detail: 'rrid 222', badge: '有效' });
+    resolvePlan?.({ coords: [], logs: [], note: '' });
+    await flushPromises();
+
+    const view = useViewMode();
+    expect(view.mode.value).toBe('record');
+    expect(view.meta.value.detail).toContain('rrid 222');
+
+    view.switchTo('preview');
+    expect(view.meta.value.badge).toBe('未提交');
+    wrapper.unmount();
+  });
+
   it.each(['生成轨迹', '提交记录'])('切号后迟到的起点时间错误不写入新账号：%s', async (label) => {
     let rejectStart: ((e: Error) => void) | undefined;
     mocks.get.mockImplementation((url: string) => {

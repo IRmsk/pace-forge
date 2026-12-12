@@ -36,10 +36,12 @@ export function useViewMode() {
     meta,
     hasRecord,
     /// 切换视角并写明当前对象；两种对象各存一份，切换时不互相覆盖。
-    setView(next: ViewMode, nextMeta: ViewMeta): void {
+    /// `switchView = false` 只更新缓存：请求在途时用户切去记录视角，
+    /// 后台完成/失败回来不能把用户正在看的对象顶掉。
+    setView(next: ViewMode, nextMeta: ViewMeta, switchView = true): void {
       if (next === 'record') recordInfo.value = nextMeta;
       else previewInfo.value = nextMeta;
-      mode.value = next;
+      if (switchView) mode.value = next;
     },
     /// 归属栏按钮切换：没有选中过记录时不允许切到记录视角。
     switchTo(next: ViewMode): void {

@@ -211,9 +211,14 @@ async function resolveStartAt(durMin?: number): Promise<StartAt | null> {
 }
 
 /* ---------- 结果渲染 ---------- */
-/// 预演/提交都会把中栏切回「预演」，归属栏的文案随动作阶段更新。
+/// 只更新预演缓存：请求在途时用户可能切去看记录，响应回来不能把视角抢回去。
 function previewMeta(detail: string, badge = ''): void {
-  setView('preview', { detail, badge });
+  setView('preview', { detail, badge }, false);
+}
+
+/// 用户主动发起生成/提交：切到预演视角，旧记录不该和这次动作同时显示。
+function previewStart(detail: string): void {
+  setView('preview', { detail, badge: '' });
 }
 
 /// 与记录详情同一套网格单元：标签在上、值在下。
@@ -409,7 +414,7 @@ function drawingPath(): CoordPair[] | null | undefined {
 async function plan() {
   if (planning.value) return;
   // 点生成就离开记录视角：旧记录不该和这次预演同时在屏幕上。
-  previewMeta('生成中…');
+  previewStart('生成中…');
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要生成轨迹的账号', true);
     previewMeta('生成失败');
@@ -445,6 +450,7 @@ async function plan() {
     const stepsNum = Number(steps.value);
 
     setOut('生成中…');
+    previewMeta('生成中…');
     const r = await api.post<PlanResult>('/api/plan', {
       distance: inputs.dist,
       duration: inputs.dur,
@@ -516,7 +522,7 @@ async function run() {
     if (!ok || !session.isCurrent(token)) return;
 
     setOut('提交中，别关页面…');
-    previewMeta('提交中…');
+    previewStart('提交中…');
     const r = await api.post<RunResult>('/api/run', {
       distance: inputs.dist,
       duration: inputs.dur,
