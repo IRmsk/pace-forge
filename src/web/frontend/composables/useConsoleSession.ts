@@ -161,7 +161,7 @@ function reloadRecords(): void {
 
 function reloadAll(): void {
   reloadRecords();
-  document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
+  document.dispatchEvent(new CustomEvent('pace:accounts-reload', { detail: { force: true } }));
 }
 
 function setTodayRecords(rows: RecordRow[]): void {
@@ -317,7 +317,8 @@ async function boot(candidate?: string): Promise<void> {
   }
   if (next) enter(next);
   else enterWorkspace(reason);
-  document.dispatchEvent(new CustomEvent('pace:accounts-reload'));
+  // 账号概况有 90 秒缓存；boot 只补列表状态，不逐个强刷上游。
+  document.dispatchEvent(new CustomEvent('pace:accounts-reload', { detail: { force: false } }));
 }
 
 /// 退出当前账号：服务端可能没确认，调用方负责把后果告诉用户。

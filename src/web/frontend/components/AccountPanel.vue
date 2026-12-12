@@ -167,6 +167,8 @@ function confirmAction(content: string, positiveText: string): Promise<boolean> 
       onPositiveClick: () => resolve(true),
       onNegativeClick: () => resolve(false),
       onClose: () => resolve(false),
+      onEsc: () => resolve(false),
+      onMaskClick: () => resolve(false),
     });
   });
 }
@@ -306,7 +308,7 @@ async function batchRun() {
   }
   let st: { startMs?: number; startText?: string; stopText?: string } | null = null;
   try {
-    st = (await window.resolveStartAt?.()) ?? null;
+    st = (await window.resolveStartAt?.(dur)) ?? null;
   } catch (e) {
     if ((e as Error).message !== '已取消') setMsg((e as Error).message, 'err');
     return;
@@ -357,8 +359,9 @@ function onSessionCleared() {
   currentId.value = '';
 }
 
-function reloadAccounts() {
-  void load(true);
+function reloadAccounts(event: Event) {
+  const detail = (event as CustomEvent<{ force?: boolean }>).detail || {};
+  void load(detail.force === true);
 }
 
 onMounted(() => {
