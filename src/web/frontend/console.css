@@ -603,18 +603,10 @@ input[type="password"]::-ms-clear { display: none; }
   .settings-section .runform { flex-direction: column; align-items: stretch; }
   .settings-section .runform > * { width: 100%; }
 
-  /* 账号行：名字占满一行，五个操作收成一条细文字条，不再各自一个方块按钮。 */
-  .accrow { flex-wrap: wrap; row-gap: 4px; padding: 10px 0; }
-  /* 状态点单独一行太占位，手机上状态已经写在副标题里。 */
-  .accrow .accdot { display: none; }
-  .accname { flex: 1 1 100%; }
-  .accrow button.mini {
-    flex: 0 0 auto; min-height: 0; padding: 3px 0;
-    border: 0; background: transparent; color: var(--dim); font-size: var(--t-xs);
-  }
-  .accrow button.mini:disabled { opacity: .38; }
-  .accrow button.mini + button.mini { margin-left: 14px; }
-  .accrow button.mini:first-of-type { margin-left: 0; color: var(--accent); }
+  /* 账号保持原来的方块按钮布局：文字条虽然省地方，但手指点起来没有边界。 */
+  .accrow { flex-wrap: wrap; row-gap: 8px; }
+  .accname { flex: 1 0 calc(100% - 18px); }
+  .accrow button.mini { flex: 1 1 0; min-width: 0; padding: 7px 4px; }
 }
 
 /* 手机：账号输入和登录卡片按整行排，避免拇指目标被挤窄 */
@@ -622,11 +614,10 @@ input[type="password"]::-ms-clear { display: none; }
   #login { margin: 4vh auto; padding: 22px 16px; border-radius: 10px; }
   #login p.sub { margin-bottom: 18px; }
 
-  /* 添加账号：手机号/密码一行，三个按钮一行。原来是四行全宽，滚动要多划两屏。 */
-  .accrow-inputs { gap: 8px; }
-  .accrow-inputs > input { flex: 1 1 calc(50% - 4px); width: auto; min-width: 0; }
-  .accrow-inputs > .pw { flex: 1 1 calc(50% - 4px); }
-  .accrow-inputs > button { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: var(--t-xs); }
+  .accrow-inputs > input { flex: 1 1 100%; width: 100%; }
+  .accrow-inputs > .pw { flex: 1 1 100%; width: 100%; }
+  .accrow-inputs > #accAdd { flex: 1 1 100%; }
+  .accrow-inputs > button.ghost { flex: 1 1 calc(50% - var(--s1)); }
 
   #detail { padding: 10px 12px; }
   .detail-grid { gap: 8px 12px; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
@@ -637,7 +628,6 @@ input[type="password"]::-ms-clear { display: none; }
   button:not(.mini) { min-height: 44px; }
   /* 顶栏图标与账号行动作按视觉尺寸走，不受 44px 兜底影响。 */
   .top-actions button { min-height: 34px; }
-  .accrow button.mini { min-height: 0; }
   button.mini { min-height: 36px; padding: 7px 11px; font-size: var(--t-xs); }
   button.pw-eye { min-height: 0; }
   input:not([type="checkbox"]):not([type="radio"]),
