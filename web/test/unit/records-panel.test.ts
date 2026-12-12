@@ -21,6 +21,7 @@ vi.mock('vue-echarts', () => ({
 }));
 
 import RecordsPanel from '../../../src/web/frontend/components/RecordsPanel.vue';
+import { useViewMode } from '../../../src/web/frontend/composables/useViewMode';
 
 const rowA = {
   rrid: 111,
@@ -65,6 +66,7 @@ describe('RecordsPanel', () => {
     mocks.get.mockReset();
     mocks.post.mockReset();
     setScope('A');
+    useViewMode().setView('preview', { kind: '预演', detail: '尚未生成', badge: '' });
     (window as unknown as { drawRecordTrack?: unknown }).drawRecordTrack = vi.fn();
   });
 
@@ -158,6 +160,10 @@ describe('RecordsPanel', () => {
 
     expect(mocks.get).toHaveBeenCalledWith('/api/record/222');
     expect(wrapper.findAll('.rec')[1].classes()).toContain('sel');
+    const { mode, meta } = useViewMode();
+    expect(mode.value).toBe('record');
+    expect(meta.value.detail).toContain('222');
+    expect(meta.value.badge).toBe('未达标');
     wrapper.unmount();
   });
 

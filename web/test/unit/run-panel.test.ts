@@ -25,6 +25,7 @@ vi.mock('vue-echarts', () => ({
 }));
 
 import RunPanel from '../../../src/web/frontend/components/RunPanel.vue';
+import { useViewMode } from '../../../src/web/frontend/composables/useViewMode';
 
 function prepareDom() {
   document.body.innerHTML = `
@@ -42,6 +43,7 @@ describe('RunPanel', () => {
     mocks.warning.mockReset();
     prepareDom();
     mocks.uid = 'A';
+    useViewMode().setView('preview', { kind: '预演', detail: '尚未生成', badge: '' });
     (window as unknown as { paceLocBody?: unknown }).paceLocBody = () => ({
       lat: 30,
       lng: 104,
@@ -105,6 +107,9 @@ describe('RunPanel', () => {
     });
     expect(typeof body.duration).toBe('number');
     expect(Number(body.duration)).toBeGreaterThan(0);
+    const { mode, meta } = useViewMode();
+    expect(mode.value).toBe('preview');
+    expect(meta.value.badge).toBe('未提交');
     wrapper.unmount();
   });
 
@@ -139,6 +144,52 @@ describe('RunPanel', () => {
       lat: 30,
       lng: 104,
     });
+    expect(useViewMode().meta.value.badge).toBe('已提交');
+    wrapper.unmount();
+  });
+
+  it('提交接口返回未提交时，归属栏按实际结果显示', async () => {
+    mocks.warning.mockImplementation((opts: { onPositiveClick?: () => void }) => {
+      opts.onPositiveClick?.();
+    });
+    mocks.post.mockResolvedValue({ submitted: false, logs: [] });
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const runBtn = wrapper.findAll('button').find((b) => b.text() === '提交记录');
+    await runBtn?.trigger('click');
+    await flushPromises();
+
+    expect(useViewMode().mode.value).toBe('preview');
+    expect(useViewMode().meta.value.badge).toBe('未提交');
+    wrapper.unmount();
+  });
+
+  it('记录视角下点生成轨迹立即切回预演', async () => {
+    let resolvePlan: ((value: unknown) => void) | undefined;
+    mocks.post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePlan = resolve;
+        }),
+    );
+    useViewMode().setView('record', {
+      kind: '历史记录',
+      detail: '2026-12-12 06:56 · rrid 111',
+      badge: '有效',
+    });
+
+    const wrapper = mount(RunPanel, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const planBtn = wrapper.findAll('button').find((b) => b.text() === '生成轨迹');
+    await planBtn?.trigger('click');
+
+    const { mode, meta } = useViewMode();
+    expect(mode.value).toBe('preview');
+    expect(meta.value.detail).toBe('生成中…');
+
+    resolvePlan?.({ coords: [], logs: [], note: '' });
+    await flushPromises();
     wrapper.unmount();
   });
 

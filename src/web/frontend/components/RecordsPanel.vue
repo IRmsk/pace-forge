@@ -15,10 +15,10 @@ import type { RecordDetail, RecordRow, RecordsPayload } from '../types/api';
 import PaceChart from './PaceChart.vue';
 
 const session = useSession();
-const { mode: viewMode, setMode } = useViewMode();
+const { setView } = useViewMode();
 
-/// 地图下方有没有详情挂载点。App 的 Teleport 顺序保证 MapView 先挂上，
-/// 所以正常运行时这里为真；单独挂载本组件（单测）时就地渲染。
+/// 中栏有没有详情挂载点。归属栏外壳由 App 常驻渲染，正常运行时这里为真；
+/// 单独挂载本组件（单测）时就地渲染。
 const detailHost = !!document.getElementById('detail');
 
 type ListState = 'loading' | 'ready' | 'empty' | 'error' | 'no-scope';
@@ -102,8 +102,12 @@ function resetList() {
 async function selectRow(row: RecordRow) {
   const rrid = ridOf(row);
   selected.value = rrid;
-  // 切到「看记录」视角：地图只画这条记录，预演结果区让位。
-  setMode('record');
+  // 切到「看记录」视角：中栏整体换成这条记录，归属栏写明日期与 rrid。
+  setView('record', {
+    kind: '历史记录',
+    detail: `${fmtDate(rowStart(row))} · rrid ${rrid}`,
+    badge: rowValid(row) ? '有效' : '未达标',
+  });
   detail.value = null;
   detailError.value = '';
   detailNote.value = '';
@@ -276,9 +280,9 @@ onBeforeUnmount(() => {
     </template>
   </div>
 
-  <!-- 记录详情与配速曲线放在地图下面（旧版 #detail 的位置），不占右栏：
-       右栏是「预演/判定 + 记录列表」，详情塞进去会把整列拉得很长。
-       地图还没挂上时（单测单独挂载本组件）就地渲染，不要丢内容。 -->
+  <!-- 记录详情与配速曲线放在中栏地图下面，不占右栏：
+       右栏只留记录列表，详情塞进去会把整列拉得很长。
+       中栏还没挂上时（单测单独挂载本组件）就地渲染，不要丢内容。 -->
   <Teleport to="#detail" :disabled="!detailHost">
     <div class="record-detail" :class="{ empty: !detail && !detailLoading && !detailError }">
       <div v-if="detailLoading" class="hint"><span class="spin"></span> 加载轨迹…</div>
@@ -298,10 +302,7 @@ onBeforeUnmount(() => {
         <div v-if="detailNote" class="record-note">{{ detailNote }}</div>
         <PaceChart v-if="chartItems.length" :items="chartItems" />
       </template>
-      <div v-else-if="viewMode === 'record'" class="hint">点一条记录看轨迹</div>
-      <div v-else class="hint">
-        上方是预演结果。点列表里的任意一条记录，这里换成那条记录的轨迹与配速曲线。
-      </div>
+      <div v-else class="hint">点右侧列表选一条记录</div>
     </div>
   </Teleport>
 </template>

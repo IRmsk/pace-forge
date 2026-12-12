@@ -16,7 +16,7 @@ import { useConsoleSession } from './composables/useConsoleSession';
 import { useViewMode } from './composables/useViewMode';
 
 const { entered, boot, loadVersion, startClock, stopClock } = useConsoleSession();
-const { mode } = useViewMode();
+const { mode, meta } = useViewMode();
 
 onMounted(() => {
   startClock();
@@ -43,7 +43,13 @@ onBeforeUnmount(stopClock);
       <main class="workspace">
         <div id="vue-run"></div>
 
-        <section id="resultPanel" class="panel result-panel">
+        <section id="resultPanel" class="panel result-panel" :class="mode">
+          <header class="view-head">
+            <span class="view-kind">{{ meta.kind }}</span>
+            <span class="view-detail">{{ meta.detail }}</span>
+            <span v-if="meta.badge" class="view-badge">{{ meta.badge }}</span>
+          </header>
+
           <div id="vue-map"></div>
           <div id="vue-result" v-show="mode === 'preview'"></div>
           <div id="detail" class="detail-host" v-show="mode === 'record'"></div>

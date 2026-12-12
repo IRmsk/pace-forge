@@ -406,6 +406,19 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .review-grid b { font-size: var(--t-sm); }
 .review-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: 14px; }
 
+/* 中栏归属栏：这块数据是什么、关键参数、状态 */
+.view-head {
+  display: flex; align-items: baseline; gap: var(--s2);
+  padding: 10px 16px; border-bottom: 1px solid var(--line-soft);
+  font-size: var(--t-sm);
+}
+.view-kind { font-weight: 600; }
+.view-detail { color: var(--dim); font-variant-numeric: tabular-nums; }
+.view-badge {
+  margin-left: auto; padding: 1px 8px; border-radius: var(--r-pill);
+  font-size: var(--t-xs); border: 1px solid currentColor;
+}
+
 /* ---------- 地图 ---------- */
 .result-panel .map-body { border-top: 1px solid var(--line-soft); }
 #map { height: 46vh; min-height: 340px; width: 100%; background: var(--map-bg); }

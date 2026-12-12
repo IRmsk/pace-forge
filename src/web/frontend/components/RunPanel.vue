@@ -21,7 +21,7 @@ type WhenMode = 'now' | 'at' | 'ago' | 'rand';
 
 const dialog = useDialog();
 const session = useSession();
-const { mode: viewMode, setMode } = useViewMode();
+const { setView } = useViewMode();
 
 const distance = ref(2);
 const duration = ref(12);
@@ -110,12 +110,9 @@ const durHint = ref('');
 const whenLabel = computed(
   () => ({ now: '现在', at: '指定时刻', ago: 'N 分钟前', rand: '当天随机' })[when.value],
 );
-const resultHtml = computed(() => {
-  if (planHtml.value) return planHtml.value;
-  return viewMode.value === 'record'
-    ? '<div class="hint">正在看历史记录。点「生成轨迹」回到预演结果。</div>'
-    : '<div class="hint">生成轨迹或提交后显示结果</div>';
-});
+const resultHtml = computed(
+  () => planHtml.value || '<div class="hint">生成轨迹或提交后显示结果</div>',
+);
 watch([autoDur, paceMin, paceMax, distance, duration], () => {
   if (!autoDur.value) {
     durHint.value = '';
@@ -214,6 +211,11 @@ async function resolveStartAt(durMin?: number): Promise<StartAt | null> {
 }
 
 /* ---------- 结果渲染 ---------- */
+/// 预演/提交都会把中栏切回「预演」，归属栏的文案随动作阶段更新。
+function previewMeta(detail: string, badge = ''): void {
+  setView('preview', { kind: '预演', detail, badge });
+}
+
 function setOut(text: string, err = false) {
   // 曲线与文字是两条独立状态；结果被替换时必须一起清掉，否则旧的配速曲线
   // 会挂在新的错误或提示下面。
@@ -379,8 +381,11 @@ function drawingPath(): CoordPair[] | null | undefined {
 
 async function plan() {
   if (planning.value) return;
+  // 点生成就离开记录视角：旧记录不该和这次预演同时在屏幕上。
+  previewMeta('生成中…');
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要生成轨迹的账号', true);
+    previewMeta('生成失败');
     return;
   }
   planning.value = true;
@@ -388,14 +393,25 @@ async function plan() {
   const token = session.token();
   try {
     const inputs = validateRunInputs();
-    if (!inputs) return;
+    if (!inputs) {
+      previewMeta('生成失败');
+      return;
+    }
     const customPath = drawingPath();
-    if (customPath === null) return;
+    if (customPath === null) {
+      previewMeta('生成失败');
+      return;
+    }
     let st: StartAt | null = null;
     try {
       st = await resolveStartAt(inputs.dur);
     } catch (e) {
-      if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
+      if ((e as Error).message !== '已取消') {
+        setOut((e as Error).message, true);
+        previewMeta('生成失败');
+      } else {
+        previewMeta('已取消');
+      }
       return;
     }
     const stepsNum = Number(steps.value);
@@ -419,12 +435,12 @@ async function plan() {
     planHtml.value = buildPlanHtml(r);
     chartItems.value = paceFromCoords(r.coords, (r.duration ?? inputs.dur) * 60) || [];
     window.paceDrawPreview?.(r.coords, r.fence ?? null, r.checkpoints);
-    // 回到「看预演」视角：地图上的记录轨迹让位给这次的预览。
-    setMode('preview');
+    previewMeta(`${inputs.dist} km / ${inputs.dur.toFixed(1)} 分`, '未提交');
     reveal();
   } catch (e) {
     if (seq !== planSeq || !session.isCurrent(token)) return;
     setOut((e as Error).message, true);
+    previewMeta('生成失败');
   } finally {
     if (seq === planSeq) planning.value = false;
   }
@@ -434,20 +450,27 @@ async function run() {
   if (submitting.value) return;
   if (!scope()) {
     setOut('先在账号列表点「查看」，选择要提交的账号', true);
+    previewMeta('提交失败');
     return;
   }
   submitting.value = true;
   const token = session.token();
   try {
     const inputs = validateRunInputs();
-    if (!inputs) return;
+    if (!inputs) {
+      previewMeta('提交失败');
+      return;
+    }
     const customPath = drawingPath();
     if (customPath === null) return;
     let st: StartAt | null = null;
     try {
       st = await resolveStartAt(inputs.dur);
     } catch (e) {
-      if ((e as Error).message !== '已取消') setOut((e as Error).message, true);
+      if ((e as Error).message !== '已取消') {
+        setOut((e as Error).message, true);
+        previewMeta('提交失败');
+      }
       return;
     }
     const modeNum = Number(runMode.value) || 1;
@@ -464,6 +487,7 @@ async function run() {
     if (!ok || !session.isCurrent(token)) return;
 
     setOut('提交中，别关页面…');
+    previewMeta('提交中…');
     const r = await api.post<RunResult>('/api/run', {
       distance: inputs.dist,
       duration: inputs.dur,
@@ -482,13 +506,17 @@ async function run() {
     if (!session.isCurrent(token)) return;
     planHtml.value = buildSubmitHtml(r);
     chartItems.value = [];
-    setMode('preview');
+    previewMeta(
+      `${inputs.dist} km / ${inputs.dur.toFixed(1)} 分`,
+      r.submitted ? '已提交' : '未提交',
+    );
     document.dispatchEvent(new CustomEvent('pace:records-reload'));
     document.dispatchEvent(new CustomEvent('pace:accounts-reload', { detail: { force: true } }));
     reveal();
   } catch (e) {
     if (!session.isCurrent(token)) return;
     planHtml.value = `<div class="msg err">提交失败</div><pre class="mono logpre" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc((e as Error).message)}</pre>`;
+    previewMeta('提交失败');
     reveal();
   } finally {
     submitting.value = false;

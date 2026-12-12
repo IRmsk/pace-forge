@@ -10,11 +10,26 @@ import { ref } from 'vue';
 
 export type ViewMode = 'preview' | 'record';
 
+/** 中栏归属栏的显示内容：这块数据是什么、关键参数、状态。 */
+export interface ViewMeta {
+  kind: string;
+  detail: string;
+  badge: string;
+}
+
 const mode = ref<ViewMode>('preview');
+const meta = ref<ViewMeta>({ kind: '预演', detail: '尚未生成', badge: '' });
 
 export function useViewMode() {
   return {
     mode,
+    meta,
+    /// 切换视角并写明当前对象；显示层统一走这里。
+    setView(next: ViewMode, nextMeta: ViewMeta): void {
+      mode.value = next;
+      meta.value = nextMeta;
+    },
+    /// 只切图层视角，供不需要更新归属信息的内部同步使用。
     setMode(next: ViewMode): void {
       mode.value = next;
     },
