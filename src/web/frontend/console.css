@@ -406,13 +406,24 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .review-grid b { font-size: var(--t-sm); }
 .review-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: 14px; }
 
-/* 中栏归属栏：这块数据是什么、关键参数、状态 */
+/* 中栏归属栏：切换当前对象，并写明关键参数与状态 */
 .view-head {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
   padding: 10px 16px; border-bottom: 1px solid var(--line-soft);
   font-size: var(--t-sm);
 }
-.view-kind { font-weight: 600; color: var(--accent); }
+.view-tabs {
+  display: inline-flex; flex: none; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--r-pill);
+}
+.view-tab {
+  min-height: 26px; padding: 0 10px; border: 0; border-radius: 0;
+  background: transparent; color: var(--dim);
+  font-size: var(--t-xs); font-weight: 600;
+}
+.view-tab + .view-tab { border-left: 1px solid var(--line); }
+.view-tab.on { background: var(--accent-dim); color: var(--accent); }
+.view-tab:disabled { background: transparent; color: var(--dim2); opacity: .55; cursor: not-allowed; }
 .view-detail { min-width: 0; color: var(--dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .view-badge {
   margin-left: auto; padding: 1px 8px; border-radius: var(--r-pill);
@@ -420,9 +431,8 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 }
 
 /* 两种对象各用一套配色，归属栏、轨迹与曲线保持一致 */
-.result-panel.preview .view-kind { color: var(--accent); }
+.result-panel.record .view-tab.on { background: var(--ok-bg); color: var(--ok); }
 .result-panel.preview .view-badge { color: var(--accent); }
-.result-panel.record .view-kind { color: var(--ok); }
 .result-panel.record .view-badge { color: var(--ok); }
 
 /* ---------- 地图 ---------- */
@@ -613,12 +623,12 @@ input[type="password"]::-ms-clear { display: none; }
   .actions { width: 100%; }
   .actions button { flex: 1; min-height: 46px; }
   .review-grid { grid-template-columns: minmax(0, 1fr); }
-  /* 一行放不下「对象 / 参数 / 状态」：状态留在首行右侧，参数换到下一行 */
+  /* 一行放不下「切换 / 参数 / 状态」：状态留在首行右侧，参数换到下一行 */
   .view-head {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
   }
-  .view-kind { grid-area: 1 / 1; }
+  .view-tabs { grid-area: 1 / 1; justify-self: start; }
   .view-badge { grid-area: 1 / 2; }
   .view-detail { grid-area: 2 / 1 / 3 / 3; }
   .rec { padding: 10px 12px; }

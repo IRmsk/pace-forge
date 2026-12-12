@@ -53,8 +53,9 @@ const busy = (btn: DomEl | null | undefined, on: boolean) => {
 const dialog = useDialog();
 
 /* ---------- 地图状态 ---------- */
-const showTrack = ref(false);
-const showRec = ref(true);
+// 初始视角是预演，图层开关与它保持一致；之后完全由 viewMode 驱动。
+const showTrack = ref(true);
+const showRec = ref(false);
 
 let map: L.Map | null = null;
 let layer: L.LayerGroup | null = null;

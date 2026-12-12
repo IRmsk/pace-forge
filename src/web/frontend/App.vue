@@ -16,14 +16,23 @@ import { useConsoleSession } from './composables/useConsoleSession';
 import { useViewMode } from './composables/useViewMode';
 
 const { entered, boot, loadVersion, startClock, stopClock } = useConsoleSession();
-const { mode, meta } = useViewMode();
+const { mode, meta, hasRecord, switchTo, resetView } = useViewMode();
+
+/// 切号后旧账号的预演与记录都属于上一个数据范围，归属栏一并复位。
+function onSessionReset(): void {
+  resetView();
+}
 
 onMounted(() => {
   startClock();
   void loadVersion();
   void boot();
+  document.addEventListener('pace:session-reset', onSessionReset);
 });
-onBeforeUnmount(stopClock);
+onBeforeUnmount(() => {
+  stopClock();
+  document.removeEventListener('pace:session-reset', onSessionReset);
+});
 </script>
 
 <template>
@@ -45,7 +54,21 @@ onBeforeUnmount(stopClock);
 
         <section id="resultPanel" class="panel result-panel" :class="mode">
           <header class="view-head">
-            <span class="view-kind">{{ meta.kind }}</span>
+            <div class="view-tabs">
+              <button
+                type="button"
+                class="view-tab"
+                :class="{ on: mode === 'preview' }"
+                @click="switchTo('preview')"
+              >预演</button>
+              <button
+                type="button"
+                class="view-tab"
+                :class="{ on: mode === 'record' }"
+                :disabled="!hasRecord"
+                @click="switchTo('record')"
+              >历史记录</button>
+            </div>
             <span class="view-detail">{{ meta.detail }}</span>
             <span v-if="meta.badge" class="view-badge">{{ meta.badge }}</span>
           </header>

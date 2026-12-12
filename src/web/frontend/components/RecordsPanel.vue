@@ -104,7 +104,6 @@ async function selectRow(row: RecordRow) {
   selected.value = rrid;
   // 切到「看记录」视角：中栏整体换成这条记录，归属栏写明日期与 rrid。
   setView('record', {
-    kind: '历史记录',
     detail: `${fmtDate(rowStart(row))} · rrid ${rrid}`,
     badge: rowValid(row) ? '有效' : '未达标',
   });

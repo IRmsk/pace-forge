@@ -213,7 +213,12 @@ async function resolveStartAt(durMin?: number): Promise<StartAt | null> {
 /* ---------- 结果渲染 ---------- */
 /// 预演/提交都会把中栏切回「预演」，归属栏的文案随动作阶段更新。
 function previewMeta(detail: string, badge = ''): void {
-  setView('preview', { kind: '预演', detail, badge });
+  setView('preview', { detail, badge });
+}
+
+/// 与记录详情同一套网格单元：标签在上、值在下。
+function cell(label: string, valueHtml: string, cls = ''): string {
+  return `<div class="stat"><span>${esc(label)}</span><b${cls ? ` class="${cls}"` : ''}>${valueHtml}</b></div>`;
 }
 
 function setOut(text: string, err = false) {
@@ -249,20 +254,21 @@ function buildPlanHtml(r: PlanResult): string {
         })
         .join('')
     : '<div class="msg" style="margin-top:6px">自检全部通过</div>';
-  const policyHtml = r.policy
-    ? `<div class="kv"><span>规则最小里程</span><b>${r.policy.minDistance} m</b></div>
-       <div class="kv"><span>规则有效时长</span><b>${r.policy.validTime} s</b></div>`
-    : '';
-  const fenceHtml = r.fence
-    ? `<div class="kv"><span>围栏</span><b class="${r.fence.fallback ? 'warn' : 'ok'}">${esc(r.fence.name)}${r.fence.fallback ? `（兜底 ${Math.round(r.fence.distance || 0)}m）` : ''}</b></div>`
-    : '<div class="kv"><span>围栏</span><b class="warn">未取到</b></div>';
+  const fenceCell = r.fence
+    ? cell(
+        '围栏',
+        `${esc(r.fence.name)}${r.fence.fallback ? `（兜底 ${Math.round(r.fence.distance || 0)}m）` : ''}`,
+        r.fence.fallback ? 'warn' : 'ok',
+      )
+    : cell('围栏', '未取到', 'warn');
   const logs = r.logs || [];
   const joined = logs.join('\n');
-  let roadHtml = '';
+  let roadCell = '';
+  let roadNote = '';
   if (/\[tiles\] 沿瓦片道路/.test(joined)) {
-    roadHtml = '<div class="kv"><span>路网</span><b class="ok">按高德瓦片道路</b></div>';
+    roadCell = cell('路网', '按高德瓦片道路', 'ok');
   } else if (/\[roads\] 路网 .*按真实道路规划/.test(joined)) {
-    roadHtml = '<div class="kv"><span>路网</span><b class="ok">按 OSM 真实道路</b></div>';
+    roadCell = cell('路网', '按 OSM 真实道路', 'ok');
   } else {
     const reasons = logs.filter(
       (l) =>
@@ -270,20 +276,41 @@ function buildPlanHtml(r: PlanResult): string {
         /(失败|没拿到|只有|改走|跳变|不连通|退回|不按)/.test(l),
     );
     const why = reasons.length ? reasons[reasons.length - 1] : '没有路网数据';
-    roadHtml = `<div class="kv"><span>路网</span><b class="warn">未按路网</b></div>
-      <div class="msg warn" style="margin-top:4px">${esc(why)}<br>几何规划只在围栏里铺线，不认道路和楼，轨迹会穿过去。</div>`;
+    roadCell = cell('路网', '未按路网', 'warn');
+    roadNote = `<div class="msg warn">${esc(why)}<br>几何规划只在围栏里铺线，不认道路和楼，轨迹会穿过去。</div>`;
   }
   const spatialNote =
     mode.value === 'stadium_spatial'
       ? '<div class="msg warn">空间顺序可能与服务端点位编号顺序不同；请核对预演地图与结果。</div>'
       : '';
-  const cpHtml =
-    r.checkpointTotal != null
-      ? `<div class="kv"><span>打卡点</span><b class="${r.checkpointPassed === r.checkpointTotal ? 'ok' : 'err'}">${r.checkpointPassed || 0} / ${r.checkpointTotal} 经过</b></div>`
-      : '';
   const coordCount = r.coords?.length || 0;
-  const trackHtml = (() => {
-    if (!r.trackMode) return '';
+  const cells: string[] = [
+    cell('模式', `${r.online ? '已连服务端' : '本地合成'} · ${esc(modeTxt)}`),
+    fenceCell,
+  ];
+  if (r.checkpointTotal != null) {
+    const ok = r.checkpointPassed === r.checkpointTotal;
+    cells.push(
+      cell('打卡点', `${r.checkpointPassed || 0} / ${r.checkpointTotal} 经过`, ok ? 'ok' : 'err'),
+    );
+  }
+  if (r.policy) {
+    cells.push(cell('规则最小里程', `${r.policy.minDistance} m`));
+    cells.push(cell('规则有效时长', `${r.policy.validTime} s`));
+  }
+  cells.push(
+    cell('实际里程', `${r.actualLength} m`),
+    cell('轨迹点数', `${r.pointCount}`),
+    cell(
+      '地图',
+      coordCount ? `已画 ${coordCount} 点` : '没有轨迹点可画',
+      coordCount ? 'ok' : 'warn',
+    ),
+    cell('时间桶', `${r.bucketCount}`),
+    cell('平均步频', `${(r.avgCadence ?? 0).toFixed(1)} 步/分`),
+    cell('步数自相关', esc(acTxt)),
+  );
+  if (r.trackMode) {
     const m =
       {
         stadium: '操场绕圈（点位编号）',
@@ -292,37 +319,37 @@ function buildPlanHtml(r: PlanResult): string {
         draw: '手绘轨迹',
       }[r.trackMode] || r.trackMode;
     const warn = r.stadiumFallback;
-    return `<div class="kv"><span>实际路线</span><b class="${warn ? 'err' : 'ok'}">${esc(m)}${warn ? '（操场判定失败，已退回路线规划）' : ''}</b></div>`;
-  })();
+    cells.push(
+      cell(
+        '实际路线',
+        `${esc(m)}${warn ? '（操场判定失败，已退回路线规划）' : ''}`,
+        warn ? 'err' : 'ok',
+      ),
+    );
+  }
+  cells.push(roadCell);
+  cells.push(cell('自检', esc(r.issueSummary), r.blocked ? 'err' : 'ok'));
 
   return `
-    <div class="kv"><span>模式</span><b>${r.online ? '已连服务端' : '本地合成'} · ${modeTxt}</b></div>
-    ${fenceHtml}
-    ${cpHtml}
+    <div class="detail-grid">${cells.join('')}</div>
     ${spatialNote}
-    ${policyHtml}
-    <div class="kv"><span>实际里程</span><b>${r.actualLength} m</b></div>
-    <div class="kv"><span>轨迹点数</span><b>${r.pointCount}</b></div>
-    <div class="kv"><span>地图</span><b class="ok">${coordCount ? `已画 ${coordCount} 点` : '没有轨迹点可画'}</b></div>
-    <div class="kv"><span>时间桶</span><b>${r.bucketCount}</b></div>
-    <div class="kv"><span>平均步频</span><b>${(r.avgCadence ?? 0).toFixed(1)} 步/分</b></div>
-    <div class="kv"><span>步数自相关</span><b>${acTxt}</b></div>
-    ${trackHtml}
-    ${roadHtml}
-    <div class="kv"><span>自检</span><b class="${r.blocked ? 'err' : 'ok'}">${esc(r.issueSummary)}</b></div>
+    ${roadNote}
     ${issueHtml}
     ${logs.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志（${logs.length} 条）</summary><pre class="mono logpre" style="max-height:200px;overflow:auto;white-space:pre-wrap">${esc(logs.join('\n'))}</pre></details>` : ''}
     <div class="note">${esc(r.note)}</div>`;
 }
 
 function buildSubmitHtml(r: RunResult): string {
+  const cells = [
+    cell('记录 id', esc(r.recordId ?? '—'), 'mono'),
+    cell('里程', `${r.distance} m`),
+    cell('步数', `${r.steps}`),
+    cell('步频', `${(r.cadence || 0).toFixed(1)} 步/分`),
+    cell('明细 key', `${r.obsKeys || 0} 个已上传`),
+  ];
   return `
-    <div class="msg ok result-headline">${r.submitted ? '✓ 提交成功' : '未提交'}</div>
-    <div class="kv"><span>记录 id</span><b>${esc(r.recordId ?? '—')}</b></div>
-    <div class="kv"><span>里程</span><b>${r.distance} m</b></div>
-    <div class="kv"><span>步数</span><b>${r.steps}</b></div>
-    <div class="kv"><span>步频</span><b>${(r.cadence || 0).toFixed(1)} 步/分</b></div>
-    <div class="kv"><span>明细 key</span><b>${r.obsKeys || 0} 个已上传</b></div>
+    <div class="msg ${r.submitted ? 'ok' : 'warn'} result-headline">${r.submitted ? '✓ 提交成功' : '未提交'}</div>
+    <div class="detail-grid">${cells.join('')}</div>
     ${
       (r.logs || []).length
         ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim)">流程日志</summary><pre class="mono logpre" style="max-height:240px;overflow:auto;white-space:pre-wrap">${esc((r.logs || []).join('\n'))}</pre></details>`
@@ -523,12 +550,18 @@ async function run() {
   }
 }
 
+/// 切号后上一账号的预演结果不能留在中栏，否则与归属栏的「尚未生成」矛盾。
+function resetResults(): void {
+  setOut('');
+}
+
 onMounted(() => {
   window.setOut = setOut;
   window.readDur = readDur;
   window.altBody = altBody;
   window.resolveStartAt = resolveStartAt;
   window.paceCloseRunReview = closeRunReview;
+  document.addEventListener('pace:session-reset', resetResults);
 });
 
 onBeforeUnmount(() => {
@@ -537,6 +570,7 @@ onBeforeUnmount(() => {
   delete window.altBody;
   delete window.resolveStartAt;
   delete window.paceCloseRunReview;
+  document.removeEventListener('pace:session-reset', resetResults);
 });
 </script>
 

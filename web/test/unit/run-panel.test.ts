@@ -43,7 +43,7 @@ describe('RunPanel', () => {
     mocks.warning.mockReset();
     prepareDom();
     mocks.uid = 'A';
-    useViewMode().setView('preview', { kind: '预演', detail: '尚未生成', badge: '' });
+    useViewMode().resetView();
     (window as unknown as { paceLocBody?: unknown }).paceLocBody = () => ({
       lat: 30,
       lng: 104,
@@ -174,7 +174,6 @@ describe('RunPanel', () => {
         }),
     );
     useViewMode().setView('record', {
-      kind: '历史记录',
       detail: '2026-12-12 06:56 · rrid 111',
       badge: '有效',
     });
@@ -190,6 +189,12 @@ describe('RunPanel', () => {
 
     resolvePlan?.({ coords: [], logs: [], note: '' });
     await flushPromises();
+
+    // 记录本身仍在：归属栏切回记录时不需要重新拉详情。
+    const view = useViewMode();
+    view.switchTo('record');
+    expect(view.mode.value).toBe('record');
+    expect(view.meta.value.detail).toContain('rrid 111');
     wrapper.unmount();
   });
 

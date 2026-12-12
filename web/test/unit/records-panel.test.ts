@@ -66,7 +66,7 @@ describe('RecordsPanel', () => {
     mocks.get.mockReset();
     mocks.post.mockReset();
     setScope('A');
-    useViewMode().setView('preview', { kind: '预演', detail: '尚未生成', badge: '' });
+    useViewMode().resetView();
     (window as unknown as { drawRecordTrack?: unknown }).drawRecordTrack = vi.fn();
   });
 
