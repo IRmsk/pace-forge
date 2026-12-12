@@ -89,6 +89,7 @@ function resetList() {
   trackPoints.value = [];
   obsItems.value = [];
   state.value = 'loading';
+  window.drawRecordTrack?.([]);
 }
 
 /* ---------- 单条详情 ---------- */
@@ -100,6 +101,8 @@ async function selectRow(row: RecordRow) {
   detailNote.value = '';
   trackPoints.value = [];
   obsItems.value = [];
+  // 选中就清屏，不依赖新记录能否画线；否则上一条的轨迹会留在图上。
+  window.drawRecordTrack?.([]);
   if (!rrid) {
     detailError.value = '这条记录没有 rrid';
     return;
@@ -190,6 +193,8 @@ const chartItems = computed(() => {
 
 async function copyRrid(event: MouseEvent, rid: string) {
   event.stopPropagation();
+  // 元素要在 await 前扣住：writeText 被拒绝时事件已结束，currentTarget 已被置空。
+  const el = event.currentTarget as HTMLElement | null;
   try {
     await navigator.clipboard.writeText(rid);
     copiedRid.value = rid;
@@ -198,7 +203,6 @@ async function copyRrid(event: MouseEvent, rid: string) {
     }, 1200);
   } catch {
     // 非 https 或没权限时 clipboard 不可用，退回选中文本让用户手动复制。
-    const el = event.currentTarget as HTMLElement | null;
     if (!el) return;
     const range = document.createRange();
     range.selectNodeContents(el);

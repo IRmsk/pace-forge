@@ -90,7 +90,11 @@ describe('RecordsPanel', () => {
     expect(wrapper.text()).toContain('未达标');
     expect(wrapper.find('.detail-grid').text()).toContain('9.00 km');
     expect(wrapper.find('.detail-grid').text()).toContain('175 步/分');
-    expect(window.drawRecordTrack).toHaveBeenCalledTimes(1);
+    // 选中时立即清屏，详情返回后再画一次。
+    const calls = vi.mocked(window.drawRecordTrack as () => void).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toEqual([]);
+    expect(calls[1][0]).toEqual(detailA.coords);
     wrapper.unmount();
   });
 
@@ -155,5 +159,54 @@ describe('RecordsPanel', () => {
     expect(mocks.get).toHaveBeenCalledWith('/api/record/222');
     expect(wrapper.findAll('.rec')[1].classes()).toContain('sel');
     wrapper.unmount();
+  });
+
+  it('切到画不出线的记录时先清掉上一条轨迹', async () => {
+    mocks.get.mockImplementation((url: string) => {
+      if (url.startsWith('/api/records')) return Promise.resolve({ records: [rowA, rowB] });
+      if (url === '/api/record/222') {
+        return Promise.resolve({ ...detailA, rrid: 222, coords: [[30.1, 104.2]] });
+      }
+      return routeDetail(url);
+    });
+
+    const wrapper = mount(RecordsPanel);
+    await flushPromises();
+    await flushPromises();
+    await wrapper.findAll('.rec')[1].trigger('click');
+    await flushPromises();
+
+    const track = window.drawRecordTrack as unknown as ReturnType<typeof vi.fn>;
+    const calls = track.mock.calls;
+    expect(calls[calls.length - 1][0]).toEqual([]);
+    expect(wrapper.text()).toContain('连不成线');
+    wrapper.unmount();
+  });
+
+  it('剪贴板不可用时选中 rrid 文本作为退路', async () => {
+    mocks.get.mockImplementation((url: string) =>
+      url.startsWith('/api/records')
+        ? Promise.resolve({ records: [rowA, rowB] })
+        : routeDetail(url),
+    );
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    });
+    const selectSpy = vi.spyOn(Range.prototype, 'selectNodeContents');
+
+    const wrapper = mount(RecordsPanel);
+    await flushPromises();
+    await flushPromises();
+    await wrapper.find('.rid').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    expect(selectSpy).toHaveBeenCalled();
+    const node = selectSpy.mock.calls[0][0] as HTMLElement;
+    expect(node.textContent).toContain('111');
+    selectSpy.mockRestore();
+    wrapper.unmount();
+    delete (navigator as unknown as Record<string, unknown>).clipboard;
   });
 });
