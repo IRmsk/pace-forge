@@ -408,16 +408,22 @@ button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 
 /* 中栏归属栏：这块数据是什么、关键参数、状态 */
 .view-head {
-  display: flex; align-items: baseline; gap: var(--s2);
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2);
   padding: 10px 16px; border-bottom: 1px solid var(--line-soft);
   font-size: var(--t-sm);
 }
-.view-kind { font-weight: 600; }
-.view-detail { color: var(--dim); font-variant-numeric: tabular-nums; }
+.view-kind { font-weight: 600; color: var(--accent); }
+.view-detail { min-width: 0; color: var(--dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .view-badge {
   margin-left: auto; padding: 1px 8px; border-radius: var(--r-pill);
   font-size: var(--t-xs); border: 1px solid currentColor;
 }
+
+/* 两种对象各用一套配色，归属栏、轨迹与曲线保持一致 */
+.result-panel.preview .view-kind { color: var(--accent); }
+.result-panel.preview .view-badge { color: var(--accent); }
+.result-panel.record .view-kind { color: var(--ok); }
+.result-panel.record .view-badge { color: var(--ok); }
 
 /* ---------- 地图 ---------- */
 .result-panel .map-body { border-top: 1px solid var(--line-soft); }

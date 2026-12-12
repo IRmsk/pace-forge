@@ -1145,7 +1145,7 @@ function drawRecordTrack(pts: CoordPair[]) {
   // 选中记录就清屏；能不能画线由下面的点位数决定，避免上一条轨迹留在图上。
   layer.clearLayers();
   if (!Array.isArray(pts) || pts.length < 2) return;
-  const line = L.polyline(pts, { color: '#4493f8', weight: 4, opacity: 0.9 }).addTo(layer);
+  const line = L.polyline(pts, { color: tok('--ok'), weight: 4, opacity: 0.9 }).addTo(layer);
   L.circleMarker(pts[0], { radius: 6, color: '#3fb950', fillOpacity: 1 }).addTo(layer);
   L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#f85149', fillOpacity: 1 }).addTo(layer);
   map.fitBounds(line.getBounds(), { padding: [24, 24] });
