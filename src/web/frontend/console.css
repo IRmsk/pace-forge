@@ -153,6 +153,11 @@ button.primary { background: var(--accent); color: var(--on-accent); }
 button.small { min-height: 30px; padding: 0 10px; font-size: var(--t-xs); }
 button.mini { min-height: 0; padding: 4px 9px; font-size: var(--t-xs); line-height: 1.5; border-radius: 6px; }
 button.mini:disabled { opacity: .35; }
+/* 按语义给动作上色：登录/重登绿、退出登录红；浅深主题都用既有令牌。 */
+button.ok { color: var(--ok); background: var(--ok-bg); border-color: transparent; }
+button.bad { color: var(--bad); background: var(--bad-bg); border-color: transparent; }
+button.ok:hover:not(:disabled) { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+button.bad:hover:not(:disabled) { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
 button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
 .busy { position: relative; }
 .busy::before {

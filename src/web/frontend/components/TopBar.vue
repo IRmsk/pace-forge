@@ -65,7 +65,7 @@ onBeforeUnmount(() => document.removeEventListener('pace:semester-settled', sett
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">pf</span>
-      <div class="brand-text"><b>运动世界校园</b><span>本地控制台</span></div>
+      <div class="brand-text"><b>pace-forge</b><span>本地控制台</span></div>
     </div>
     <div class="top-actions">
       <!-- 窄屏只留图标：四个文字按钮平分一行会把顶栏撑成两块砖。 -->

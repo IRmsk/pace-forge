@@ -421,10 +421,10 @@ onBeforeUnmount(() => {
             >
               查看
             </button>
-            <button class="ghost mini" :disabled="!a.hasPassword || busy" @click="accountAction('login', a.id)">
+            <button class="ghost mini ok" :disabled="!a.hasPassword || busy" @click="accountAction('login', a.id)">
               重登
             </button>
-            <button class="ghost mini" :disabled="!a.loggedIn || busy" @click="accountAction('logout', a.id)">
+            <button class="ghost mini bad" :disabled="!a.loggedIn || busy" @click="accountAction('logout', a.id)">
               退出登录
             </button>
             <button class="ghost mini" :disabled="busy" @click="accountAction('toggle', a.id)">
@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <button :disabled="busy" @click="addAccount">添加</button>
-        <button class="ghost" :disabled="busy" @click="loginAll">全部登录</button>
+        <button class="ghost ok" :disabled="busy" @click="loginAll">全部登录</button>
         <button class="ghost" :disabled="busy" @click="batchRun">批量刷</button>
       </div>
       <div :class="msgClass">{{ msg }}</div>

@@ -38,7 +38,7 @@ function retry(): void {
 
 <template>
   <ThemeToggle class="login-theme" />
-  <h1>运动世界校园</h1>
+  <h1>pace-forge</h1>
   <form
     v-if="phase === 'unlock'"
     id="consoleUnlock"
