@@ -10,11 +10,12 @@ declare global {
     setOut?: (text: string, err?: boolean) => void;
     readDur?: (dist: number) => number;
     altBody?: () => Record<string, unknown>;
-    resolveStartAt?: () => Promise<StartAt | null>;
+    resolveStartAt?: (durMin?: number) => Promise<StartAt | null>;
     paceCloseRunReview?: () => void;
 
     paceInitDrawing?: () => void;
     paceSetDrawMode?: (on: boolean) => void;
+    paceRedrawStrokes?: () => void;
     paceDrawPreview?: (coords: unknown, fence: Fence | null, checkpoints?: Checkpoint[]) => void;
     paceLocBody?: () => Record<string, unknown>;
     paceEndBody?: () => Record<string, unknown>;

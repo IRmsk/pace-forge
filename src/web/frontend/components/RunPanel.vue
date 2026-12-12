@@ -682,6 +682,7 @@ onBeforeUnmount(() => {
                 <button id="blockStart" class="ghost small">标注禁区</button>
                 <button id="blockUndo" class="ghost small">撤销上一块</button>
                 <button id="blockSave" class="ghost small">保存禁区</button>
+                <button id="blockRetry" class="ghost small" style="display: none">重试读取</button>
                 <span id="blockInfo" class="hint"></span>
               </div>
             </div>

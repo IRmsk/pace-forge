@@ -7,7 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ get: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), warning: vi.fn() }));
 
 vi.mock('../../../src/web/frontend/composables/useConsole', () => ({
   api: { get: mocks.get, post: vi.fn(), del: vi.fn() },
@@ -17,24 +17,36 @@ vi.mock('../../../src/web/frontend/composables/useConsole', () => ({
 }));
 
 vi.mock('naive-ui', () => ({
-  useDialog: () => ({ warning: vi.fn() }),
+  useDialog: () => ({ warning: mocks.warning }),
 }));
 
 const leaflet = vi.hoisted(() => {
-  const layer = () => ({
-    addTo: vi.fn(function (this: unknown) {
-      return this;
-    }),
-    addLayer: vi.fn(),
-    clearLayers: vi.fn(),
-    getBounds: () => ({ isValid: () => false }),
-  });
+  const layers: Array<{
+    addTo: ReturnType<typeof vi.fn>;
+    addLayer: ReturnType<typeof vi.fn>;
+    clearLayers: ReturnType<typeof vi.fn>;
+    getBounds: () => { isValid: () => boolean };
+  }> = [];
+  const layer = () => {
+    const obj = {
+      addTo: vi.fn(function (this: unknown) {
+        return this;
+      }),
+      addLayer: vi.fn(),
+      clearLayers: vi.fn(),
+      getBounds: () => ({ isValid: () => false }),
+    };
+    layers.push(obj);
+    return obj;
+  };
+
   const map = {
     width: 0,
     height: 0,
     setView: vi.fn(function (this: unknown) {
       return this;
     }),
+    dragging: { enable: vi.fn(), disable: vi.fn() },
     addLayer: vi.fn(),
     removeLayer: vi.fn(),
     getContainer: () => document.getElementById('map') || document.createElement('div'),
@@ -59,6 +71,7 @@ const leaflet = vi.hoisted(() => {
   };
   return {
     map,
+    layers,
     mapFactory: vi.fn(() => map),
     layerFactory: vi.fn(layer),
     featureGroup: vi.fn(layer),
@@ -89,7 +102,9 @@ import { useConsoleSession } from '../../../src/web/frontend/composables/useCons
 
 describe('MapView', () => {
   beforeEach(() => {
+    document.body.innerHTML = '';
     mocks.get.mockReset();
+    mocks.warning.mockReset();
     mocks.get.mockImplementation((url: string) => {
       if (url === '/api/fences') return Promise.resolve({ fences: [] });
       if (url === '/api/blockers') return Promise.resolve({ polys: [] });
@@ -98,6 +113,12 @@ describe('MapView', () => {
     leaflet.map.invalidateSize.mockClear();
     leaflet.map.width = 0;
     leaflet.map.height = 0;
+    for (const key of ['__blockBound', '__drawBound', '__locBound']) {
+      delete (leaflet.map as unknown as Record<string, unknown>)[key];
+    }
+    const session = useConsoleSession();
+    session.entered.value = false;
+    session.sessionId.value = '';
   });
 
   it('进入工作台后重新量尺寸并重取围栏', async () => {
@@ -116,6 +137,162 @@ describe('MapView', () => {
     expect(leaflet.map.invalidateSize).toHaveBeenCalled();
     expect(leaflet.map.getSize()).toEqual({ x: 600, y: 400 });
     expect(mocks.get).toHaveBeenCalledWith('/api/fences');
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('禁区读取失败时禁用保存，重试成功后恢复', async () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<button id="blockSave"></button><button id="blockStart"></button>' +
+        '<button id="blockUndo"></button><button id="blockRetry"></button>' +
+        '<span id="blockInfo"></span>',
+    );
+    mocks.get.mockImplementation((url: string) => {
+      if (url === '/api/fences') return Promise.resolve({ fences: [] });
+      if (url === '/api/blockers') return Promise.reject(new Error('需要控制台口令'));
+      throw new Error(`未配置路由：${url}`);
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    useConsoleSession().entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    const save = document.getElementById('blockSave') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect((document.getElementById('blockRetry') as HTMLElement).style.display).toBe('');
+
+    mocks.get.mockImplementation((url: string) => {
+      if (url === '/api/fences') return Promise.resolve({ fences: [] });
+      if (url === '/api/blockers') return Promise.resolve({ polys: [] });
+      throw new Error(`未配置路由：${url}`);
+    });
+    (document.getElementById('blockRetry') as HTMLButtonElement).click();
+    await flushPromises();
+
+    expect(save.disabled).toBe(false);
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('切号后迟到的围栏响应不写入新账号', async () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<select id="fenceSel"></select><span id="llInfo"></span>' +
+        '<input id="llLat" /><input id="llLng" />',
+    );
+    let resolveFences: ((value: unknown) => void) | undefined;
+    mocks.get.mockImplementation((url: string) => {
+      if (url === '/api/fences') {
+        return new Promise((resolve) => {
+          resolveFences = resolve;
+        });
+      }
+      if (url === '/api/blockers') return Promise.resolve({ polys: [] });
+      throw new Error(`未配置路由：${url}`);
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    useConsoleSession().entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    (document.getElementById('llLat') as HTMLInputElement).value = '30.5';
+    document.dispatchEvent(new CustomEvent('pace:session-reset'));
+    expect((document.getElementById('llLat') as HTMLInputElement).value).toBe('');
+
+    resolveFences?.({
+      fences: [{ name: '新校区', ring: [[30, 104], [30.1, 104], [30.1, 104.1]] }],
+    });
+    await flushPromises();
+
+    const sel = document.getElementById('fenceSel') as HTMLSelectElement;
+    expect(sel.options).toHaveLength(1);
+    expect(window.__fences).toEqual([]);
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('围栏重取时下拉框不按旧索引恢复选中', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<select id="fenceSel"></select>');
+    const fences = [
+      { name: '东操场', ring: [[30, 104], [30.1, 104], [30.1, 104.1]] },
+      { name: '西操场', ring: [[30.2, 104], [30.3, 104], [30.3, 104.1]] },
+    ];
+    let resolveFences: ((value: unknown) => void) | undefined;
+    mocks.get.mockImplementation((url: string) => {
+      if (url === '/api/fences') {
+        return new Promise((resolve) => {
+          resolveFences = resolve;
+        });
+      }
+      if (url === '/api/blockers') return Promise.resolve({ polys: [] });
+      throw new Error(`未配置路由：${url}`);
+    });
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    const session = useConsoleSession();
+    session.entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    resolveFences?.({ fences });
+    await flushPromises();
+    const sel = document.getElementById('fenceSel') as HTMLSelectElement;
+    expect(sel.value).toBe('');
+    sel.value = '1';
+
+    // 换账号（会话 id 变化）会重取围栏；列表顺序变了也不能沿用旧索引。
+    session.sessionId.value = 'B';
+    await nextTick();
+    await flushPromises();
+    resolveFences?.({ fences: [fences[1], fences[0]] });
+    await flushPromises();
+    expect(sel.value).toBe('');
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('记录轨迹点位不足时也先清屏', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    useConsoleSession().entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    leaflet.layers.forEach((l) => l.clearLayers.mockClear());
+    window.drawRecordTrack?.([[30, 104], [30.1, 104.1]]);
+    window.drawRecordTrack?.([]);
+    const cleared = leaflet.layers.reduce((n, l) => n + l.clearLayers.mock.calls.length, 0);
+    expect(cleared).toBe(2);
+
+    wrapper.unmount();
+    host.remove();
+  });
+
+  it('手绘为空时弹模态并返回 null', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const wrapper = mount(MapView, { attachTo: host });
+    useConsoleSession().entered.value = true;
+    await nextTick();
+    await flushPromises();
+
+    expect(window.useDrawing?.()).toBeNull();
+    expect(mocks.warning).toHaveBeenCalledWith(
+      expect.objectContaining({ title: '先画一条线' }),
+    );
 
     wrapper.unmount();
     host.remove();

@@ -14,6 +14,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../composables/useConsole';
 import { useConsoleSession } from '../composables/useConsoleSession';
 import { registerMapInvalidator } from '../composables/useMapControl';
+import { useSession } from '../composables/useSession';
 import { type CoordPair, coordOf, isPlaceholderCoord } from '../lib/track';
 import type {
   BlockersResult,
@@ -25,6 +26,7 @@ import type {
 } from '../types/api';
 
 const { entered, sessionId, setAnchor, clearAnchor } = useConsoleSession();
+const session = useSession();
 
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: markerIcon2x,
@@ -58,12 +60,26 @@ let previewLayer: L.LayerGroup | null = null;
 let trackLayer: L.LayerGroup | null = null;
 let unregisterMapInvalidator: (() => void) | null = null;
 let lastCheckpoints: Checkpoint[] = [];
-let lastFence: Fence | null = null;
+
+function ringPoint(p: unknown): CoordPair | null {
+  if (!Array.isArray(p)) return null;
+  const lat = Number(p[0]);
+  const lng = Number(p[1]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return [lat, lng];
+}
 
 function fenceRing(f: Fence | null | undefined): CoordPair[] {
   if (!f) return [];
-  if (Array.isArray(f.ringGcj) && f.ringGcj.length) return f.ringGcj;
-  return f.ring || [];
+  const raw =
+    Array.isArray(f.ringGcj) && f.ringGcj.length ? f.ringGcj : Array.isArray(f.ring) ? f.ring : [];
+  const out: CoordPair[] = [];
+  for (const p of raw) {
+    const ll = ringPoint(p);
+    if (ll) out.push(ll);
+  }
+  return out;
 }
 function fenceIsGcj(f: Fence | null | undefined): boolean {
   return !!(f && Array.isArray(f.ringGcj) && f.ringGcj.length);
@@ -106,20 +122,21 @@ function fenceCenter(f: Fence): CoordPair | null {
   if (!ring.length) return null;
   let la = 0;
   let ln = 0;
+  let n = 0;
   for (const p of ring) {
     const a = p[0];
     const b = p[1];
     if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
     la += a;
     ln += b;
+    n += 1;
   }
-  return [la / ring.length, ln / ring.length];
+  return n ? [la / n, ln / n] : null;
 }
 
 function fillFenceSelect(fences: Fence[]) {
   const sel = $('fenceSel');
   if (!sel) return;
-  const cur = sel.value;
   sel.innerHTML = '<option value="">校区/场地（先查一次）</option>';
   fences.forEach((f, i) => {
     const o = document.createElement('option');
@@ -130,8 +147,8 @@ function fillFenceSelect(fences: Fence[]) {
       : `${i + 1}. ${Math.round((f.ring || []).length)} 点多边形`;
     sel.appendChild(o);
   });
-  if (fences.length === 1) sel.value = '0';
-  else if (cur && sel.querySelector(`option[value="${cur}"]`)) sel.value = cur;
+  // 只剩一个场地时可以直接显示；多个场地必须重新选，不能按旧索引恢复锚点。
+  sel.value = fences.length === 1 ? '0' : '';
   sel.dataset.count = String(fences.length);
   window.__fences = fences;
   if (fences.length > 1) {
@@ -139,9 +156,22 @@ function fillFenceSelect(fences: Fence[]) {
   }
 }
 
+/// 切号时把下拉框恢复成未选状态，避免旧选项指向新账号的同名索引。
+function resetFenceSelect() {
+  const sel = $('fenceSel');
+  if (sel) {
+    sel.innerHTML = '<option value="">校区/场地（先查一次）</option>';
+    sel.value = '';
+    sel.dataset.count = '0';
+  }
+  window.__fences = [];
+}
+
 async function fitToAccountArea() {
+  const token = session.token();
   try {
     const r = await api.get<FencesResult>('/api/fences');
+    if (!session.isCurrent(token)) return;
     const fences = r.fences || [];
     fillFenceSelect(fences);
     if (!fences.length || !map) return;
@@ -369,6 +399,7 @@ let locSyncTimer: ReturnType<typeof setTimeout> | undefined;
 async function fetchFencesAndPoints() {
   const info = document.getElementById('llInfo');
   const btn = document.getElementById('llFetch') as DomEl | null;
+  const token = session.token();
   if (btn) {
     btn.disabled = true;
     btn.textContent = '查询中…';
@@ -385,6 +416,7 @@ async function fetchFencesAndPoints() {
     const distEl = document.getElementById('rDist') as HTMLInputElement | null;
     if (distEl?.value) qs.set('distance', String(distEl.value));
     const r = await api.get<PointsResult>(`/api/points?${qs.toString()}`);
+    if (!session.isCurrent(token)) return;
     const points = (r.points || []).map((p) => ({
       ...p,
       passed: null,
@@ -408,7 +440,7 @@ async function fetchFencesAndPoints() {
       );
     }
   } catch (e) {
-    if (info) info.textContent = `查询失败：${(e as Error).message}`;
+    if (session.isCurrent(token) && info) info.textContent = `查询失败：${(e as Error).message}`;
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -663,7 +695,11 @@ function clearDrawing() {
 function useDrawing(): CoordPair[] | null {
   const usable = strokes.filter((s) => s.length >= 2);
   if (!usable.length) {
-    window.setOut?.('先画一条线', true);
+    dialog.warning({
+      title: '先画一条线',
+      content: '当前是手绘模式，但地图上还没有轨迹。请先点「开始绘制」画一条线，再生成或提交。',
+      positiveText: '知道了',
+    });
     return null;
   }
   const merged: CoordPair[] = [];
@@ -678,11 +714,15 @@ function useDrawing(): CoordPair[] | null {
 }
 
 /* ---------- 禁区标注 ---------- */
+type BlockersState = 'idle' | 'loading' | 'ready' | 'error';
+
 let blockMode = false;
 let blockStart: L.LatLng | null = null;
 let blockTemp: L.Rectangle | null = null;
 let localBlockers: CoordPair[][] = [];
 let blockLayer: L.LayerGroup | null = null;
+let blockersState: BlockersState = 'idle';
+let blockersError = '';
 
 function blockerRectFromBounds(b: L.LatLngBounds): CoordPair[] {
   return [
@@ -691,6 +731,25 @@ function blockerRectFromBounds(b: L.LatLngBounds): CoordPair[] {
     [b.getNorth(), b.getEast()],
     [b.getNorth(), b.getWest()],
   ];
+}
+
+/// 读取没成功前不许标注或保存：整份替换的写接口会把没读到的旧禁区一起删掉。
+function syncBlockControls() {
+  const start = document.getElementById('blockStart') as DomEl | null;
+  const undo = document.getElementById('blockUndo') as DomEl | null;
+  const save = document.getElementById('blockSave') as DomEl | null;
+  const retry = document.getElementById('blockRetry') as DomEl | null;
+  const ready = blockersState === 'ready';
+  if (start) {
+    start.disabled = !ready;
+    start.textContent = blockMode ? '停止标注' : '标注禁区（画楼）';
+  }
+  if (undo) undo.disabled = !ready || !localBlockers.length;
+  if (save) save.disabled = !ready;
+  if (retry) {
+    retry.style.display = blockersState === 'error' ? '' : 'none';
+    retry.disabled = blockersState === 'loading';
+  }
 }
 
 function drawBlockers() {
@@ -704,20 +763,28 @@ function drawBlockers() {
       fillOpacity: 0.18,
     }).addTo(blockLayer as L.LayerGroup);
   });
-  const n = localBlockers.length;
   const info = document.getElementById('blockInfo');
   if (info) {
-    info.textContent = blockMode
-      ? n
-        ? `拖拽继续圈，共 ${n} 块；画完点「保存禁区」`
-        : '在地图上按住拖出一个矩形，把楼盖住'
-      : n
-        ? `已标注 ${n} 块禁区（轨迹会绕开）`
-        : '还没标注禁区';
+    if (blockersState === 'loading') {
+      info.textContent = '正在读取已存禁区…';
+    } else if (blockersState === 'error') {
+      info.textContent = `读取已存禁区失败，保存已禁用：${blockersError}`;
+    } else {
+      const n = localBlockers.length;
+      info.textContent = blockMode
+        ? n
+          ? `拖拽继续圈，共 ${n} 块；画完点「保存禁区」`
+          : '在地图上按住拖出一个矩形，把楼盖住'
+        : n
+          ? `已标注 ${n} 块禁区（轨迹会绕开）`
+          : '还没标注禁区';
+    }
   }
+  syncBlockControls();
 }
 
 function setBlockMode(v: boolean) {
+  if (v && blockersState !== 'ready') return;
   blockMode = v;
   const btn = document.getElementById('blockStart');
   if (btn) btn.textContent = v ? '停止标注' : '标注禁区（画楼）';
@@ -731,13 +798,23 @@ function setBlockMode(v: boolean) {
 }
 
 async function loadBlockers() {
+  if (!map || blockersState === 'loading') return;
+  const token = session.token();
+  blockersState = 'loading';
+  blockersError = '';
+  drawBlockers();
   try {
     const r = await api.get<BlockersResult>('/api/blockers');
+    if (!session.isCurrent(token)) return;
     localBlockers = (r.polys || []).map((p) => p.map((q) => [q[0], q[1]] as CoordPair));
+    // 空列表也是一次成功的读取，不能当成「没读到」。
+    blockersState = 'ready';
     drawBlockers();
   } catch (e) {
-    const info = document.getElementById('blockInfo');
-    if (info) info.textContent = `读取已存禁区失败：${(e as Error).message}`;
+    if (!session.isCurrent(token)) return;
+    blockersError = (e as Error).message;
+    blockersState = 'error';
+    drawBlockers();
   }
 }
 
@@ -753,17 +830,20 @@ function initBlockers() {
   };
   on('blockStart', () => setBlockMode(!blockMode));
   on('blockUndo', () => {
-    if (!localBlockers.length) return;
+    if (blockersState !== 'ready' || !localBlockers.length) return;
     localBlockers.pop();
     drawBlockers();
   });
   on('blockSave', () => void saveBlockers());
-  void loadBlockers();
+  on('blockRetry', () => {
+    if (blockersState !== 'loading') void loadBlockers();
+  });
+  syncBlockControls();
 }
 
 async function saveBlockers() {
   const btn = document.getElementById('blockSave') as DomEl | null;
-  if (btn?.disabled) return;
+  if (btn?.disabled || blockersState !== 'ready') return;
   // 打卡点回钉会撤销避让；一块盖住打卡点的禁区等于对那个点无效。
   if (lastCheckpoints.length && localBlockers.length) {
     const covered: string[] = [];
@@ -786,22 +866,28 @@ async function saveBlockers() {
           onPositiveClick: () => resolve(true),
           onNegativeClick: () => resolve(false),
           onClose: () => resolve(false),
+          onEsc: () => resolve(false),
+          onMaskClick: () => resolve(false),
         });
       });
       if (!ok) return;
     }
   }
+  const token = session.token();
   busy(btn, true);
   try {
     const r = await api.post<BlockersResult>('/api/blockers', { polys: localBlockers });
+    if (!session.isCurrent(token)) return;
     const info = document.getElementById('blockInfo');
     if (info) info.textContent = `已保存 ${r.saved} 块禁区，之后的轨迹会绕开`;
     setBlockMode(false);
   } catch (e) {
+    if (!session.isCurrent(token)) return;
     const info = document.getElementById('blockInfo');
     if (info) info.textContent = `保存失败：${(e as Error).message}`;
   } finally {
     busy(btn, false);
+    syncBlockControls();
   }
 }
 
@@ -954,97 +1040,108 @@ function initDrawing() {
 /* ---------- 预览与记录轨迹 ---------- */
 function drawPreview(coords: CoordPair[] | null, fence: Fence | null, checkpoints?: Checkpoint[]) {
   if (!map) return;
-  // 空数组在 JS 里是 truthy，只有非空点集才算新状态；否则会把已查到的点位清空。
-  if (Array.isArray(checkpoints) && checkpoints.length) lastCheckpoints = checkpoints;
+  // 服务端明确给了（哪怕是空数组）就替换；只有没传时才沿用上一次的点位。
+  if (Array.isArray(checkpoints)) lastCheckpoints = checkpoints;
   const cps = lastCheckpoints;
-  if (fence) lastFence = fence;
   if (previewLayer) {
     map.removeLayer(previewLayer);
     previewLayer = null;
   }
 
-  const group = L.featureGroup();
-  const fring = fenceRing(fence);
-  if (fring.length >= 3) {
-    const poly = L.polygon(fring, {
-      color: tok('--warn'),
-      weight: 2,
-      fillOpacity: 0.05,
-      dashArray: '6 4',
-    }).bindPopup(
-      `围栏：${esc(fence?.name)}${
-        fenceIsGcj(fence)
-          ? ''
-          : '<br><span style="color:var(--danger)">坐标系未转换，可能整体偏移</span>'
-      }`,
-    );
-    group.addLayer(poly);
-  }
+  try {
+    const group = L.featureGroup();
+    const fring = fenceRing(fence);
+    if (fring.length >= 3) {
+      const poly = L.polygon(fring, {
+        color: tok('--warn'),
+        weight: 2,
+        fillOpacity: 0.05,
+        dashArray: '6 4',
+      }).bindPopup(
+        `围栏：${esc(fence?.name)}${
+          fenceIsGcj(fence)
+            ? ''
+            : '<br><span style="color:var(--danger)">坐标系未转换，可能整体偏移</span>'
+        }`,
+      );
+      group.addLayer(poly);
+    }
 
-  if (trackLayer) {
-    map.removeLayer(trackLayer);
-    trackLayer = null;
-  }
-  const path = coords ?? [];
-  if (path.length) {
-    trackLayer = L.layerGroup();
-    L.polyline(path, { color: tok('--accent'), weight: 4, opacity: 0.9 }).addTo(trackLayer);
-    showTrack.value = true;
-    trackLayer.addTo(map);
-  }
+    if (trackLayer) {
+      map.removeLayer(trackLayer);
+      trackLayer = null;
+    }
+    const path = coords ?? [];
+    if (path.length) {
+      trackLayer = L.layerGroup();
+      L.polyline(path, { color: tok('--accent'), weight: 4, opacity: 0.9 }).addTo(trackLayer);
+      showTrack.value = true;
+      trackLayer.addTo(map);
+    }
 
-  if (cps.length) {
-    for (const c of cps) {
-      const ll = coordOf(c);
-      if (!ll) continue;
-      const known = c.passed === true || c.passed === false;
-      const color =
-        c.passed === true ? tok('--ok') : c.passed === false ? tok('--danger') : tok('--dim');
-      const state =
-        c.passed === true
-          ? '✓ 轨迹经过'
-          : c.passed === false
-            ? `✗ 未经过（最近 ${c.nearest}m）`
-            : '未生成轨迹，无法判断是否经过';
+    if (cps.length) {
+      for (const c of cps) {
+        const ll = coordOf(c);
+        if (!ll) continue;
+        const known = c.passed === true || c.passed === false;
+        const color =
+          c.passed === true ? tok('--ok') : c.passed === false ? tok('--danger') : tok('--dim');
+        const state =
+          c.passed === true
+            ? '✓ 轨迹经过'
+            : c.passed === false
+              ? `✗ 未经过（最近 ${c.nearest}m）`
+              : '未生成轨迹，无法判断是否经过';
+        group.addLayer(
+          L.circleMarker(ll, {
+            radius: 7,
+            color,
+            fillColor: color,
+            fillOpacity: 0.85,
+            weight: 2,
+            dashArray: known ? undefined : '3 3',
+          }).bindPopup(`打卡点 #${c.index}${c.name ? ` ${esc(c.name)}` : ''}<br>${state}`),
+        );
+      }
+    }
+
+    const anchor = readLocInputs();
+    if (anchor) {
+      const ag = toGcj02(anchor.lat, anchor.lng, anchor.coord);
       group.addLayer(
-        L.circleMarker(ll, {
-          radius: 7,
-          color,
-          fillColor: color,
-          fillOpacity: 0.85,
-          weight: 2,
-          dashArray: known ? undefined : '3 3',
-        }).bindPopup(`打卡点 #${c.index}${c.name ? ` ${esc(c.name)}` : ''}<br>${state}`),
+        L.circleMarker(ag, {
+          radius: 9,
+          color: tok('--fg'),
+          fillColor: tok('--fg'),
+          fillOpacity: 0.18,
+          weight: 3,
+        }).bindPopup(`你指定的中心点（${anchor.coord.toUpperCase()} 数值）`),
       );
     }
-  }
 
-  const anchor = readLocInputs();
-  if (anchor) {
-    const ag = toGcj02(anchor.lat, anchor.lng, anchor.coord);
-    group.addLayer(
-      L.circleMarker(ag, {
-        radius: 9,
-        color: tok('--fg'),
-        fillColor: tok('--fg'),
-        fillOpacity: 0.18,
-        weight: 3,
-      }).bindPopup(`你指定的中心点（${anchor.coord.toUpperCase()} 数值）`),
-    );
-  }
-
-  previewLayer = group.addTo(map);
-  try {
+    previewLayer = group.addTo(map);
     const b = group.getBounds();
     if (b.isValid()) map.fitBounds(b, { padding: [30, 30] });
-  } catch {}
+  } catch (e) {
+    // 服务端围栏/点位异常时，旧预览已经摘掉，至少留下可读的错误而不是静默消失。
+    if (previewLayer && map) {
+      map.removeLayer(previewLayer);
+      previewLayer = null;
+    }
+    if (trackLayer && map) {
+      map.removeLayer(trackLayer);
+      trackLayer = null;
+    }
+    window.setOut?.(`预览绘制失败：${(e as Error).message}`, true);
+  }
 }
 
 function drawRecordTrack(pts: CoordPair[]) {
-  if (!Array.isArray(pts) || pts.length < 2) return;
   if (!map) initMap();
   if (!map || !layer) return;
+  // 选中记录就清屏；能不能画线由下面的点位数决定，避免上一条轨迹留在图上。
   layer.clearLayers();
+  if (!Array.isArray(pts) || pts.length < 2) return;
   const line = L.polyline(pts, { color: '#4493f8', weight: 4, opacity: 0.9 }).addTo(layer);
   L.circleMarker(pts[0], { radius: 6, color: '#3fb950', fillOpacity: 1 }).addTo(layer);
   L.circleMarker(pts[pts.length - 1], { radius: 6, color: '#f85149', fillOpacity: 1 }).addTo(layer);
@@ -1072,6 +1169,43 @@ function onFenceChange() {
   }
 }
 
+/* 切号是重置点：手绘、锚点、围栏选项、预览、打卡点与禁区全部属于旧账号，
+ * 不清掉就会被当成新账号的数据提交或用于命中统计。 */
+function resetSessionView() {
+  setDrawMode(false);
+  eraseMode = false;
+  const eraseBtn = document.getElementById('drawErase');
+  if (eraseBtn) {
+    eraseBtn.textContent = '橡皮';
+    eraseBtn.style.color = '';
+    eraseBtn.style.borderColor = '';
+  }
+  clearDrawing();
+  setPickMode(false);
+  setEndPickMode(false);
+  clearLoc();
+  resetFenceSelect();
+  if (previewLayer && map) {
+    map.removeLayer(previewLayer);
+    previewLayer = null;
+  }
+  if (trackLayer && map) {
+    map.removeLayer(trackLayer);
+    trackLayer = null;
+  }
+  if (layer) layer.clearLayers();
+  lastCheckpoints = [];
+  showTrack.value = false;
+  localBlockers = [];
+  blockersState = 'idle';
+  blockersError = '';
+  setBlockMode(false);
+  if (blockLayer) blockLayer.clearLayers();
+  const info = document.getElementById('blockInfo');
+  if (info) info.textContent = '切换账号后重新读取禁区…';
+  syncBlockControls();
+}
+
 watch(showRec, (on) => {
   if (!map || !layer) return;
   if (on) layer.addTo(map);
@@ -1084,7 +1218,7 @@ watch(showTrack, (on) => {
 });
 
 /* 地图在登录层后面挂载，容器当时是 display:none。可见后必须让它重新量
- * 尺寸，并按当前账号重取围栏；Leaflet 会缓存第一次读到的 0×0。 */
+ * 尺寸，并按当前账号重取围栏与禁区；Leaflet 会缓存第一次读到的 0×0。 */
 watch(
   [entered, sessionId],
   ([visible]) => {
@@ -1094,6 +1228,7 @@ watch(
       if (!map) return;
       map.invalidateSize();
       void fitToAccountArea();
+      void loadBlockers();
     });
   },
   { immediate: true },
@@ -1102,6 +1237,7 @@ watch(
 onMounted(() => {
   window.paceInitDrawing = initDrawing;
   window.paceSetDrawMode = setDrawMode;
+  window.paceRedrawStrokes = redrawStrokes;
   window.paceDrawPreview = (coords, fence, checkpoints) =>
     drawPreview((coords as CoordPair[] | null) ?? null, fence, checkpoints);
   window.paceLocBody = locBody;
@@ -1111,17 +1247,19 @@ onMounted(() => {
   window.useDrawing = useDrawing;
   window.drawRecordTrack = drawRecordTrack;
   unregisterMapInvalidator = registerMapInvalidator(() => map?.invalidateSize());
-  initMap();
+  document.addEventListener('pace:session-reset', resetSessionView);
   const sel = document.getElementById('fenceSel');
   if (sel) sel.onchange = onFenceChange;
 });
 
 onBeforeUnmount(() => {
   clearTimeout(locSyncTimer);
+  document.removeEventListener('pace:session-reset', resetSessionView);
   unregisterMapInvalidator?.();
   unregisterMapInvalidator = null;
   delete window.paceInitDrawing;
   delete window.paceSetDrawMode;
+  delete window.paceRedrawStrokes;
   delete window.paceDrawPreview;
   delete window.paceLocBody;
   delete window.paceEndBody;
@@ -1134,6 +1272,9 @@ onBeforeUnmount(() => {
   layer = null;
   previewLayer = null;
   trackLayer = null;
+  drawLayer = null;
+  blockLayer = null;
+  lastCheckpoints = [];
 });
 </script>
 
