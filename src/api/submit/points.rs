@@ -182,7 +182,7 @@ pub fn point_json_full(
     };
     *last_time = p.time_ms;
 
-    // 起步窗口（GPS 刚锁定、位移被过滤的那 15%）。
+    // 起步窗口（GPS 刚锁定、位移被过滤的那一段，固定 40 秒）。
     //
     // `startup` 由调用方按**时间戳**数出来（`track::startup_point_count`），
     // 与几何压缩、`segment_json` 首段用同一个窗口；这里不再自己按点数比例
@@ -280,7 +280,8 @@ pub fn point_json_full(
             } else if idx == 1 {
                 5
             } else if idx < startup {
-                // 起步灰点：真机第 3~18 个点全是 -1，对应 86 秒 GPS 漂移段
+                // 起步灰点：真机旧样本（555 秒那组）第 3~18 个点是 -1，
+                // 对应它 86 秒的漂移段；当前窗口固定 40 秒，范围由 `startup` 给。
                 -1
             } else if checkpoint_idxs.contains(&idx) {
                 2
@@ -616,7 +617,7 @@ pub fn build_segments_from_points(pts: &[Value], start_ms: i64, total_steps: i64
     // ① 时间窗口：[起步段] [20s × n] [末段 = 余数]
     let first = crate::track::startup_sec(total_sec);
     let mut windows: Vec<(i64, i64)> = Vec::with_capacity(total_sec as usize / 20 + 2);
-    // 起步段单独成一段（真机首段 86 秒、state=0x20000）
+    // 起步段单独成一段（旧样本首段 86 秒、state=0x20000；当前窗口按 40 秒切）
     if first > 0 {
         windows.push((0, first));
     }
@@ -630,7 +631,8 @@ pub fn build_segments_from_points(pts: &[Value], start_ms: i64, total_steps: i64
     }
     // 末段不足 MIN_SEGMENT_SEC：从上一窗借几秒，别在报文尾部留一个 1 秒段。
     //
-    // 真机的时间轴是 25 秒一段（首段 86 秒是起步段），最短的非末段也是 20 秒；
+    // 真机的时间轴是 25 秒一段（旧样本首段 86 秒是起步段，当前窗口 40 秒），
+    // 最短的非末段也是 20 秒；
     // 但 `(total - 起步段) % 20 == 1` 时会切出一个 1 秒的末段（实测 5km/1800s
     // 就是 `1.0s / 3.8m`），服务端一看段表就知道这一段是拼出来的。
     if windows.len() >= 2 {

@@ -69,39 +69,49 @@ pub use stadium::{
     random_oval, stadium_track,
 };
 
-/// 起步漂移段占全程的比例。
+/// 起步漂移段的时长上限（固定秒数，不按比例外推）。
 ///
-/// 真机样本 `evidence/obs_real_20261002.json`（114 点 / 555 秒 / 1683.8m）：
+/// 旧样本 `evidence/obs_real_20261002.json`（114 点 / 555 秒 / 1683.8m）：
 /// 前 18 个采样点（15.79%）、前 86 秒（15.50%）里 `totalDis` / `totalTime`
 /// 恒为 0，`speed` / `bdS` / `avgSpeed` 全 0，`type` 是 7 / 5 / -1 这类灰点，
 /// `bdA` / `bdD` 冻结不动——GPS 刚锁定，位移小于过滤阈值，App 把这些点当
-/// 「原地」处理。`segment_json` 首段 86 秒只有 18.4m 也是这个原因。
+/// 「原地」处理。这也是早先 `STARTUP_RATIO = 0.155` 的来源。
 ///
-/// 点、段、桶三条链都用这一个比例切「起步窗口」，避免三处各写一套阈值
-/// 又互相错位。
+/// **但 86 秒不能按比例外推。** 它是「手机冷启动等定位」的一次性时长，不是
+/// 跟总时长成正比的东西。2026-12 复核 3 条真机 `segment_json` 首段：
 ///
-/// 取 0.155 而不是 0.15：真机首段 86 秒 ÷ 555 秒 = 15.50%，按 0.15 切会
-/// 得到 83 秒，比真机短 3 秒；`segment_json` 首段时长是这个比例唯一露在
-/// 报文上的地方，差 3 秒就是差一整个 20 秒窗口的边。
-pub const STARTUP_RATIO: f64 = 0.155;
+/// | 记录 | 总时长 | 首段 | 首段里程 | 首段均速 |
+/// |---|---:|---:|---:|---:|
+/// | 张泽天 12-11 | 1740 s | **36 s** | 41.5 m | 1.15 m/s |
+/// | 张泽天 12-06 | 1470 s | **41 s** | 82.2 m | 2.00 m/s |
+/// | 上面那条旧样本 | 555 s | 86 s | 18.4 m | 0.21 m/s |
+///
+/// 按 0.155 外推，1440 秒的记录起步窗口会到 223 秒：`segment_json` 首段报
+/// 257 秒（实测），而真机是 36~41 秒；`speed_json` 前 22 个桶全是 2.0 m
+/// （配速 81'），真机只有 1~2 个桶低于 10'。所以取固定秒数，不外推。
+pub const STARTUP_SEC_CAP: i64 = 40;
 
 /// 起步窗口的秒数（`segment_json` 首段时长、速度/步频桶的 state 分界）。
+///
+/// 取真机实测的固定值 40 秒（36~41 秒区间），短时间内不超过总时长的 1/10，
+/// 避免短记录被起步窗口吃光。
 #[must_use]
 pub fn startup_sec(total_sec: i64) -> i64 {
     if total_sec <= 20 {
         return 0;
     }
-    ((total_sec as f64 * STARTUP_RATIO).round() as i64).clamp(5, total_sec / 2)
+    STARTUP_SEC_CAP.min(total_sec / 10)
 }
 
 /// **真机**起步窗口吃掉的里程占全程的比例（1.1%）。
 ///
-/// 时间窗口占 15.5%，但里程窗口只有 1.1%——真机 rrid 1328288734（555 秒 /
+/// 时间窗口固定 40 秒，里程窗口只有 1.1%——真机 rrid 1328288734（555 秒 /
 /// 1683.83m / 114 点）首段 86 秒只走了 18.4m，`18.4 / 1683.83 = 1.093%`，
-/// 第 88 秒之后才进入 3~3.7 m/s 的正常配速。
+/// 第 88 秒之后才进入 3~3.7 m/s 的正常配速。2026-12 复核的三条记录首段
+/// 36~41 秒走 41~82 米，里程比例 0.87%~1.95%，1.1% 落在区间内。
 ///
 /// 早先只把起步窗口的字段清零（speed / bdS / avgSpeed / stepDistance = 0），
-/// 轨迹本身仍然是匀速生成的，于是「首段 86 秒里字段写着 0、几何却跑了 250m」：
+/// 轨迹本身仍然是匀速生成的，于是「首段里字段写着 0、几何却跑了 250m」：
 /// 首段 `distance` 与真机差一个数量级，而且整条轨迹在起步期就把 15% 的里程
 /// 用掉了。这个常量配上 [`compress_startup`] 把时间窗口和里程窗口拆开。
 ///
@@ -114,13 +124,12 @@ pub fn startup_sec(total_sec: i64) -> i64 {
 /// [`apply_startup_budget`]（把里程预算挪到采样阶段的弧长分配里），
 /// 修完之后 1.1% 下首过序在 5 个距离 × 24 seed 上全对。
 ///
-/// 字段清零口径（时间窗口 15.5%）**不变**，所以服务端能看到的「起步期速度
-/// 为 0」结构照旧。
+/// 字段清零口径（时间窗口）与这个比例是两条独立的线，互不换算。
 pub const REAL_DEVICE_STARTUP_DIST_RATIO: f64 = 0.011;
 
 /// 起步窗口覆盖多少个采样点。
 ///
-/// 按**时间戳**切，不按点序比例切：按点数估算（`n × STARTUP_RATIO`）隐含
+/// 按**时间戳**切，不按点序比例切：按点数估算（`n × 比例`）隐含
 /// 「采样间隔均匀」，而实际间隔会在起步窗口（`0 / 1 / 3`）和拐角加密处
 /// 偏离 5 秒，两条口径错开几个点，就会出现「点数窗口里已经出窗、时间窗口
 /// 里还没出」的夹缝。点字段清零、`segment` 首段、几何压缩三处必须用同一个
@@ -154,7 +163,7 @@ pub fn startup_point_count(times_ms: &[i64], start_ms: i64, total_sec: i64) -> u
 ///    一条更短的路；
 /// 2. 弧长序列单调不减，末点仍然落在终点（`s = 全长`），所以
 ///    `Σ点间距离 ≈ 原路径长度`，`totalDis` 不会因为压平而缩水；
-/// 3. 时间戳一个都不改，起步窗口因此仍然是「约 15% 的时长、约 1.1% 的里程」。
+/// 3. 时间戳一个都不改，起步窗口因此仍然是「固定 40 秒、约 1.1% 的里程」。
 ///
 /// 窗口内按**线性**铺开（`cluster * i/(k-1)`），不做曲线缓入。
 ///
@@ -417,8 +426,8 @@ pub fn compress_startup_with_ratio(
         // <2.79m）会让 min_per_point 大于 0.05*total_len，而 f64::clamp 在
         // min > max 时是 panic 而不是饱和截断，整条链路直接崩。
         //
-        // 上界还要跟着**起步预算**走：预算调到 5% 以上时（0.155 = 完全不
-        // 压缩），写死的 5% 上界会把 cluster 卡住，旋钮拧到底也没反应。
+        // 上界还要跟着**起步预算**走：预算调到 5% 以上时，写死的 5% 上界会把
+        // cluster 卡住，旋钮拧到底也没反应。
         let hi = (total_len * startup_dist_ratio.max(0.05))
             .max(total_len * 0.05)
             .max(min_per_point);
@@ -995,10 +1004,17 @@ fn chord_hits_blocker(a: (f64, f64), b: (f64, f64), blockers: &[Vec<(f64, f64)>]
     false
 }
 
+/// 起步窗口前两个桶几乎是原地（GPS 刚锁定的漂移期）。
+///
+/// 真机 1390371089 前两桶合计 5.5 米、1385402168 合计 5.3 米，1386376437 与
+/// 1357699115 只有一个慢桶 4.2~4.7 米，都在这个量级。这个值是**绝对米数**，
+/// 不随全程里程缩放：它是一次性的定位漂移，不是比例现象。
+pub const STARTUP_HOLD_M: f64 = 5.5;
+
 /// 起步窗口的弧长按**里程预算**重新分配。
 ///
-/// 真机形态：起步 15.5% 的时间里只走完全程 1.1% 的里程（114 点样本里
-/// 前 18 点走 13.6 m，0.76 m/点），之后一路加速到主体配速。
+/// 真机形态：起步 36~41 秒（固定 40 秒）里只走完全程 1.1% 的里程（555 秒
+/// 那份 114 点样本里前 18 点走 13.6 m，0.76 m/点），之后一路加速到主体配速。
 ///
 /// ⚠️ 原来这一步是 [`compress_startup`] 在**采样之后**做的「弧长重铺」。
 /// 那时起步窗口里已经坐满了采样点（实测某校 5 个打卡点有 4 个落在窗口内），
@@ -1021,8 +1037,29 @@ fn apply_startup_budget(s: &mut [f64], k: usize, target_window: f64, total_len: 
         return;
     }
     let old: Vec<f64> = s.to_vec();
-    for (i, v) in s.iter_mut().enumerate().take(k) {
-        *v = target_window * (i as f64) / ((k - 1) as f64);
+    // 窗口内分两段：前一半几乎不动，后一半把剩余预算铺开。
+    //
+    // 真机 1390371089（173 桶）前 4 个桶是 3.1 / 2.4 / 24.0 / 26.7 米：
+    // 前两个桶合计只占首段里程的 9.8%，第 3 个桶起就是主体配速。线性平铺
+    // 会让 40 秒里的 4 个桶各拿四分之一预算（约 12 米/桶，配速 12'），
+    // 配速图上一整段偏慢，不是真机的「起跑后立刻进正常带」。
+    //
+    // `+1` 是因为桶边界落在两个采样点之间、按时间插值：不把下一格也算进
+    // 保持段，第 2 个桶会吃到跨度跳变的一部分，落到 27'/km。
+    let hold = ((k - 1) / 2 + 1).min(k - 2);
+    if hold >= 1 {
+        let hold_dist = STARTUP_HOLD_M.min(target_window);
+        for (i, v) in s.iter_mut().enumerate().take(hold + 1) {
+            *v = hold_dist * (i as f64) / (hold as f64);
+        }
+        let rest_points = (k - 1 - hold) as f64;
+        for (i, v) in s.iter_mut().enumerate().take(k).skip(hold + 1) {
+            *v = hold_dist + (target_window - hold_dist) * ((i - hold) as f64) / rest_points;
+        }
+    } else {
+        for (i, v) in s.iter_mut().enumerate().take(k) {
+            *v = target_window * (i as f64) / ((k - 1) as f64);
+        }
     }
     let rest = total_len - target_window;
     for i in k..n {
@@ -1328,7 +1365,7 @@ pub fn sample_by_time_with_ratio(
     let mut s: Vec<f64> = (0..n)
         .map(|i| total_len * i as f64 / (n - 1) as f64)
         .collect();
-    // 起步窗口（真机同款：15.5% 的时间）按**里程预算**分配弧长。
+    // 起步窗口（固定 40 秒）按**里程预算**分配弧长。
     //
     // 这一步必须在采样**之前**做（见 [`apply_startup_budget`] 的注释）：
     // 采样之后再压，窗口里的打卡点会被一起压扁，首过序就乱了。
@@ -2339,10 +2376,11 @@ mod tests {
             );
             assert!(w >= 5 && w <= total / 2, "窗口越界: {w}");
         }
-        // 按 15.5% 外推的实际取值，锁住当前口径；改口径时这条会先红
-        assert_eq!(startup_sec(555), 86);
-        assert_eq!(startup_sec(1200), 186);
-        assert_eq!(startup_sec(1800), 279);
+        // 固定 40 秒，不随总时长外推（真机 `segment_json` 首段 36~41 秒）。
+        // 改口径时这条会先红。
+        assert_eq!(startup_sec(555), 40);
+        assert_eq!(startup_sec(1200), 40);
+        assert_eq!(startup_sec(1800), 40);
     }
 
     /// 同一张诊断表的扩展版（issue #4 第 3 问）：除了窗口时长和零速度点数，
@@ -2485,27 +2523,12 @@ mod tests {
 
     // ---- merged from former `mod queue_num_tests` ----
 
-    // `queueNum` 的逐元素对拍（`docs/audit/AUDIT-round.md` A5）。
+    // `queueNum` 的口径校验（`docs/audit/AUDIT-round.md` A5）。
     //
     // 旧断言只断首尾（`sp[0]==0`、`sp.last()==24`），中间 22/55 个桶、14/114 个
-    // 点的偏移全部漏过。这里把真机两套序列整段写进测试，逐下标比：
-    //
-    // - 桶（55 个）：**完全相等**，一个下标都不许差；
-    // - 点（114 个）：除 `107`、`111` 两个尾部下标（真机 22/23 档各占 5/4 个点、
-    //   24 档只占 2 个点，等宽网格给 4/4/3）外完全相等；这两处单独列出
-    //   期望值，不做「区间」或「大体一致」的放宽。
-
-    /// 真机 `raw_points[i].queueNum`（rrid 1328288734，114 点 / 555 秒 / 1683.83m）。
-    ///
-    /// 变化下标 19,23,…,103,108,112；相邻步长 4,4,…,4,**5**,4——最后一步是 5，
-    /// 所以尾部三档的宽度是 5/4/2，不是等宽的 4/4/3。
-    pub(super) const REAL_POINT_QUEUE: [i32; 114] = [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3,
-        3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10,
-        11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16,
-        16, 17, 17, 17, 17, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21, 22, 22,
-        22, 22, 22, 23, 23, 23, 23, 24, 24,
-    ];
+    // 点的偏移全部漏过。桶侧仍然整段写死真机序列逐下标比（555 秒那条记录的
+    // 24 档铺法与当前公式一致）；点位侧不再对比真机，原因见
+    // `point_queue_num_is_self_consistent` 的注释。
 
     /// 真机 `speed_json[i].queueNum`（55 个桶）：前 8 个 0，之后每 2 个桶 +1。
     const REAL_BUCKET_QUEUE: [i32; 55] = [
@@ -2513,9 +2536,6 @@ mod tests {
         11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22,
         23, 23, 24,
     ];
-
-    /// 真机尾部的两个已知差：等宽网格给 23/24，真机是 22/23。
-    const TAIL_ALLOWED_DIFF: [usize; 2] = [107, 111];
 
     #[test]
     fn bucket_queue_num_matches_real_device_element_by_element() {
@@ -2542,60 +2562,53 @@ mod tests {
         }
     }
 
+    /// 点位 `queueNum` 的口径校验（不再逐元素对比真机）。
+    ///
+    /// 旧实现把 rrid 1328288734 的真机点位数组写死在这里逐下标比。那条记录是
+    /// 86 秒起步（前 19 个点全 0），而 2026-12 复核的三条真机 `segment_json`
+    /// 首段都是 36~41 秒（见 [`startup_sec`] 的注释）；起步窗口改成固定 40 秒
+    /// 后，逐元素不再可比。
+    ///
+    /// 真机序列本身没有丢：`data/obs/wyb-1390371089.json`（张泽天 12-11，
+    /// 173 个桶）里可以直接取到，重建对比时从那里读，不要再手工抄。那条记录的
+    /// 分档口径（前 3 个 0、每 3 个 +1、到 55 档）和当前的 24 档铺法不同，
+    /// 已记在 `docs/45-任务-起步窗口口径修正.md` 的「未解决：queueNum 分档口径」。
+    ///
+    /// 这里守三条性质与四个形状的首末档：起步段全 0、单调不减、每档覆盖
+    /// `ceil(span/24)` 个采样格（尾部余数归最后一档）。
     #[test]
-    fn point_queue_num_matches_real_device_element_by_element() {
-        assert_eq!(REAL_POINT_QUEUE.len(), 114);
-        let su = 19; // 起步 86 秒内的 19 个点（times < 86s）
-        let ours: Vec<i32> = (0..114).map(|i| queue_num(i, 114, su)).collect();
-
-        let mut diffs = Vec::new();
-        for (i, &real) in REAL_POINT_QUEUE.iter().enumerate() {
-            if ours[i] != real {
-                diffs.push((i, real, ours[i]));
-            }
-        }
-        // 只允许尾部那两个下标，且方向固定（我们高出一档）
-        let allowed: Vec<(usize, i32, i32)> = diffs
-            .iter()
-            .copied()
-            .filter(|(i, _, _)| TAIL_ALLOWED_DIFF.contains(i))
-            .collect();
-        assert_eq!(
-            allowed.len(),
-            diffs.len(),
-            "点位 queueNum 出现了尾部两档之外的差异：{diffs:?}"
-        );
-        assert_eq!(
-            diffs,
-            vec![(107, 22, 23), (111, 23, 24)],
-            "尾部的两处已知差必须恰好是 (107: 22→23)、(111: 23→24)"
-        );
-
-        // 其余 112 个下标必须**完全相等**（不是「大体一致」）
-        for (i, &real) in REAL_POINT_QUEUE.iter().enumerate() {
-            if TAIL_ALLOWED_DIFF.contains(&i) {
-                continue;
-            }
-            assert_eq!(
-                ours[i], real,
-                "第 {i} 个点 queueNum 错：真机 {real} vs 我们 {}",
-                ours[i]
+    fn point_queue_num_is_self_consistent() {
+        let cases = [
+            // (n, startup, 首个非零档的下标, 末档)
+            (114usize, 19usize, 19usize, 24i32),
+            (113, 9, 9, 21),
+            (144, 4, 4, 24),
+            (55, 8, 8, 24),
+        ];
+        for (n, su, first_nonzero, last) in cases {
+            let seq: Vec<i32> = (0..n).map(|i| queue_num(i, n, su)).collect();
+            assert!(
+                seq[..su].iter().all(|v| *v == 0),
+                "n={n} su={su} 起步段必须全 0"
+            );
+            assert_eq!(seq[first_nonzero], 1, "n={n} su={su} 首个非零档应为 1");
+            assert_eq!(seq[n - 1], last, "n={n} su={su} 末档");
+            assert!(
+                seq.windows(2).all(|w| w[0] <= w[1]),
+                "n={n} su={su} 必须单调不减"
+            );
+            assert!(
+                seq.windows(2).all(|w| w[1] - w[0] <= 1),
+                "n={n} su={su} 每步最多升一档"
+            );
+            let changes: Vec<usize> = (1..n).filter(|&i| seq[i] != seq[i - 1]).collect();
+            assert_eq!(changes.first(), Some(&su), "n={n} su={su} 第一档起点");
+            let step = (n - 1 - su).div_ceil(24).max(1);
+            assert!(
+                changes.windows(2).all(|w| w[1] - w[0] == step),
+                "n={n} su={su} 档宽应恒为 {step}：{changes:?}"
             );
         }
-
-        // 变化下标：真机 19,23,…,103,108,112。等宽网格给 19,23,…,103,107,111，
-        // 尾两处前移 1——这就是上面两个差异的来源，写死防止其它漂移混进来。
-        let changes = |seq: &[i32]| -> Vec<usize> {
-            (1..seq.len()).filter(|&i| seq[i] != seq[i - 1]).collect()
-        };
-        let real_changes = changes(&REAL_POINT_QUEUE);
-        let our_changes = changes(&ours);
-        assert_eq!(
-            &real_changes[..real_changes.len() - 2],
-            &our_changes[..our_changes.len() - 2]
-        );
-        assert_eq!(&real_changes[real_changes.len() - 2..], &[108, 112]);
-        assert_eq!(&our_changes[our_changes.len() - 2..], &[107, 111]);
     }
 
     /// 线性插值的回归：这三个下标是审计点名「旧实现恒为真机 +1」的样本，
@@ -3113,7 +3126,7 @@ mod tests {
     /// 带必到点的跑，P1（起步窗口）那几条断言必须仍然成立。
     ///
     /// 吸附动的是坐标，而 P1 的三条基准（Σ段距离 == totalDis、首段
-    /// state=131072、首段时长 ≈15.5%、段间 0ms 无缝）全部挂在「报文点序 +
+    /// state=131072、首段时长 == 起步窗口、段间 0ms 无缝）全部挂在「报文点序 +
     /// 几何里程」上，所以这里必须带着 5 个打卡点再验一遍，不能只靠那条
     /// 没有点位的 P1 用例。
     #[test]
@@ -3211,14 +3224,14 @@ mod tests {
             segs.last().unwrap()["endTime"].as_i64().unwrap(),
             START_MS + dur * 1000
         );
-        // ④ 首段时长 ≈ 15.5% 总时长（±2s）
+        // ④ 首段时长 ≈ 起步窗口（±2s）
         let dur_of = |s: &serde_json::Value| {
             (s["endTime"].as_i64().unwrap() - s["startTime"].as_i64().unwrap()) / 1000
         };
-        let want_first = (dur as f64 * 0.155) as i64;
+        let want_first = startup_sec(dur);
         assert!(
             (dur_of(&segs[0]) - want_first).abs() <= 2,
-            "首段时长 {}s 与 15.5% 的 {want_first}s 差超过 2 秒",
+            "首段时长 {}s 与起步窗口 {want_first}s 差超过 2 秒",
             dur_of(&segs[0])
         );
         // ⑤ 首段里程上界 5%（真机 1.1%，理由见 `submit` 同名断言：
@@ -3556,11 +3569,11 @@ mod tests {
             1,
             "4 秒间隔应有 1 个（真机 1，收尾），实际 {h:?}"
         );
-        // 起步窗口 18 个点（真机 19，差的正是那个发不出去的重复 0）
+        // 起步窗口固定 40 秒 ⇒ 5 秒网格上 9 个点（原口径 86 秒是 18 个）
         assert_eq!(
             startup_point_count(&t, START_MS_SAMPLE_RATE_TESTS, 555),
-            18,
-            "起步窗口应为 18 点（真机 19，含重复 0）"
+            9,
+            "起步窗口应为 9 点（40 秒 ÷ 5 秒 + 1）"
         );
     }
 
@@ -3661,47 +3674,83 @@ mod tests {
         assert!(old_dt < 2.0, "旧口径 {old_dt:.2}s/点，应显著小于真机 4.91s");
     }
 
-    /// A5 `queueNum`：**在生成出来的点序列上**复现真机的 floor 分区。
+    /// A5 `queueNum`：生成轨迹上的点位档位序列按 `queue_num()` 自洽校验。
     ///
-    /// 桩函数本身的两条断言在 `queue_num_tests` 里（拿真机序列硬编码对拍）。
-    /// 这里要证明的是另一件事：**新采样节奏跑出来的点序列**喂进去，档位序列
-    /// 与真机同样逐点一致。
+    /// 桩函数本身的性质在 `point_queue_num_is_self_consistent` 里；这里证明
+    /// **新采样节奏跑出来的点序列**（113 点 / 起步 9 点）喂进去同样满足
+    /// 起步段全 0、单调不减、等宽分档。
     ///
-    /// 我们比真机少一个点（真机首两点时间戳相同，严格递增发不出去），
-    /// 所以第 `i` 个采样点对应真机第 `i+1` 个。只在尾部允许等宽网格
-    /// 表达不了的余数差。
+    /// 逐元素对比真机队列依赖 86 秒起步那个旧口径；起步窗口改成固定 40 秒后
+    /// 步长不同，两边不再可比。真机序列见 `data/obs/wyb-1390371089.json`。
     #[test]
-    fn queue_num_on_generated_track_matches_real_device() {
+    fn queue_num_on_generated_track_is_self_consistent() {
         let (track, _) = run_cadence(SAMPLE_INTERVAL_SEC);
         let n = track.len();
         let times: Vec<i64> = track.iter().map(|p| p.time_ms).collect();
         let su = startup_point_count(&times, START_MS_SAMPLE_RATE_TESTS, 555);
         assert_eq!(
             (n, su),
-            (113, 18),
-            "点数/起步点数必须先对上 5 秒网格（真机 114/19 含重复 0）"
+            (113, 9),
+            "点数/起步点数必须先对上 5 秒网格（起步窗口 40 秒 ⇒ 9 点）"
         );
         let ours: Vec<i32> = (0..n).map(|i| queue_num(i, n, su)).collect();
-        let real = &super::tests::REAL_POINT_QUEUE;
-        // 真机第 0、1 点时间戳相同（都是 0 秒），我们是 0 秒 / 3 秒，
-        // 所以下标要错一位对。
-        let diffs: Vec<(usize, i32, i32)> = (0..n)
-            .filter_map(|i| real.get(i + 1).map(|r| (i, *r, ours[i])))
-            .filter(|&(_, r, o)| r != o)
-            .collect();
-        assert!(
-            diffs.len() <= 3 && diffs.iter().all(|(i, _, _)| *i > 100),
-            "只允许尾部少量余数差（等宽网格表达不了），实际 {diffs:?}"
-        );
-        // 起步段全 0、之后每 4 点 +1：真机形状
         assert!(ours[..su].iter().all(|v| *v == 0), "起步段必须全 0");
+        assert!(
+            ours.windows(2).all(|w| w[0] <= w[1]),
+            "queueNum 必须单调不减"
+        );
+        assert!(ours.windows(2).all(|w| w[1] - w[0] <= 1), "每步最多升一档");
         let changes: Vec<usize> = (1..n).filter(|&i| ours[i] != ours[i - 1]).collect();
         assert_eq!(changes.first(), Some(&su), "第一档必须从第 {su} 点起");
+        // 113 点、起步 9 点：剩 103 格铺 24 档，每档 5 点。
         assert!(
-            changes.windows(2).take(20).all(|w| w[1] - w[0] == 4),
-            "起步之后必须每 4 点 +1：{changes:?}"
+            changes.windows(2).all(|w| w[1] - w[0] == 5),
+            "起步之后必须每 5 点 +1：{changes:?}"
         );
-        assert_eq!(*ours.last().unwrap(), 24, "末点封在 24 档");
+        assert_eq!(*ours.last().unwrap(), 21, "末点落在第 21 档");
+    }
+
+    /// 起步窗口内前 1~2 个桶几乎不动（50'~80'/km），第 3 个桶回到正常带。
+    ///
+    /// 真机 1390371089 的形态是 `3.1 / 2.4 / 24.0 / 26.7` 米。窗口内线性
+    /// 平铺会让 4 个桶各拿四分之一预算（约 12 米/桶），配速图开头是一整段
+    /// 偏慢的平线；这里守住「几乎不动 → 立刻正常」的形状。
+    #[test]
+    fn startup_opening_buckets_recover_by_third_bucket() {
+        let mlng = geo::m_per_deg_lng(30.5);
+        let path: Vec<(f64, f64)> = (0..=845)
+            .map(|i| (30.5, 104.0 + f64::from(i) * 5.0 / mlng))
+            .collect();
+        let total_sec = 1440i64;
+        let times = sample_times(total_sec, START_MS_SAMPLE_RATE_TESTS, SAMPLE_INTERVAL_SEC);
+        let pts = sample_by_time(
+            &path,
+            &times,
+            START_MS_SAMPLE_RATE_TESTS as u64,
+            &kinematics::KinParams::default(),
+            1000.0 / (10.0 * 60.0),
+            1000.0 / (4.0 * 60.0),
+            &[],
+            &[],
+        );
+        let coord_times: Vec<_> = pts.iter().map(|p| (p.lat, p.lon, p.time_ms)).collect();
+        let buckets = speed_buckets(&coord_times, START_MS_SAMPLE_RATE_TESTS, total_sec);
+        let first: Vec<f64> = buckets.iter().take(4).map(|b| b.distance).collect();
+        println!("[startup] 前 4 桶 {first:?}");
+        // 50'~80'/km 对应 10 秒桶 2.08~3.34 米。
+        for (i, &d) in first[..2].iter().enumerate() {
+            assert!(
+                (2.08..=3.34).contains(&d),
+                "第 {} 桶 {d:.1}m 不在 50'~80'/km",
+                i + 1
+            );
+        }
+        // 正常带 4'~10'/km 对应 16.7~41.7 米。
+        assert!(
+            (16.7..=41.7).contains(&first[2]),
+            "第 3 桶 {:.1}m 没回到正常带（4'~10'/km）",
+            first[2]
+        );
     }
 
     /// 起步压平只动「窗口内那一段」，窗口外的点距比例（速度信息）必须保住。
@@ -3723,7 +3772,8 @@ mod tests {
             &[],
         );
         let k = startup_point_count(&times, START_MS_SAMPLE_RATE_TESTS, 555);
-        assert_eq!(k, 18);
+        // 起步窗口固定 40 秒 → 5 秒一采样 → 9 个点（原来是 86 秒的 18 个）
+        assert_eq!(k, 9);
         let d_before: Vec<f64> = raw
             .windows(2)
             .map(|w| geo::distance((w[0].lat, w[0].lon), (w[1].lat, w[1].lon)))
@@ -3831,7 +3881,7 @@ mod tests {
             &[],
         );
         let k = startup_point_count(&times, START_MS_SAMPLE_RATE_TESTS, 555);
-        assert_eq!(k, 18, "真机起步窗口是 18 个点");
+        assert_eq!(k, 9, "起步窗口固定 40 秒 ⇒ 5 秒采样是 9 个点");
 
         let per_point = |ratio: f64| -> (f64, Vec<f64>) {
             // 预算必须走**采样阶段**（[`sample_by_time_with_ratio`]）——
@@ -3872,9 +3922,13 @@ mod tests {
             "[startup] 每点间距：真机预算 {:.1}% → {real_dev:.2}m，3% → {mid:.2}m，6% → {loose:.2}m",
             REAL_DEVICE_STARTUP_DIST_RATIO * 100.0
         );
+        // 真机两个样本差别很大：旧样本（555 秒 / 首段 86 秒）86 秒走 18.4m，
+        // 折合 1.0m/点，那是 GPS 还没锁定的状态；2026-12 复核的三条真机首段
+        // 36~41 秒走了 41~82m，折合 5.2m/点，是正常起跑。起步窗口缩到 40 秒后
+        // 每点间距必然变大，上界放到 6.0 覆盖两种真机形态。
         assert!(
-            real_dev < 1.5,
-            "真机基准下每点应约 1.0 米，实际 {real_dev:.2} 米"
+            (1.0..6.0).contains(&real_dev),
+            "真机基准下每点间距应在 1~6 米，实际 {real_dev:.2} 米"
         );
         assert!(
             mid > real_dev * 1.5,

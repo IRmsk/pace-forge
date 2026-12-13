@@ -1018,23 +1018,23 @@ mod tests {
         assert_eq!(arr[0]["id"], 60000);
         assert_eq!(arr[1]["id"], 60001);
 
-        // `queueNum` 与点位同一条 floor 分区：720 秒 → 起步窗口 112 秒 →
-        // 桶网格上 `112/10 = 11` 个整桶，所以前 11 个桶是 0；
-        // 之后 `ceil((72-1-11)/24) = 3` 个桶一档。
+        // `queueNum` 与点位同一条 floor 分区：起步窗口固定 40 秒 ⇒ 桶网格上
+        // `40/10 = 4` 个整桶，所以前 4 个桶是 0；之后 `ceil((72-1-4)/24) = 3`
+        // 个桶一档。旧口径（15.5% 外推成 112 秒）是 11 个整桶。
         let n = arr.len();
         assert_eq!(n, 72);
         let su = crate::track::buckets::bucket_startup(p.total_time_sec);
-        assert_eq!(su, 11, "720 秒的起步窗口落在 11 个整桶上");
+        assert_eq!(su, 4, "40 秒的起步窗口落在 4 个整桶上");
         for (i, b) in arr.iter().enumerate() {
             let want = crate::track::queue_num(i, n, su);
             assert_eq!(b["queueNum"], want, "第 {i} 个速度桶 queueNum 错");
         }
         assert_eq!(arr[0]["queueNum"], 0, "起步段首个桶是 0 档");
         assert_eq!(arr[su]["queueNum"], 1, "出起步窗口的桶从 1 起");
-        // 60 个格子铺 24 档 → 步长 ceil(60/24)=3，`24×3 = 72 > 60`，所以只用满
-        // 到第 21 档（真机 555 秒那组 94/4 恰好走到 24，这里到不了是整数台阶
-        // 的必然结果，不是笔误）。上限仍是 24，绝不会出现桶序号 71。
-        assert_eq!(arr[n - 1]["queueNum"], 21, "720 秒末桶落在第 21 档");
+        // 起步窗口 4 桶之后还剩 67 个格子铺 24 档 → 步长 ceil(67/24)=3，
+        // `24×3 = 72 > 67`，所以只用到第 23 档（真机 555 秒那组走到 17 档）。
+        // 上限仍是 24，绝不会出现桶序号 71。
+        assert_eq!(arr[n - 1]["queueNum"], 23, "720 秒末桶落在第 23 档");
         assert!(arr.iter().all(|b| b["queueNum"].as_i64().unwrap() <= 24));
 
         // stepsPerTenSec 用同样的 id / queueNum 规则
@@ -3004,12 +3004,12 @@ mod tests {
     fn segments_match_real_device_shape() {
         let (p, _t, pts, segs, _laps) = build_all();
 
-        // 真机 25 段：首段 86s 吃掉 4 个 20 秒窗口，所以段数比 ceil(555/20)=28
-        // 少。这里按同样规则切，也正好是 25 段。
-        let expect = 25;
+        // 555 秒记录：首段 40 秒吃掉 2 个 20 秒窗口，段数比 ceil(555/20)=28
+        // 少，切出来是 27 段。旧口径（首段 86 秒）是 25 段。
+        let expect = 27;
         assert!(
             (expect - 1..=expect + 1).contains(&segs.len()),
-            "段数 {} 应接近 {expect}（ceil(555/20)≈28，首段吃掉 4 个窗口）",
+            "段数 {} 应接近 {expect}（ceil(555/20)≈28，首段吃掉 2 个窗口）",
             segs.len()
         );
 
@@ -3214,12 +3214,12 @@ mod tests {
             "末段 endTime 必须等于 stopTime"
         );
 
-        // ④ 首段时长 ≈ 15.5% 总时长（±2s）；其后严格 20s，末段是余数
+        // ④ 首段时长 ≈ 起步窗口（±2s）；其后严格 20s，末段是余数
         let first_dur = dur_of(&segs[0]);
-        let want_first = (dur as f64 * 0.155) as i64;
+        let want_first = crate::track::startup_sec(dur);
         assert!(
             (first_dur - want_first).abs() <= 2,
-            "首段时长 {first_dur}s 与真机比例 {want_first}s 差超过 2 秒"
+            "首段时长 {first_dur}s 与起步窗口 {want_first}s 差超过 2 秒"
         );
         for (i, s) in segs.iter().enumerate().skip(1).take(segs.len() - 2) {
             assert_eq!(dur_of(s), 20, "第 {i} 段必须严格 20 秒");
@@ -3268,7 +3268,8 @@ mod tests {
             pts[su]["speed"].as_f64().unwrap() > 0.0,
             "出起步窗口后速度必须起来"
         );
-        // 窗口内的位移必须很小（真机 86 秒 18.4m），不能还是匀速
+        // 窗口内的位移必须很小（旧样本 86 秒 18.4m；当前窗口 40 秒、预算 1.1%），
+        // 不能还是匀速
         let in_window_dis = pts[su - 1]["totalDis"].as_f64().unwrap();
         assert!(
             in_window_dis < last_dis * 0.03,
@@ -3702,7 +3703,7 @@ mod tests {
         track[30].lon = track[29].lon;
         let start_ms = track[0].time_ms;
         let pts = build_points(&track, &[], start_ms, None).expect("建点");
-        // 起步窗口（15.5% × 195 秒 ≈ 30 秒 ⇒ 7 个点）内是硬 0。
+        // 起步窗口（固定 40 秒）内是硬 0；195 秒的记录按 `startup_sec` 切出 9 个点。
         let total_sec = (track[n - 1].time_ms - start_ms) / 1000;
         let su = crate::track::startup_point_count(
             &track.iter().map(|p| p.time_ms).collect::<Vec<_>>(),
