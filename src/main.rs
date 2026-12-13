@@ -467,8 +467,14 @@ fn local_check(dist_km: f64, dur_min: f64) {
         &times,
         start_ms as u64,
         &KinParams::default(),
-        1.0,
-        8.0,
+        // 学校规则的配速区间换算成速度：10'00" → 1.667 m/s，4'00" → 4.17 m/s。
+        //
+        // 早先这里是 1.0 / 8.0（测试夹具的值）。用那个做离线体检，快侧上限被
+        // 放到 8 m/s（2'05"/km，学校根本不允许），越界全部放过去——实测同一次
+        // 生成，1.0/8.0 下报「快桶 0%」，换成真实区间的 4.17 立刻现出「快桶
+        // 25.7%」。诊断口径必须跟生产一致，否则体检查不出真问题。
+        1000.0 / (10.0 * 60.0),
+        1000.0 / (4.0 * 60.0),
         &[],
         &[],
     );
@@ -552,6 +558,35 @@ fn local_check(dist_km: f64, dur_min: f64) {
             mn,
             mx,
             avg
+        );
+
+        // 前 24 桶的距离与配速分位：改速度模型后直接对着这组数看形态，
+        // 不用另写脚本。慢/快两侧的界线用学校规则的 10'00" 与 4'00"。
+        let first: Vec<String> = caps.iter().take(24).map(|d| format!("{d:.1}")).collect();
+        println!("  前 24 桶    {}", first.join(" "));
+        let mut paces: Vec<f64> = caps
+            .iter()
+            .map(|d| {
+                if *d > 0.05 {
+                    166.667 / d
+                } else {
+                    f64::INFINITY
+                }
+            })
+            .collect();
+        paces.sort_by(f64::total_cmp);
+        let n = paces.len();
+        let q = |r: f64| paces[((n as f64 - 1.0) * r) as usize];
+        println!(
+            "  配速分位    p5 {:.1}  p50 {:.1}  p95 {:.1}",
+            q(0.05),
+            q(0.50),
+            q(0.95)
+        );
+        println!(
+            "  越界桶      慢 >10' {} 个，快 <4' {} 个",
+            paces.iter().filter(|p| **p > 10.0).count(),
+            paces.iter().filter(|p| **p < 4.0).count()
         );
     }
 }
