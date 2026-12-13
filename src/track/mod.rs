@@ -1813,7 +1813,15 @@ pub fn snap_checkpoints(pts: &mut [TrackPoint], cps: &[(f64, f64)]) -> SnapRepor
     // `nudge_to` 会把两侧邻居按 1/(k+1) 一起平移（避免瞬移出尖角），于是后一个
     // 打卡点的平滑又会把前一个已经命中的点拽走——实测这里能剩 3.36m 残距，
     // 表现为 `CP_MISS`「最近距离 3.5m，未命中」。钉一下就好，邻居的平滑保留。
-    for s in rep.items.iter().filter(|s| s.shifted) {
+    // Pin every *matched* checkpoint, not only the `shifted` ones: `nudge_to`
+    // drags neighbours along, so a neighbour that was already dead-centre can be
+    // pulled off by a later, coarser match (first-pass scan may stop ~7m short).
+    // Re-pinning an exact hit is a no-op, so this costs nothing.
+    for s in rep
+        .items
+        .iter()
+        .filter(|s| s.before_m <= CHECKPOINT_SNAP_MAX_M)
+    {
         if let Some(p) = pts.get_mut(s.index) {
             p.lat = cps[s.cp].0;
             p.lon = cps[s.cp].1;
@@ -2915,6 +2923,41 @@ mod tests {
             assert!(d <= CHECKPOINT_HIT_M, "CP{i} 吸附后残距 {d:.4}m");
         }
         assert!(rep.max_gap_m < 60.0, "吸附后相邻间距 {:.1}m", rep.max_gap_m);
+    }
+
+    #[test]
+    fn snap_keeps_exact_hits_when_neighbour_is_nudged() {
+        // 15 m grid on one meridian, checkpoints at -30 / 0 / +37 m. The third
+        // checkpoint is matched at index 4 (7 m short) because the scan stops at
+        // the first point inside FIXED_POINT_HIT_M, which nudges index 2 -- the
+        // point that already sat exactly on the second checkpoint.
+        let base = (30.5, 104.0);
+        let offs: [f64; 8] = [-30.0, -15.0, 0.0, 15.0, 30.0, 37.0, 52.0, 67.0];
+        let mut pts: Vec<TrackPoint> = offs
+            .iter()
+            .enumerate()
+            .map(|(i, m)| TrackPoint {
+                lat: base.0 + m / geo::M_PER_DEG_LAT,
+                lon: base.1,
+                time_ms: START_MS + i64::try_from(i).unwrap() * 5000,
+            })
+            .collect();
+        let cps = [
+            (base.0 + -30.0 / geo::M_PER_DEG_LAT, base.1),
+            (base.0, base.1),
+            (base.0 + 37.0 / geo::M_PER_DEG_LAT, base.1),
+        ];
+        assert!(min_dist(&pts, cps[0]) < 0.5);
+        assert!(min_dist(&pts, cps[1]) < 0.5);
+        let rep = snap_checkpoints(&mut pts, &cps);
+        for (i, &cp) in cps.iter().enumerate() {
+            let d = min_dist(&pts, cp);
+            assert!(
+                d <= 0.5,
+                "CP{i} 吸附后残距 {d:.3}m，应精确命中（items={:?}）",
+                rep.items
+            );
+        }
     }
 
     /// 围住五个点位的矩形围栏（四边外扩 `pad` 米，首尾闭合）。
