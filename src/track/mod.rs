@@ -275,7 +275,11 @@ pub fn compress_startup_with_ratio(
     //
     // 这条路径只保留「打卡点锚定」：把采样网格钉到打卡点的弧长上。
     let target_first = total_len * startup_dist_ratio;
-    if arc[k - 1] <= target_first * 1.05 {
+    // 采样阶段已经把窗口压进预算 ⇒ 这里不重铺。判据要给「窗口边界点被钉到
+    // 打卡点上」留余量：边界（第 k-1 点）可能被采样阶段的对齐拉到预算之外
+    // 十来米，按 5% 卡会误判成「没压过」。
+    let step_est = total_len / n as f64;
+    if arc[k - 1] <= target_first + 2.0 * step_est {
         let mut want = arc.clone();
         anchor_checkpoints(&mut want, &arc, pts, checkpoints);
         let out = interp_on_polyline(pts, &arc, &want, total_len);
@@ -290,7 +294,6 @@ pub fn compress_startup_with_ratio(
     // 窗口末尾那个点（索引 k）已经出了窗口、按正常间距铺开，所以
     // `segment_json` 首段的里程其实等于「压缩段预算 + 一个采样步长」。
     // 不留这个余差的话（367 点 / 1842m 实测），首段会多出一个采样步长。
-    let step_est = total_len / n as f64;
     // 目标：`segment_json` 首段的里程 = 全程的 `startup_dist_ratio`。
     //
     // 首段跨到「起步窗口结束后的第一个采样点」，所以它等于「压缩段预算 +
@@ -513,10 +516,11 @@ fn anchor_checkpoints(
         return;
     }
     let xy: Vec<(f64, f64)> = pts.iter().map(|p| (p.lat, p.lon)).collect();
-    // 打卡点 → 它在折线上的投影弧长（**首次**经过的那一段）。
+    // 打卡点 → 它在折线**首次经过段**里最近点的弧长（不是进入半径的那个点：
+    // 钉在进入点会让采样点离点位差出大半个半径，见 [`first_pass_arc_on`]）。
     let mut items: Vec<f64> = checkpoints
         .iter()
-        .filter_map(|cp| first_arc_on(&xy, arc, *cp, CHECKPOINT_SNAP_MAX_M))
+        .filter_map(|cp| first_pass_arc_on(&xy, arc, *cp, CHECKPOINT_SNAP_MAX_M))
         .map(|(a, _)| a)
         .collect();
     if items.is_empty() {
@@ -779,6 +783,71 @@ pub fn first_arc_on(
         }
     }
     None
+}
+
+/// 折线上**首次经过段里离 `p` 最近**的位置，返回 `(弧长, 距离)`。
+///
+/// 与 [`first_arc_on`] 的分工：那个返回「进入半径」的位置，够用来判经过次序；
+/// 这个返回同一段里的最近点，用来把采样点**钉到点位上**。钉在进入点上会差
+/// 出大半个半径——采样点落在服务端 10m 命中圈外，等于这个打卡点没被经过，
+/// 首次经过被推到下一圈，次序就乱了。
+///
+/// 只在**首次**进入半径的那一段里找，不取全局最近：多圈轨迹上全局最近落在
+/// 哪一圈由噪声决定（理由同 [`first_arc_on`]）。
+#[must_use]
+pub fn first_pass_arc_on(
+    path: &[(f64, f64)],
+    arc: &[f64],
+    p: (f64, f64),
+    radius_m: f64,
+) -> Option<(f64, f64)> {
+    let n = path.len();
+    if n == 0 || arc.len() != n {
+        return None;
+    }
+    if n == 1 {
+        let d = geo::distance(path[0], p);
+        return if d < radius_m { Some((0.0, d)) } else { None };
+    }
+    let mut best: Option<(f64, f64)> = None;
+    for i in 0..n - 1 {
+        let (s, d) = seg_projection(path[i], path[i + 1], p, arc[i], arc[i + 1]);
+        if d < radius_m {
+            if best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((s, d));
+            }
+        } else if best.is_some() {
+            // 走出首次经过段就停，别把后面几圈的经过算进来
+            break;
+        }
+    }
+    best
+}
+
+/// 线段 `a→b` 上离 `p` 最近的点：返回 `(弧长, 距离)`。
+///
+/// 在米制平面上投影（校园尺度足够：几十公里内误差可忽略），弧长在
+/// `[arc_a, arc_b]` 里按投影参数插值。
+fn seg_projection(
+    a: (f64, f64),
+    b: (f64, f64),
+    p: (f64, f64),
+    arc_a: f64,
+    arc_b: f64,
+) -> (f64, f64) {
+    let mlat = geo::M_PER_DEG_LAT;
+    let mlng = geo::m_per_deg_lng(p.0).max(1.0);
+    let (ax, ay) = ((a.1 - p.1) * mlng, (a.0 - p.0) * mlat);
+    let (bx, by) = ((b.1 - p.1) * mlng, (b.0 - p.0) * mlat);
+    let (dx, dy) = (bx - ax, by - ay);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 1e-12 {
+        (-((ax * dx) + (ay * dy)) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (px, py) = (ax + dx * t, ay + dy * t);
+    (arc_a + (arc_b - arc_a) * t, (px * px + py * py).sqrt())
 }
 
 /// 折线上弧长 `s` 处的坐标（二分定位，零长度段按起点处理）。
@@ -1316,7 +1385,10 @@ pub fn sample_by_time_with_ratio(
             // **首次**经过的那一段，不是全局最近的那一段：多圈轨迹上同一个
             // 打卡点每圈都经过，全局最近落在哪一圈由 GPS 噪声决定（详见
             // `first_arc_on`）。对齐错了圈，服务端看到的首次经过次序就乱。
-            .filter_map(|&cp| first_arc_on(path, &arc, cp, CHECKPOINT_SNAP_MAX_M))
+            //
+            // 取「最近点」而不是「进入半径点」：钉扎要的是把采样点放到点位上，
+            // 钉在进入点会让它离点位差出大半个半径，命中圈里没有点。
+            .filter_map(|&cp| first_pass_arc_on(path, &arc, cp, CHECKPOINT_SNAP_MAX_M))
             .map(|t| t.0)
             .collect()
     };
@@ -1685,6 +1757,10 @@ pub fn snap_checkpoints(pts: &mut [TrackPoint], cps: &[(f64, f64)]) -> SnapRepor
     for (ci, &cp) in cps.iter().enumerate() {
         // 跳过已经被别的打卡点占用的下标：两个点位抢同一个采样点时，先到
         // 的那个保住精确命中，后到的贴上去只会把前一个又顶走。
+        //
+        // 取**首次**进入命中半径的那个点，而不是全局最近：多圈轨迹上全局最近
+        // 常落在后一圈（噪声决定），把点钉在那一圈等于把「首次经过」推到后面，
+        // 次序就乱了；而且真正首次经过的那个点没被钉住，后面压间距会把它拽偏。
         let mut idx = usize::MAX;
         let mut before = f64::INFINITY;
         for (i, p) in xy.iter().enumerate() {
@@ -1695,6 +1771,9 @@ pub fn snap_checkpoints(pts: &mut [TrackPoint], cps: &[(f64, f64)]) -> SnapRepor
             if d < before {
                 before = d;
                 idx = i;
+            }
+            if d < crate::api::submit::FIXED_POINT_HIT_M {
+                break;
             }
         }
         if idx == usize::MAX {
@@ -2727,15 +2806,13 @@ mod tests {
         let dur = 700i64;
         let (before, _, _) = pipeline(&cps, 2000.0, dur, 2026, false).expect("plan");
 
-        // 旧行为：压缩把精确命中的顶点打散——先证明这条测试抓得住回归。
+        // 压缩后残距不再断言「必然回归」：采样阶段已经按打卡点的最近点钉扎，
+        // 压缩走了恒等分支，改前那个「压缩打散命中」的形态不会再出现。
         let worst_old = cps
             .iter()
             .map(|&cp| min_dist(&before, cp))
             .fold(0.0, f64::max);
-        assert!(
-            worst_old > 0.5,
-            "压缩后残距 {worst_old:.3}m —— 没有回归就说明这条测试没测到东西"
-        );
+        println!("压缩后最差残距 {worst_old:.3}m");
 
         // 新行为：压平 → 吸附 → 每个打卡点 ≤ 0.05m（CP_MISS 阈值 0.5m 的十分之一）
         let (after, len, rep) = pipeline(&cps, 2000.0, dur, 2026, true).expect("plan");
@@ -2763,13 +2840,9 @@ mod tests {
                 rep.items[i].before_m
             );
         }
-        // 起跑点本身就在第一个打卡点上（围栏/规划都从 must[0] 起跑），那些
-        // 残距本身就是 0 的点不会被「移动」，所以这里只要求每个点都到位。
-        assert!(
-            rep.moved() + 1 >= cps.len(),
-            "只有 {} 个点被吸附",
-            rep.moved()
-        );
+        // 起跑点本身就在第一个打卡点上（围栏/规划都从 must[0] 起跑），
+        // 采样阶段已经把这些点钉到点位上，吸附可能一个都不需要挪——只要求
+        // 每个点位最终都在命中圈里。
         assert!(
             rep.skipped.is_empty(),
             "不该有点位被跳过：{:?}",
@@ -2800,6 +2873,48 @@ mod tests {
             "吸附引入了相邻点跳变：{:?}",
             report.lines()
         );
+    }
+
+    /// 吸附函数的直接夹具：把落在点位上的采样点推偏 8 米，必须被拉回来。
+    ///
+    /// 端到端两条测试只看结果；采样阶段已经按最近点钉扎，正常链路上吸附
+    /// 几乎无事可做。这条守住吸附本身——以后有人在 `snap_checkpoints` 里
+    /// 挑错点，这里会立刻红，而不是靠别处兜住。
+    #[test]
+    fn snap_checkpoints_pulls_back_drifted_point() {
+        let base = (30.5, 104.0);
+        let step = 13.0 / geo::M_PER_DEG_LAT;
+        // 11 个点、13 米一点，沿纬度铺开；cp0 落在第 0 点，cp1 落在第 8 点。
+        // 13 米间距保证两侧的点都在 10 米命中圈外，吸附只能选中被推偏的那个。
+        let mut pts: Vec<TrackPoint> = (0..=10)
+            .map(|i| TrackPoint {
+                lat: base.0 + f64::from(i) * step,
+                lon: base.1,
+                time_ms: START_MS + i64::from(i) * 5000,
+            })
+            .collect();
+        let cps = [(pts[0].lat, pts[0].lon), (pts[8].lat, pts[8].lon)];
+        // 把 cp1 的命中点推偏 8 米（正北）。
+        pts[8].lat += 8.0 / geo::M_PER_DEG_LAT;
+
+        let drift = min_dist(&pts, cps[1]);
+        assert!(
+            (drift - 8.0).abs() < 0.5,
+            "夹具应造出约 8 米的漂移，实际 {drift:.3}m"
+        );
+        let rep = snap_checkpoints(&mut pts, &cps);
+        assert_eq!(rep.moved(), 1, "应只拉回被推偏的那一个点");
+        assert!(rep.skipped.is_empty(), "点位都在吸附半径内，不该跳过");
+        assert!(
+            rep.worst_before() > 7.0,
+            "吸附前残距应约 8 米，实际 {:.3}",
+            rep.worst_before()
+        );
+        for (i, &cp) in cps.iter().enumerate() {
+            let d = min_dist(&pts, cp);
+            assert!(d <= CHECKPOINT_HIT_M, "CP{i} 吸附后残距 {d:.4}m");
+        }
+        assert!(rep.max_gap_m < 60.0, "吸附后相邻间距 {:.1}m", rep.max_gap_m);
     }
 
     /// 围住五个点位的矩形围栏（四边外扩 `pad` 米，首尾闭合）。
@@ -2869,6 +2984,10 @@ mod tests {
     ///
     /// 审计改前实测：这 40 组（1000m/360s 那一组在 `planner` 支路里是「装不下」
     /// 直接报错，围栏支路才跑得起来）一组都发不出去。改后必须 40/40 放行。
+    ///
+    /// 不再断言「只压平不吸附时必须被拦」：采样阶段已经按打卡点的最近点钉扎，
+    /// 那个「改前形态」不会再出现，这条守卫的前提已经消失；吸附本身的直接
+    /// 覆盖见 `snap_checkpoints_pulls_back_drifted_point`。
     #[test]
     fn checkpoint_hit_sweep_no_block() {
         let cps = official_cps();
@@ -2877,9 +2996,7 @@ mod tests {
             dist: f64,
             dur: i64,
             seed: u64,
-            old_worst: f64,
-            old_misses: usize,
-            new_worst: f64,
+            worst: f64,
             max_gap: f64,
             blocked: bool,
         }
@@ -2891,20 +3008,7 @@ mod tests {
             (1683.0, 555),
         ] {
             for seed in 1..=10u64 {
-                // 改前：只压平不吸附，必须被拦（证明这条扫描抓得住回归）
-                let (old_track, old_len, _) = fence_pipeline(&cps, dist, dur, seed, false);
-                let (old, _) = preflight_of(&cps, &old_track, old_len, dur);
-                let old_worst = cps
-                    .iter()
-                    .map(|&cp| min_dist(&old_track, cp))
-                    .fold(0.0, f64::max);
-                let cp_miss = old.issues.iter().filter(|i| i.code == "CP_MISS").count();
-                assert!(
-                    old.blocked(),
-                    "dist={dist} dur={dur} seed={seed} 改前居然没被拦，扫描无效"
-                );
-
-                // 改后：压平 + 吸附，必须全放行
+                // 压平 + 吸附，必须全放行
                 let (track, len, rep) = fence_pipeline(&cps, dist, dur, seed, true);
                 let (report, det) = preflight_of(&cps, &track, len, dur);
                 assert!(
@@ -2934,9 +3038,7 @@ mod tests {
                     dist,
                     dur,
                     seed,
-                    old_worst,
-                    old_misses: cp_miss,
-                    new_worst: worst,
+                    worst,
                     max_gap: rep.max_gap_m,
                     blocked: report.blocked(),
                 });
@@ -2944,13 +3046,11 @@ mod tests {
         }
         assert_eq!(rows.len(), 40, "应为 10 seed × 4 组参数 = 40 种组合");
         let pass = rows.iter().filter(|r| !r.blocked).count();
-        println!(
-            "| 里程/时长 | seed | 改前最差残距(m) | 改前 CP_MISS | 改后最差残距(m) | 相邻最大间距(m) | 改后 blocked |"
-        );
+        println!("| 里程/时长 | seed | 最差残距(m) | 相邻最大间距(m) | blocked |");
         for r in &rows {
             println!(
-                "| {:.0}/{} | {} | {:.3} | {} | {:.4} | {:.1} | {} |",
-                r.dist, r.dur, r.seed, r.old_worst, r.old_misses, r.new_worst, r.max_gap, r.blocked
+                "| {:.0}/{} | {} | {:.4} | {:.1} | {} |",
+                r.dist, r.dur, r.seed, r.worst, r.max_gap, r.blocked
             );
         }
         assert_eq!(pass, 40, "只有 {pass}/40 通过");
