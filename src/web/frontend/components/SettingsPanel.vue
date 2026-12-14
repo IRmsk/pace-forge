@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* 设置面板：设备机型、网络出口、学期进度。
+/* 设置面板：设备机型、网络出口、提交闸门与学期进度。
  *
  * 学期进度由顶栏「查学期」触发，通过 `pace:*` 事件与本组件通信：
  *   pace:semester-query   有数据范围时请求学期；本组件负责请求与渲染
@@ -11,7 +11,9 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { api } from '../composables/useConsole';
 import { useSession } from '../composables/useSession';
+import { fmtDate } from '../lib/format';
 import type {
+  CheatState,
   DeviceCatalogEntry,
   DeviceState,
   EgressIp,
@@ -223,8 +225,50 @@ async function saveGates() {
   }
 }
 
-/* ---------- 学期进度 ---------- */
+/* ---------- 违规名单自查 ---------- */
 const session = useSession();
+const cheat = reactive<{ loading: boolean; data: CheatState | null; error: string }>({
+  loading: false,
+  data: null,
+  error: '',
+});
+
+async function queryCheat() {
+  if (cheat.loading) return;
+  cheat.loading = true;
+  cheat.data = null;
+  cheat.error = '';
+  const token = session.token();
+  try {
+    const result = await api.get<CheatState>('/api/cheat');
+    if (session.isCurrent(token)) cheat.data = result;
+  } catch (e) {
+    if (session.isCurrent(token)) cheat.error = (e as Error).message;
+  } finally {
+    if (session.isCurrent(token)) cheat.loading = false;
+  }
+}
+
+function resetCheat() {
+  cheat.loading = false;
+  cheat.data = null;
+  cheat.error = '';
+}
+
+const cheatStatusLabel = computed(() => {
+  switch (cheat.data?.status) {
+    case 'no_record':
+      return '本次自查未发现违规记录';
+    case 'flagged':
+      return '本次自查发现服务端标记';
+    case 'stale':
+      return '查询结果已过期，请重新查询';
+    default:
+      return '查询结果未知，无法确认账号状态';
+  }
+});
+
+/* ---------- 学期进度 ---------- */
 const semester = reactive<{
   loading: boolean;
   data: SemesterState | null;
@@ -293,6 +337,7 @@ onMounted(() => {
   document.addEventListener('pace:semester-query', querySemester);
   document.addEventListener('pace:semester-message', showSemesterMessage);
   document.addEventListener('pace:session-reset', resetSemester);
+  document.addEventListener('pace:session-reset', resetCheat);
   void initDevice();
   void loadEgress();
   void loadGates();
@@ -303,6 +348,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pace:semester-query', querySemester);
   document.removeEventListener('pace:semester-message', showSemesterMessage);
   document.removeEventListener('pace:session-reset', resetSemester);
+  document.removeEventListener('pace:session-reset', resetCheat);
 });
 </script>
 
@@ -374,7 +420,7 @@ onBeforeUnmount(() => {
       <section class="settings-section">
         <h3>硬跑闸门</h3>
         <p class="hint">
-          两道闸门默认拦截提交。打开后仍会提交，流程日志里保留警告：每日上限超出部分不计入有效里程，违规名单会继续累计违规记录。
+          这是本地提交设置。勾选「忽略违规名单」只会跳过本地拦截，不会清除服务端已有标记。超出每日上限的部分不计入有效里程。
         </p>
         <div class="runform">
           <label class="check">
@@ -400,6 +446,48 @@ onBeforeUnmount(() => {
           <button @click="saveGates">保存</button>
         </div>
         <div class="msg" :class="gateMsg ? (gateMsgError ? 'err' : 'ok') : ''">{{ gateMsg }}</div>
+      </section>
+
+      <section class="settings-section">
+        <h3>账号违规标记自查</h3>
+        <p class="hint">
+          这里显示本次查询时的违规名单记录。开关状态无法说明账号是否违规，自查结果也无法判定账号是否封禁或成绩是否有效。
+        </p>
+        <div class="runform">
+          <button aria-label="查询账号标记" :disabled="cheat.loading" @click="queryCheat">
+            {{ cheat.loading ? '查询中…' : '查询账号标记' }}
+          </button>
+        </div>
+        <div v-if="cheat.error" class="msg err" role="alert">查询失败，无法确认账号状态。{{ cheat.error }}</div>
+        <template v-else-if="cheat.data">
+          <div
+            class="msg"
+            :class="cheat.data.status === 'no_record' ? 'ok' : 'warn'"
+            role="status"
+          >
+            {{ cheatStatusLabel }}
+            <span v-if="cheat.data.checkedAtMs">（查询于 {{ fmtDate(cheat.data.checkedAtMs) }}）</span>
+          </div>
+          <template v-if="cheat.data.status === 'flagged'">
+            <div v-if="cheat.data.count != null" class="kv">
+              <span>违规次数</span><b>{{ cheat.data.count }}</b>
+            </div>
+            <div v-if="cheat.data.reason" class="kv">
+              <span>原因</span><b>{{ cheat.data.reason }}</b>
+            </div>
+            <div v-if="cheat.data.occurredAt" class="kv">
+              <span>标记时间</span><b>{{ cheat.data.occurredAt }}</b>
+            </div>
+            <div v-if="cheat.data.appeal" class="kv">
+              <span>申诉状态</span><b>{{ cheat.data.appeal }}</b>
+            </div>
+            <div v-if="cheat.data.rrid" class="kv">
+              <span>关联记录</span><b>{{ cheat.data.rrid }}</b>
+            </div>
+            <p class="hint">请在运动世界校园 App 核对记录。如有疑问，请联系学校或平台客服。</p>
+          </template>
+        </template>
+        <div v-else-if="!cheat.loading" class="hint">尚未查询，当前账号标记状态未知。</div>
       </section>
 
       <section class="settings-section">

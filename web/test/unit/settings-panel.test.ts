@@ -103,7 +103,7 @@ describe('SettingsPanel', () => {
     wrapper.unmount();
   });
 
-  it('硬跑闸门：回显开关，配置级开启的那项不可编辑', async () => {
+  it('硬跑闸门：区分开关状态与账号违规状态', async () => {
     mocks.get.mockImplementation((url: string, params?: Record<string, string>) => {
       if (url === '/api/gates') {
         return Promise.resolve({
@@ -124,6 +124,9 @@ describe('SettingsPanel', () => {
     expect((daily.element as HTMLInputElement).disabled).toBe(true);
     expect(daily.attributes('title')).toBe('config.toml 或环境变量已打开');
     expect((cheat.element as HTMLInputElement).disabled).toBe(false);
+    expect(wrapper.text()).toContain('尚未查询，当前账号标记状态未知。');
+    expect(wrapper.text()).toContain('不会清除服务端已有标记');
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/cheat');
     wrapper.unmount();
   });
 
@@ -148,6 +151,101 @@ describe('SettingsPanel', () => {
       ignoreCheatFlag: true,
     });
     expect(wrapper.text()).toContain('已保存，下一次提交生效');
+    expect(wrapper.text()).toContain('尚未查询');
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/cheat');
+    wrapper.unmount();
+  });
+
+  it('账号违规自查：点击后单独查询，并展示服务端标记详情', async () => {
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    expect(mocks.get).not.toHaveBeenCalledWith('/api/cheat');
+    mocks.get.mockResolvedValueOnce({
+      status: 'flagged',
+      count: 2,
+      reason: '轨迹异常',
+      appeal: '处理中',
+      occurredAt: '2026-12-12 09:30:00',
+      rrid: 123,
+      checkedAtMs: 1797039000000,
+    });
+    await wrapper.get('button[aria-label="查询账号标记"]').trigger('click');
+    await flushPromises();
+
+    expect(mocks.get).toHaveBeenCalledWith('/api/cheat');
+    expect(wrapper.text()).toContain('本次自查发现服务端标记');
+    expect(wrapper.text()).toContain('违规次数2');
+    expect(wrapper.text()).toContain('轨迹异常');
+    expect(wrapper.text()).toContain('关联记录123');
+    expect(wrapper.text()).toContain('自查结果也无法判定账号是否封禁或成绩是否有效');
+    expect(mocks.post).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('账号违规自查：明确区分无记录与结果未知', async () => {
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    const query = wrapper.get('button[aria-label="查询账号标记"]');
+    mocks.get.mockResolvedValueOnce({ status: 'unknown' });
+    await query.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('查询结果未知，无法确认账号状态');
+    expect(wrapper.text()).not.toContain('本次自查未发现违规记录');
+
+    mocks.get.mockResolvedValueOnce({ status: 'no_record' });
+    await query.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('本次自查未发现违规记录');
+
+    wrapper.unmount();
+  });
+
+  it('账号违规自查：过期或请求失败时不能显示无记录', async () => {
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    const query = wrapper.get('button[aria-label="查询账号标记"]');
+    mocks.get.mockResolvedValueOnce({ status: 'stale' });
+    await query.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('查询结果已过期，请重新查询');
+
+    mocks.get.mockRejectedValueOnce(new Error('请先登录'));
+    await query.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('查询失败，无法确认账号状态');
+    expect(wrapper.text()).toContain('请先登录');
+    expect(wrapper.text()).not.toContain('本次自查未发现违规记录');
+    wrapper.unmount();
+  });
+
+  it('账号违规自查：旧账号迟到的响应不能覆盖或清空新账号结果', async () => {
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    const query = wrapper.get('button[aria-label="查询账号标记"]');
+    let finishOld!: (value: unknown) => void;
+    mocks.get.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishOld = resolve;
+      }),
+    );
+    await query.trigger('click');
+    expect(query.attributes('disabled')).toBeDefined();
+    expect(wrapper.text()).not.toContain('尚未查询');
+
+    document.dispatchEvent(new CustomEvent('pace:session-reset'));
+    await flushPromises();
+    mocks.get.mockResolvedValueOnce({ status: 'no_record' });
+    await query.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('本次自查未发现违规记录');
+
+    finishOld({ status: 'flagged', reason: '旧账号标记' });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain('旧账号标记');
+    expect(wrapper.text()).toContain('本次自查未发现违规记录');
+    document.dispatchEvent(new CustomEvent('pace:session-reset'));
+    await flushPromises();
+    expect(wrapper.text()).toContain('尚未查询');
     wrapper.unmount();
   });
 

@@ -175,6 +175,17 @@ export interface GateState {
   note?: string;
 }
 
+/// GET /api/cheat：当前账号违规名单自查，不代表账号封禁或成绩认定状态。
+export interface CheatState {
+  status: 'no_record' | 'flagged' | 'unknown' | 'stale';
+  count?: number | null;
+  reason?: string;
+  appeal?: string;
+  occurredAt?: string;
+  rrid?: number | null;
+  checkedAtMs?: number;
+}
+
 /// GET /api/accounts 的单行。身份由 /api/me 决定，这一行的 current 只作展示。
 export interface Account {
   id: string;
