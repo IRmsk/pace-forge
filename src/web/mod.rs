@@ -19,6 +19,7 @@ mod console_auth;
 mod dto;
 mod http;
 mod routes;
+pub mod schedule;
 mod state;
 
 use std::sync::{Arc, Mutex};
@@ -40,7 +41,9 @@ use routes::{
     handle_egress_put, handle_fences, handle_gates_get, handle_gates_put, handle_login,
     handle_login_all, handle_login_one, handle_logout_one, handle_netcheck, handle_obs_fetch,
     handle_plan, handle_points, handle_raw, handle_record_detail, handle_records, handle_run,
-    handle_semester, handle_starttimes, handle_switch, handle_toggle,
+    handle_schedule_run_now, handle_schedule_skip, handle_schedules_get, handle_schedules_put,
+    handle_schedules_resample, handle_schedules_spread, handle_semester, handle_starttimes,
+    handle_switch, handle_toggle,
 };
 
 /// 同时在处理的请求上限。
@@ -108,6 +111,7 @@ pub fn bind(addr: &str) -> Result<Server, Error> {
 /// 监听本身异常时返回 [`Error`]。
 pub fn serve_on(server: &Server) -> Result<(), Error> {
     let state: Shared = Arc::new(Mutex::new(State::restore()));
+    schedule::start(Arc::clone(&state));
 
     println!("Web 控制台已启动: http://{}", server_addr_hint(server));
     match auth_token() {
@@ -288,6 +292,28 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
             handle_batch(request, state, &body)
         }
         (Method::Get, "/api/semester") => handle_semester(request, state),
+        (Method::Get, "/api/schedules") => handle_schedules_get(request, state),
+        (Method::Post, "/api/schedules") => {
+            let body = match read_json(&mut request) {
+                Ok(v) => v,
+                Err(e) => return json_err_code(request, 400, &e.to_string()),
+            };
+            handle_schedules_put(request, state, &body)
+        }
+        (Method::Post, "/api/schedules/spread") => {
+            let body = match read_json(&mut request) {
+                Ok(v) => v,
+                Err(e) => return json_err_code(request, 400, &e.to_string()),
+            };
+            handle_schedules_spread(request, state, &body)
+        }
+        (Method::Post, "/api/schedules/resample") => {
+            let body = match read_json(&mut request) {
+                Ok(v) => v,
+                Err(e) => return json_err_code(request, 400, &e.to_string()),
+            };
+            handle_schedules_resample(request, state, &body)
+        }
         (Method::Post, "/api/run") => {
             // body 坏掉是客户端问题，必须回 400 + 具体原因；早先经 `?` 上抛
             // 到 serve 只写 stderr，tiny_http 兜底回空体 500，调用方无法区分
@@ -365,6 +391,17 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
         // 网络自检：生成卡住时用来回答「哪条链路不通」，只探连通性。
         (Method::Get, "/api/netcheck") => handle_netcheck(request),
         _ => {
+            if let Some(rest) = path.strip_prefix("/api/schedules/") {
+                // /api/schedules/{uid}/run-now  |  /api/schedules/{uid}/skip
+                let mut it = rest.splitn(2, '/');
+                let id = it.next().unwrap_or("").to_string();
+                let action = it.next().unwrap_or("");
+                return match (method, action) {
+                    (Method::Post, "run-now") => handle_schedule_run_now(request, state, &id),
+                    (Method::Post, "skip") => handle_schedule_skip(request, state, &id),
+                    _ => json_err_code(request, 404, "unknown schedule action"),
+                };
+            }
             if let Some(rest) = path.strip_prefix("/api/accounts/") {
                 // /api/accounts/{id}/switch  |  /api/accounts/{id}  (DELETE)
                 let mut it = rest.splitn(2, '/');

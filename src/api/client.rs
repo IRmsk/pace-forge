@@ -1089,11 +1089,11 @@ mod tests {
             ),
             "归类: {e:?}"
         );
-        // 别的非零码仍然走分类：10121 归认证问题，不被集群故障吞掉
+        // 别的非零码仍然走分类：10121 归设备锁，不被集群故障吞掉
         let e2 = expect_ok(r#"{"error":10121,"message":"设备异常"}"#).unwrap_err();
         assert!(
-            matches!(e2, ErrorKind::Auth(_)),
-            "10121 应归类为认证问题：{e2}"
+            matches!(e2, ErrorKind::DeviceLock(_)),
+            "10121 应归类为设备锁：{e2}"
         );
     }
 

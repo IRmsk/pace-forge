@@ -28,15 +28,17 @@ use crate::error::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-pub(super) type Shared = Arc<Mutex<State>>;
+pub(crate) type Shared = Arc<Mutex<State>>;
 
-pub(super) struct State {
+pub(crate) struct State {
     /// 账号库（落盘）。
     pub(super) book: crate::api::accounts::Book,
     /// 每个账号一个独立 Client，token 互不干扰。
     pub(super) clients: std::collections::HashMap<String, Client>,
     /// 当前选中的账号 id。
     pub(super) current: Option<String>,
+    /// 定时计划、当日执行记录与窗口缓存。
+    pub(super) schedule: super::schedule::Runtime,
 }
 
 pub(super) enum AccountSessionAction {
@@ -70,6 +72,7 @@ impl State {
             book,
             clients,
             current,
+            schedule: super::schedule::Runtime::restore(),
         }
     }
 
@@ -346,6 +349,7 @@ mod tests {
                 book: crate::api::accounts::Book::default(),
                 clients: std::collections::HashMap::new(),
                 current: None,
+                schedule: super::super::schedule::Runtime::empty(),
             }
         }
     }

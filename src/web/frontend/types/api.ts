@@ -344,3 +344,87 @@ export interface RunResult {
   logs?: string[];
   [key: string]: unknown;
 }
+
+/// 今日执行状态；`status` 与后端一致。
+export interface ScheduleEntry {
+  status: 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'missed' | 'unknown';
+  atMs: number;
+  reason: string;
+  summary: string;
+  attempts: number;
+  nextRetryMs: number;
+}
+
+/// 一个账号的定时计划；字段与后端 `Plan` 的 camelCase 序列化一致。
+export interface SchedulePlan {
+  uid: string;
+  enabled: boolean;
+  slot: string;
+  daysOfWeek: string;
+  startDate: string;
+  endDate: string;
+  targetKm: number;
+  minKm: number;
+  minMin: number;
+  distanceLo: number;
+  distanceHi: number;
+  durationLo: number;
+  durationHi: number;
+  mode: string;
+  lane: number;
+  runMode: number;
+  sportType: number;
+  paceMin: number;
+  paceMax: number;
+  account?: { id: string; name?: string; username?: string; loggedIn: boolean } | null;
+  today?: ScheduleEntry | null;
+}
+
+/// GET /api/schedules 的返回。
+export interface ScheduleView {
+  today: string;
+  gapMin: number;
+  dryRun: boolean;
+  graceMin: number;
+  plans: SchedulePlan[];
+  windows: Record<string, { start: string; end: string } | null>;
+  windowsDay: string;
+  loadError?: string | null;
+  /// 这批计划的共同窗口，页脚用来判断槽位是否越界。
+  commonWindow: { start: string; end: string };
+  /// 一键分散的起始时刻信息；没有启用计划时为 null。
+  spreadStart?: {
+    suggested: string;
+    lo: string;
+    hi: string;
+    need: number;
+    have: number;
+    feasible: boolean;
+  } | null;
+}
+
+/// POST /api/schedules/spread 的预览。
+export interface SpreadPreview {
+  gapMin: number;
+  commonWindow: { start: string; end: string };
+  placed: Array<{ uid: string; slot: string; slotMin: number }>;
+  dropped: Array<{ uid: string; reason: string }>;
+  first?: string | null;
+  last?: string | null;
+  capacity: number;
+  startMin?: number | null;
+  /// 实际使用的起始时刻；请求没给时是后端算出的默认值。
+  start?: string | null;
+}
+
+/// POST /api/schedules/resample 的结果。
+export interface ResampleResult {
+  updated: Array<{
+    uid: string;
+    distanceLo: number;
+    distanceHi: number;
+    durationLo: number;
+    durationHi: number;
+  }>;
+  failed: Array<{ uid: string; reason: string }>;
+}

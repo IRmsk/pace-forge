@@ -603,6 +603,20 @@ impl RunFailure {
 /// 抽出来的目的：调度器可以不经网络直接调用，无需伪造一个 `tiny_http::Request`
 /// （设计见 docs/24、docs/25）。
 pub(crate) fn run_once(state: &Shared, f: &PlanForm) -> Result<Value, RunFailure> {
+    let id = lock_state(state).current.clone().unwrap_or_default();
+    run_once_for(state, &id, f)
+}
+
+/// 按显式账号跑一次，不读也不写 `state.current`。
+///
+/// 调度器用它按计划里的账号提交，网页上的手动提交仍走 [`run_once`]。
+/// 错误顺序与拆分前逐字一致：`expectUid` 校验 → 距离/时长范围 →
+/// 未登录 → 无可用会话。空 `id` 传进来会落到「请先登录」，外层不能先判空。
+pub(crate) fn run_once_for(
+    state: &Shared,
+    id: &str,
+    f: &PlanForm,
+) -> Result<Value, RunFailure> {
     let distance_km = f.distance_km();
     let duration_min = f.duration_min();
     let center_in = f.center();
@@ -610,17 +624,19 @@ pub(crate) fn run_once(state: &Shared, f: &PlanForm) -> Result<Value, RunFailure
     let start_at_ms = f.start_at_ms();
     let sport_type = f.sport_type();
 
-    // 提交前核对当前会话账号。
+    // 提交前核对账号。
     //
     // 出过两次事：为了对比登录过另一个号，回来忘了切，记录落到别人账号下，
     // 本地没有删除接口，只能去 App 里手动删。调用方给了 `expectUid` 就核对，
     // 对不上直接拒。**注意这个校验必须落在 `run_once` 里**——所有提交入口
-    // （HTTP 与将来的调度器）都经过它。上一版误加到了 `handle_batch`，
-    // 那条入口根本没人走，等于没加。
+    // （HTTP 与调度器）都经过它。
     if let Some(want) = f.expect_uid() {
-        let now = { lock_state(state).current.clone() };
-        let now_str = now.clone().unwrap_or_else(|| "（未登录）".into());
-        if now.as_deref() != Some(want) {
+        let now_str = if id.is_empty() {
+            "（未登录）".to_string()
+        } else {
+            id.to_string()
+        };
+        if id != want {
             return Err(RunFailure::BadRequest(format!(
                 "当前登录的是 {now_str}，不是 expectUid 指定的 {want}，已拒绝提交"
             )));
@@ -640,10 +656,12 @@ pub(crate) fn run_once(state: &Shared, f: &PlanForm) -> Result<Value, RunFailure
     // 做 IO 会让 /api/accounts 之类的请求全部排队，页面看起来像服务死了。
     let client = {
         let st = lock_state(state);
-        if !st.logged_in() {
+        let logged_in =
+            st.book.get(id).is_some_and(crate::api::accounts::Account::logged_in);
+        if !logged_in {
             return Err(RunFailure::BadRequest("请先登录".into()));
         }
-        let Some(c) = st.client() else {
+        let Some(c) = st.client_of(id) else {
             return Err(RunFailure::BadRequest(
                 "当前账号没有可用会话，请重新登录".into(),
             ));
@@ -725,13 +743,11 @@ pub(crate) fn run_once(state: &Shared, f: &PlanForm) -> Result<Value, RunFailure
             if o.submitted {
                 {
                     let mut st = lock_state(state);
-                    if let Some(id) = st.current.clone() {
-                        let now = crate::crypto::envelope::now_ms();
-                        if let Some(a) = st.book.get_mut(&id) {
-                            a.last_submit_ms = now;
-                        }
-                        st.persist();
+                    let now = crate::crypto::envelope::now_ms();
+                    if let Some(a) = st.book.get_mut(id) {
+                        a.last_submit_ms = now;
                     }
+                    st.persist();
                 }
             }
             Ok(json!({
