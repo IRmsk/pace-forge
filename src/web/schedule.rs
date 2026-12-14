@@ -1532,10 +1532,32 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
     sorted[idx.min(sorted.len() - 1)]
 }
 
+/// 导入时距离中心值两侧的展开比例。
+///
+/// 取 4%，对应真机里程 p25~p75 的宽度（`docs/24` 6.2：3.01~4.37 公里）。
+pub const IMPORT_DISTANCE_SPREAD: f64 = 0.04;
+
+/// 导入时时长中心值两侧的展开比例。
+///
+/// 取 20%，对应真机时长 p10~p90 的宽度（`docs/24` 6.2：20.0~33.7 分钟）。
+pub const IMPORT_DURATION_SPREAD: f64 = 0.20;
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+fn round1(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
 /// 从 `crontab -l` 文本生成计划。
 ///
 /// 只认 `run-web.sh <uid> <距离> <时长>` 这种行；槽位取 cron 的分钟与小时。
-/// 距离进 `distance` 区间，时长进 `duration` 区间，先保证行为不变。
+///
+/// 距离和时长按中心值展开成区间。写成一模一样的定值（`lo == hi`）会让每天
+/// 采样出同一组参数，配速一条不差——原来手写 cron 时正是这个问题。展开幅度
+/// 取真机分布的宽度，中心值不动，所以迁移前后的平均行为一致。下界再抬到
+/// 学校最短时长，避免展开后落到门槛以下。
 #[must_use]
 pub fn import_crontab(text: &str) -> Vec<Plan> {
     let mut plans = Vec::new();
@@ -1575,12 +1597,14 @@ pub fn import_crontab(text: &str) -> Vec<Plan> {
             ..Default::default()
         };
         if distance > 0.0 {
-            plan.distance_lo = distance;
-            plan.distance_hi = distance;
+            plan.distance_lo = round2(distance * (1.0 - IMPORT_DISTANCE_SPREAD));
+            plan.distance_hi = round2(distance * (1.0 + IMPORT_DISTANCE_SPREAD));
         }
         if duration > 0.0 {
-            plan.duration_lo = duration;
-            plan.duration_hi = duration;
+            let lo = (duration * (1.0 - IMPORT_DURATION_SPREAD)).max(plan.min_min);
+            let hi = (duration * (1.0 + IMPORT_DURATION_SPREAD)).max(lo + 1.0);
+            plan.duration_lo = round1(lo);
+            plan.duration_hi = round1(hi);
         }
         plans.push(plan);
     }
@@ -1951,9 +1975,40 @@ mod tests {
         assert_eq!(plans.len(), 2);
         assert_eq!(plans[0].slot, "07:20");
         assert_eq!(plans[0].uid, "10111826");
-        assert_eq!(plans[0].distance_lo, 4.25);
-        assert_eq!(plans[0].duration_hi, 24.0);
+        // 中心值 4.25 / 24 向两侧展开，均值保持
+        assert!((plans[0].distance_lo - 4.08).abs() < 1e-9);
+        assert!((plans[0].distance_hi - 4.42).abs() < 1e-9);
+        assert!((plans[0].duration_lo - 20.0).abs() < 1e-9, "下界要抬到学校最短时长");
+        assert!((plans[0].duration_hi - 28.8).abs() < 1e-9);
         assert_eq!(plans[1].slot, "09:50");
+    }
+
+    /// 导入的计划不能留下退化区间：lo == hi 会让每天的参数完全一致。
+    #[test]
+    fn imported_plan_is_not_a_degenerate_range() {
+        let plans = import_crontab("20 7 * * * run-web.sh 10111826 4.25 24");
+        let plan = &plans[0];
+        assert!(plan.distance_hi > plan.distance_lo, "距离区间退化：{plan:?}");
+        assert!(plan.duration_hi > plan.duration_lo, "时长区间退化：{plan:?}");
+    }
+
+    /// 导入后连跑 14 天，配速必须有可见跨度，而不是每天同一个值。
+    #[test]
+    fn imported_plan_varies_pace_across_days() {
+        let plans = import_crontab("20 7 * * * run-web.sh 10111826 4.25 24");
+        let plan = &plans[0];
+        let mut paces: Vec<f64> = (1..=14)
+            .map(|d| {
+                let (dist, dur) = sample_params(plan, &format!("2026-03-{d:02}"));
+                dur / dist
+            })
+            .collect();
+        paces.sort_by(f64::total_cmp);
+        let span = paces.last().unwrap() - paces.first().unwrap();
+        assert!(
+            span > 0.5,
+            "14 天里配速跨度只有 {span:.2} 分/公里，采样的区间不够宽"
+        );
     }
 
     /// 计划文件往返落在注入目录里，坏文件必须报错而不是静默清空。
