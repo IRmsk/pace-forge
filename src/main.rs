@@ -1378,7 +1378,11 @@ fn do_schedule(rest: &[String]) {
                 eprintln!("保存计划失败: {e}");
                 std::process::exit(exit_code_for(&e));
             }
-            println!("已写入 {}（共 {} 条）", schedule::config_path().display(), cfg.plans.len());
+            println!(
+                "已写入 {}（共 {} 条）",
+                schedule::config_path().display(),
+                cfg.plans.len()
+            );
             println!(
                 "距离与时长已按中心值展开成区间（±{:.0}% / ±{:.0}%），均值不变",
                 schedule::IMPORT_DISTANCE_SPREAD * 100.0,
@@ -1437,9 +1441,7 @@ fn do_schedule(rest: &[String]) {
             }
         }
         other => {
-            eprintln!(
-                "未知子命令: {other}\n用法: pace-forge schedule [show|import|spread] [选项]"
-            );
+            eprintln!("未知子命令: {other}\n用法: pace-forge schedule [show|import|spread] [选项]");
             std::process::exit(2);
         }
     }

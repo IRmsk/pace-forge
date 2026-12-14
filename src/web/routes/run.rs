@@ -612,11 +612,7 @@ pub(crate) fn run_once(state: &Shared, f: &PlanForm) -> Result<Value, RunFailure
 /// 调度器用它按计划里的账号提交，网页上的手动提交仍走 [`run_once`]。
 /// 错误顺序与拆分前逐字一致：`expectUid` 校验 → 距离/时长范围 →
 /// 未登录 → 无可用会话。空 `id` 传进来会落到「请先登录」，外层不能先判空。
-pub(crate) fn run_once_for(
-    state: &Shared,
-    id: &str,
-    f: &PlanForm,
-) -> Result<Value, RunFailure> {
+pub(crate) fn run_once_for(state: &Shared, id: &str, f: &PlanForm) -> Result<Value, RunFailure> {
     let distance_km = f.distance_km();
     let duration_min = f.duration_min();
     let center_in = f.center();
@@ -656,8 +652,10 @@ pub(crate) fn run_once_for(
     // 做 IO 会让 /api/accounts 之类的请求全部排队，页面看起来像服务死了。
     let client = {
         let st = lock_state(state);
-        let logged_in =
-            st.book.get(id).is_some_and(crate::api::accounts::Account::logged_in);
+        let logged_in = st
+            .book
+            .get(id)
+            .is_some_and(crate::api::accounts::Account::logged_in);
         if !logged_in {
             return Err(RunFailure::BadRequest("请先登录".into()));
         }

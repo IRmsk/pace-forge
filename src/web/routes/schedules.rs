@@ -52,17 +52,15 @@ fn entry_view(entry: Option<&Entry>) -> Value {
 }
 
 /// `GET /api/schedules`：计划 + 今日各账号状态。
-pub(crate) fn handle_schedules_get(request: tiny_http::Request, state: Shared) -> Result<(), Error> {
+pub(crate) fn handle_schedules_get(
+    request: tiny_http::Request,
+    state: Shared,
+) -> Result<(), Error> {
     let today = schedule::today_key(crate::crypto::envelope::now_ms());
     let (config, load_error, windows, windows_day, entries) = {
         let st = lock_state(&state);
         let rt = &st.schedule;
-        let entries = rt
-            .state
-            .days
-            .get(&today)
-            .cloned()
-            .unwrap_or_default();
+        let entries = rt.state.days.get(&today).cloned().unwrap_or_default();
         (
             rt.config.clone(),
             rt.load_error.clone(),

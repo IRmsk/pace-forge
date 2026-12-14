@@ -433,9 +433,8 @@ fn load_state_from(path: &Path) -> Result<ScheduleState, Error> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Ok(ScheduleState::default());
     };
-    serde_json::from_str(&text).map_err(|e| {
-        ErrorKind::client(format!("状态文件 {} 解析失败: {e}", path.display()))
-    })
+    serde_json::from_str(&text)
+        .map_err(|e| ErrorKind::client(format!("状态文件 {} 解析失败: {e}", path.display())))
 }
 
 fn save_state_to(path: &Path, state: &ScheduleState) -> Result<(), Error> {
@@ -533,7 +532,11 @@ pub fn spread(gap_min: i64, items: &[SpreadItem]) -> SpreadOutcome {
         if cursor > hi {
             out.dropped.push(Dropped {
                 uid: items[idx].uid.clone(),
-                reason: format!("可提交区间 {}–{} 已被占满", fmt_min(items[idx].lo), fmt_min(hi)),
+                reason: format!(
+                    "可提交区间 {}–{} 已被占满",
+                    fmt_min(items[idx].lo),
+                    fmt_min(hi)
+                ),
             });
         } else {
             out.placed.push(Placed {
@@ -593,10 +596,7 @@ fn spread_items(
     items
 }
 
-fn common_of(
-    config: &ScheduleConfig,
-    windows: &HashMap<String, Option<Window>>,
-) -> Window {
+fn common_of(config: &ScheduleConfig, windows: &HashMap<String, Option<Window>>) -> Window {
     common_window(
         &config
             .plans
@@ -652,7 +652,8 @@ pub fn start_window(
     let suggested = items.iter().map(|i| i.lo).min()?;
     let max_lo = items.iter().map(|i| i.lo).max()?;
     let min_hi = items.iter().map(|i| i.hi).min()?;
-    let need = i64::try_from(items.len().saturating_sub(1)).unwrap_or(i64::MAX) * config.gap_min.max(1);
+    let need =
+        i64::try_from(items.len().saturating_sub(1)).unwrap_or(i64::MAX) * config.gap_min.max(1);
     Some(StartWindow {
         suggested,
         lo: max_lo,
@@ -693,13 +694,10 @@ pub fn common_window(windows: &[Option<Window>]) -> Window {
     for w in windows.iter().flatten() {
         *counts.entry((w.start_min, w.end_min)).or_default() += 1;
     }
-    counts
-        .into_iter()
-        .max_by_key(|&(_, n)| n)
-        .map_or(FALLBACK_WINDOW, |((start_min, end_min), _)| Window {
-            start_min,
-            end_min,
-        })
+    counts.into_iter().max_by_key(|&(_, n)| n).map_or(
+        FALLBACK_WINDOW,
+        |((start_min, end_min), _)| Window { start_min, end_min },
+    )
 }
 
 /// 起跳时刻之后的第一个可用槽位下限（界面「起始时刻」输入用）。
@@ -982,7 +980,9 @@ fn tick(state: &Shared) {
         {
             // 与「立即执行」互斥：两边都可能在提交，闸门覆盖幂等检查与提交本身。
             let gate = submit_gate(state);
-            let _guard = gate.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _guard = gate
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             execute_plan(state, plan, &config, &today, now, slot_ms, &last_submit_ms);
         }
         // 一次 tick 只提交一个，下一次至少隔 20 秒再由 gap 闸门拦住。
@@ -997,11 +997,7 @@ fn refresh_windows(state: &Shared, config: &ScheduleConfig, today: &str) {
             .plans
             .iter()
             .filter(|p| p.enabled)
-            .filter_map(|p| {
-                st.clients
-                    .get(&p.uid)
-                    .map(|c| (p.uid.clone(), c.clone()))
-            })
+            .filter_map(|p| st.clients.get(&p.uid).map(|c| (p.uid.clone(), c.clone())))
             .collect()
     };
     let mut fresh = HashMap::new();
@@ -1320,7 +1316,9 @@ pub(crate) fn run_now(state: &Shared, uid: &str) -> Result<serde_json::Value, Er
     let slot_ms = now;
 
     let gate = submit_gate(state);
-    let _guard = gate.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _guard = gate
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     // 幂等检查放进闸门里，避免与调度器刚写完的状态擦肩。
     if today_entry(state, uid).is_some_and(|e| e.terminal()) {
@@ -1648,7 +1646,10 @@ fn validate_config(config: &mut ScheduleConfig) -> Result<(), String> {
             return Err(format!("账号 {} 出现了两次", plan.uid));
         }
         if plan.slot.matches(':').count() > 1 || parse_hms_minutes(&plan.slot).is_none() {
-            return Err(format!("账号 {} 的槽位 {:?} 不是 HH:MM", plan.uid, plan.slot));
+            return Err(format!(
+                "账号 {} 的槽位 {:?} 不是 HH:MM",
+                plan.uid, plan.slot
+            ));
         }
         if !(1..=8).contains(&plan.lane) {
             return Err(format!("账号 {} 的道次需在 1~8", plan.uid));
@@ -1732,11 +1733,7 @@ pub(crate) fn preview_spread(state: &Shared, body: &serde_json::Value) -> serde_
             .get("gapMin")
             .and_then(serde_json::Value::as_i64)
             .unwrap_or(st.schedule.config.gap_min);
-        (
-            gap,
-            st.schedule.config.clone(),
-            st.schedule.windows.clone(),
-        )
+        (gap, st.schedule.config.clone(), st.schedule.windows.clone())
     };
     let common = common_of(&config, &windows);
     // 没给起始时刻就按默认值算，并把它带回给界面预填。
@@ -1797,7 +1794,11 @@ mod tests {
     /// 区间太窄就排不下，丢掉的给出原因，容量与区间长度一致。
     #[test]
     fn spread_drops_overflow_and_reports_capacity() {
-        let items = vec![item("a", 600, 610), item("b", 600, 610), item("c", 600, 610)];
+        let items = vec![
+            item("a", 600, 610),
+            item("b", 600, 610),
+            item("c", 600, 610),
+        ];
         let out = spread(5, &items);
         assert_eq!(out.placed.len(), 3);
         assert_eq!(out.capacity, 3);
@@ -1893,7 +1894,10 @@ mod tests {
             ..Default::default()
         };
         let bound = max_duration_min(&plan);
-        assert!((bound - 4.3 * 4.0).abs() < 1e-9, "上界应为距离 × 最快配速: {bound}");
+        assert!(
+            (bound - 4.3 * 4.0).abs() < 1e-9,
+            "上界应为距离 × 最快配速: {bound}"
+        );
         for day in 1..=28 {
             let (_, t) = sample_params(&plan, &format!("2026-02-{day:02}"));
             assert!(t <= bound + 1e-9, "第 {day} 天采样 {t} 超过上界 {bound}");
@@ -1978,7 +1982,10 @@ mod tests {
         // 中心值 4.25 / 24 向两侧展开，均值保持
         assert!((plans[0].distance_lo - 4.08).abs() < 1e-9);
         assert!((plans[0].distance_hi - 4.42).abs() < 1e-9);
-        assert!((plans[0].duration_lo - 20.0).abs() < 1e-9, "下界要抬到学校最短时长");
+        assert!(
+            (plans[0].duration_lo - 20.0).abs() < 1e-9,
+            "下界要抬到学校最短时长"
+        );
         assert!((plans[0].duration_hi - 28.8).abs() < 1e-9);
         assert_eq!(plans[1].slot, "09:50");
     }
@@ -1988,8 +1995,14 @@ mod tests {
     fn imported_plan_is_not_a_degenerate_range() {
         let plans = import_crontab("20 7 * * * run-web.sh 10111826 4.25 24");
         let plan = &plans[0];
-        assert!(plan.distance_hi > plan.distance_lo, "距离区间退化：{plan:?}");
-        assert!(plan.duration_hi > plan.duration_lo, "时长区间退化：{plan:?}");
+        assert!(
+            plan.distance_hi > plan.distance_lo,
+            "距离区间退化：{plan:?}"
+        );
+        assert!(
+            plan.duration_hi > plan.duration_lo,
+            "时长区间退化：{plan:?}"
+        );
     }
 
     /// 导入后连跑 14 天，配速必须有可见跨度，而不是每天同一个值。
@@ -2044,7 +2057,11 @@ mod tests {
                 BTreeMap::from([(
                     "u1".to_string(),
                     Entry {
-                        status: if d == 20 { "running".into() } else { "done".into() },
+                        status: if d == 20 {
+                            "running".into()
+                        } else {
+                            "done".into()
+                        },
                         ..Default::default()
                     },
                 )]),
