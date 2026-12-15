@@ -1039,7 +1039,16 @@ fn tick(state: &Shared) {
             let _guard = gate
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            execute_plan(state, plan, &config, &today, now, slot_ms, &last_submit_ms);
+            execute_plan(
+                state,
+                plan,
+                &config,
+                &today,
+                now,
+                slot_ms,
+                &last_submit_ms,
+                true,
+            );
         }
         // 一次 tick 只提交一个，下一次至少隔 20 秒再由 gap 闸门拦住。
         break;
@@ -1135,7 +1144,13 @@ fn submit_gate(state: &Shared) -> Arc<Mutex<()>> {
 
 /// 执行一条计划：幂等检查 → 采样 → 提交 → 写状态。
 ///
-/// 调用方必须先持有 [`submit_gate`]。
+/// 调用方必须先持有 [`submit_gate`]。`require_enabled` 用于定时调度：排队等
+/// 闸门期间计划可能已被停用或删除，拿到闸门后要按最新配置再确认一次；
+/// 手动「立即执行」传 `false`，停用的计划也允许显式跑一次。
+#[allow(
+    clippy::too_many_arguments,
+    reason = "execution context is passed explicitly"
+)]
 fn execute_plan(
     state: &Shared,
     plan: &Plan,
@@ -1144,11 +1159,26 @@ fn execute_plan(
     now: i64,
     slot_ms: i64,
     last_submit_ms: &HashMap<String, i64>,
+    require_enabled: bool,
 ) {
     // 拿到提交闸门后再查一次终态：排队等闸门期间，「今天跳过」可能已经落盘。
     // skip 与执行共用同一把闸门，正常不会并发，这里是最后一道兜底。
     if today_entry(state, &plan.uid).is_some_and(|e| e.terminal()) {
         return;
+    }
+
+    if require_enabled {
+        let still_enabled = {
+            let st = crate::web::state::lock_state(state);
+            st.schedule
+                .config
+                .plans
+                .iter()
+                .any(|p| p.uid == plan.uid && p.enabled)
+        };
+        if !still_enabled {
+            return;
+        }
     }
 
     // 幂等第 3 问：学期目标已达就跳过。需要网络，先克隆 client。
@@ -1448,7 +1478,9 @@ pub(crate) fn run_now(state: &Shared, uid: &str) -> Result<serde_json::Value, Er
 
     let last_map: HashMap<String, i64> = HashMap::from([(uid.to_string(), last_submit_ms)]);
     let before = today_entry(state, uid);
-    execute_plan(state, &plan, &config, &today, now, slot_ms, &last_map);
+    execute_plan(
+        state, &plan, &config, &today, now, slot_ms, &last_map, false,
+    );
     let after = today_entry(state, uid);
     match after {
         Some(e) if e.status == "done" => Ok(serde_json::json!({
