@@ -1462,11 +1462,12 @@ fn do_schedule(rest: &[String]) {
             let start = start.or_else(|| schedule::default_spread_start(&cfg, &windows));
             let (common, out) = schedule::plan_spread(&cfg, &windows, gap, start);
             println!(
-                "窗口 {}–{}，起始 {}，间隔 {} 分钟，容量 {}",
+                "窗口 {}–{}，起始 {}，间隔 {} 分钟，本次排入 {} 个（时段容量 {}；贪心预览，可手动调整）",
                 schedule::fmt_min(common.start_min),
                 schedule::fmt_min(common.end_min),
                 start.map_or_else(|| "自动".to_string(), schedule::fmt_min),
                 gap.max(1),
+                out.placed.len(),
                 out.capacity
             );
             for p in &out.placed {

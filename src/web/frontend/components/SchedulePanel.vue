@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
         </button>
         <span v-if="spread" class="hint">
           窗口 {{ spread.commonWindow.start }}–{{ spread.commonWindow.end }} ·
-          可排 {{ spread.placed.length }} / 容量 {{ spread.capacity }}
+          本次排入 {{ spread.placed.length }} 个（时段容量 {{ spread.capacity }}，贪心预览，可手动调整）
           <template v-if="spread.first"> · {{ spread.first }}–{{ spread.last }}</template>
         </span>
       </div>
