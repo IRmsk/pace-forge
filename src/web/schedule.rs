@@ -1090,6 +1090,35 @@ fn mark_entry(state: &Shared, day: &str, uid: &str, f: impl FnOnce(&mut Entry)) 
     }
 }
 
+/// 提交前把状态切成 `running` 并落盘；落盘失败时回滚内存并返回错误。
+///
+/// 调用方必须在成功后才发起提交：否则进程在提交途中退出时，状态文件里没有
+/// `running`，重启恢复无法把这次可能已入账的提交标成 `unknown`。
+fn claim_running(state: &Shared, day: &str, uid: &str, now: i64) -> Result<(), Error> {
+    let mut st = crate::web::state::lock_state(state);
+    let previous = st.schedule.state.entry(day, uid).cloned();
+    {
+        let entry = st.schedule.state.entry_mut(day, uid);
+        entry.status = "running".into();
+        entry.at_ms = now;
+        entry.reason.clear();
+        entry.next_retry_ms = 0;
+    }
+    if let Err(e) = save_state_in(&st.schedule.state) {
+        // 回滚内存，避免留下阻止后续重试的 running。
+        match previous {
+            Some(prev) => *st.schedule.state.entry_mut(day, uid) = prev,
+            None => {
+                if let Some(day_map) = st.schedule.state.days.get_mut(day) {
+                    day_map.remove(uid);
+                }
+            }
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
 fn save_state_in(state: &ScheduleState) -> Result<(), Error> {
     let mut copy = state.clone();
     copy.prune(&today_key(now_ms()));
@@ -1198,11 +1227,14 @@ fn execute_plan(
     }
 
     // 执行中：先落盘，进程中途死掉时下次启动会转成 unknown，不自动重试。
-    mark_entry(state, today, &plan.uid, |e| {
-        e.status = "running".into();
-        e.at_ms = now;
-        e.reason.clear();
-    });
+    // 落盘失败就不发起提交，并把内存状态回滚，避免留下 running 挡注重试。
+    if let Err(e) = claim_running(state, today, &plan.uid, now) {
+        eprintln!(
+            "[schedule] {} running 状态落盘失败，本次不提交: {e}",
+            plan.uid
+        );
+        return;
+    }
 
     let start_ms = slot_ms - (duration * 60.0).round() as i64 * 1000 - start_time::JITTER_MARGIN_MS;
     let form = crate::web::dto::run::PlanForm {
@@ -1975,15 +2007,14 @@ pub(crate) fn replace_config(
         .map_err(|e| ErrorKind::client(format!("计划格式不对: {e}")))?;
     fill_missing_ranges(state, &mut next);
     validate_config(&mut next).map_err(ErrorKind::client)?;
-    // 先落盘再改内存：写失败时界面看到的仍是磁盘上那一份。
+    // 落盘与发布在同一把状态锁里串行完成：否则两个并发保存可能 A 先写盘、
+    // B 后写盘但先发布，最终磁盘是 B、内存是 A，重启后行为与界面不一致。
+    let mut st = crate::web::state::lock_state(state);
     save_config(&next)?;
-    {
-        let mut st = crate::web::state::lock_state(state);
-        st.schedule.config = next.clone();
-        st.schedule.load_error = None;
-        // 账号或启用范围变了，窗口缓存下一轮重拉。
-        st.schedule.windows_day.clear();
-    }
+    st.schedule.config = next.clone();
+    st.schedule.load_error = None;
+    // 账号或启用范围变了，窗口缓存下一轮重拉。
+    st.schedule.windows_day.clear();
     Ok(next)
 }
 

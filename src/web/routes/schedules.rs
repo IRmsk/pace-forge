@@ -134,15 +134,18 @@ pub(crate) fn handle_schedules_put(
     state: Shared,
     body: &Value,
 ) -> Result<(), Error> {
-    let saved = schedule::replace_config(&state, body)?;
-    json_ok(
-        request,
-        json!({
-            "ok": true,
-            "plans": saved.plans.len(),
-            "gapMin": saved.gap_min,
-        }),
-    )
+    // 校验/落盘错误必须回 JSON：直接 `?` 只会让工作线程记日志，客户端拿不到响应。
+    match schedule::replace_config(&state, body) {
+        Ok(saved) => json_ok(
+            request,
+            json!({
+                "ok": true,
+                "plans": saved.plans.len(),
+                "gapMin": saved.gap_min,
+            }),
+        ),
+        Err(e) => crate::web::http::json_err_kind(request, &e),
+    }
 }
 
 /// `POST /api/schedules/spread`：只算槽位，不落盘。
@@ -218,6 +221,8 @@ pub(crate) fn handle_schedule_skip(
     state: Shared,
     uid: &str,
 ) -> Result<(), Error> {
-    schedule::skip_today(&state, uid)?;
-    json_ok(request, json!({"ok": true}))
+    match schedule::skip_today(&state, uid) {
+        Ok(()) => json_ok(request, json!({"ok": true})),
+        Err(e) => crate::web::http::json_err_kind(request, &e),
+    }
 }

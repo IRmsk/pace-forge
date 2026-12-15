@@ -1410,19 +1410,38 @@ fn do_schedule(rest: &[String]) {
         }
         "spread" => {
             let gap = flag_int(rest, "--gap", schedule::GAP_MIN_DEFAULT);
-            let start = schedule_arg(rest, "--start").and_then(|s| schedule::parse_hms_minutes(&s));
-            let window = schedule_arg(rest, "--window")
-                .and_then(|s| {
-                    let (a, b) = s.split_once('-')?;
-                    Some(schedule::Window {
-                        start_min: schedule::parse_hms_minutes(a)?,
-                        end_min: schedule::parse_hms_minutes(b)?,
-                    })
-                })
-                .unwrap_or(schedule::Window {
-                    start_min: 6 * 60 + 30,
-                    end_min: 22 * 60,
-                });
+            let start = match strict_flag_value(rest, "--start") {
+                Ok(None) => None,
+                Ok(Some(raw)) => {
+                    let Some(m) = schedule::parse_hms_minutes(&raw) else {
+                        eprintln!("参数错误：--start 的值「{raw}」不是 HH:MM");
+                        std::process::exit(2);
+                    };
+                    Some(m)
+                }
+                Err(()) => {
+                    eprintln!("参数错误：--start 后面要跟 HH:MM");
+                    std::process::exit(2);
+                }
+            };
+            let default_window = schedule::Window {
+                start_min: 6 * 60 + 30,
+                end_min: 22 * 60,
+            };
+            let window = match strict_flag_value(rest, "--window") {
+                Ok(None) => default_window,
+                Ok(Some(raw)) => {
+                    let Some(w) = parse_window(&raw) else {
+                        eprintln!("参数错误：--window 的值「{raw}」应为 HH:MM-HH:MM");
+                        std::process::exit(2);
+                    };
+                    w
+                }
+                Err(()) => {
+                    eprintln!("参数错误：--window 后面要跟 HH:MM-HH:MM");
+                    std::process::exit(2);
+                }
+            };
             let cfg = match schedule::load_config() {
                 Ok(c) => c,
                 Err(e) => {
@@ -1464,15 +1483,16 @@ fn do_schedule(rest: &[String]) {
     }
 }
 
-/// 取 `--name <值>` 形式的参数。
-fn schedule_arg(args: &[String], name: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1))
-        .cloned()
+/// 解析 `HH:MM-HH:MM` 窗口。
+fn parse_window(raw: &str) -> Option<pace_forge::web::schedule::Window> {
+    let (a, b) = raw.split_once('-')?;
+    Some(pace_forge::web::schedule::Window {
+        start_min: pace_forge::web::schedule::parse_hms_minutes(a)?,
+        end_min: pace_forge::web::schedule::parse_hms_minutes(b)?,
+    })
 }
 
-/// 同 [`schedule_arg`]，但区分「flag 没出现」(`Ok(None)`) 与「出现了却没值」
+/// 取 `--name <值>` 参数，并区分「flag 没出现」(`Ok(None)`) 与「出现了却没值」
 /// (`Err(())`)；下一个参数是另一个 flag 时也视为缺值，避免把 `--replace` 当路径。
 fn strict_flag_value(args: &[String], name: &str) -> Result<Option<String>, ()> {
     let Some(i) = args.iter().position(|a| a == name) else {
