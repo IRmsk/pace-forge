@@ -162,14 +162,20 @@ pub(crate) fn handle_schedules_resample(
     state: Shared,
     body: &Value,
 ) -> Result<(), Error> {
-    let uid = body.get("uid").and_then(Value::as_str);
+    // 前端账号 id 有序列化成数字的情况，只按字符串取会得到 None，
+    // 结果把「重采样当前账号」变成重采样全部。
+    let uid: Option<String> = body.get("uid").and_then(|v| {
+        v.as_str()
+            .map(str::to_string)
+            .or_else(|| v.as_i64().map(|n| n.to_string()))
+    });
     let targets: Vec<String> = {
         let st = lock_state(&state);
         st.schedule
             .config
             .plans
             .iter()
-            .filter(|p| uid.is_none_or(|u| p.uid == u))
+            .filter(|p| uid.as_deref().is_none_or(|u| p.uid == u))
             .map(|p| p.uid.clone())
             .collect()
     };

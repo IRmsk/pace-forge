@@ -307,6 +307,9 @@ pub(crate) struct Runtime {
     pub(crate) state: ScheduleState,
     /// 计划文件解析失败时的原因；非空时调度器整体不动作。
     pub(crate) load_error: Option<String>,
+    /// 状态文件不可读（非「不存在」）时的原因；非空时同样暂停自动执行，
+    /// 避免在丢失当日终态的情况下重跑。
+    pub(crate) state_error: Option<String>,
     /// 账号 → 学校窗口；`None` 表示拉了但拿不到。
     pub(crate) windows: HashMap<String, Option<Window>>,
     /// 窗口缓存所属日期。
@@ -324,6 +327,7 @@ impl Runtime {
             config: ScheduleConfig::default(),
             state: ScheduleState::default(),
             load_error: None,
+            state_error: None,
             windows: HashMap::new(),
             windows_day: String::new(),
             last_run_ms: 0,
@@ -340,25 +344,30 @@ impl Runtime {
                 (ScheduleConfig::default(), Some(e.to_string()))
             }
         };
-        let mut state = match load_state() {
-            Ok(s) => s,
+        let (mut state, state_error) = match load_state() {
+            Ok(s) => (s, None),
             Err(e) => {
-                eprintln!("! [schedule] 状态文件解析失败，按空状态启动: {e}");
-                ScheduleState::default()
+                // 不能按空状态继续：损坏/不可读的文件里可能有今天的 skipped/done，
+                // 清空后调度器会把已经跑过的账号再提交一次。暂停自动执行，等人工修。
+                eprintln!("! [schedule] 状态文件不可用，调度器暂停自动执行: {e}");
+                (ScheduleState::default(), Some(e.to_string()))
             }
         };
-        let today = today_key(now_ms());
-        state.prune(&today);
-        if state.fail_running() {
-            // 尽力落盘；失败也不阻止启动。
-            if let Err(e) = save_state(&state) {
-                eprintln!("! [schedule] 回写 unknown 状态失败: {e}");
+        if state_error.is_none() {
+            let today = today_key(now_ms());
+            state.prune(&today);
+            if state.fail_running() {
+                // 尽力落盘；失败也不阻止启动。
+                if let Err(e) = save_state(&state) {
+                    eprintln!("! [schedule] 回写 unknown 状态失败: {e}");
+                }
             }
         }
         Self {
             config,
             state,
             load_error,
+            state_error,
             ..Self::empty()
         }
     }
@@ -413,8 +422,19 @@ pub fn save_state(state: &ScheduleState) -> Result<(), Error> {
 }
 
 fn load_config_from(path: &Path) -> Result<ScheduleConfig, Error> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Ok(ScheduleConfig::default());
+    // 只有「文件不存在」才是默认配置；权限错误、非 UTF-8 等必须报错，
+    // 否则 CLI 合并导入会以空计划为底，保存时把原有计划整个覆盖掉。
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ScheduleConfig::default());
+        }
+        Err(e) => {
+            return Err(ErrorKind::client(format!(
+                "计划文件 {} 读取失败: {e}",
+                path.display()
+            )));
+        }
     };
     serde_json::from_str(&text).map_err(|e| {
         ErrorKind::client(format!(
@@ -430,8 +450,17 @@ fn save_config_to(path: &Path, config: &ScheduleConfig) -> Result<(), Error> {
 }
 
 fn load_state_from(path: &Path) -> Result<ScheduleState, Error> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Ok(ScheduleState::default());
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ScheduleState::default());
+        }
+        Err(e) => {
+            return Err(ErrorKind::client(format!(
+                "状态文件 {} 读取失败: {e}",
+                path.display()
+            )));
+        }
     };
     serde_json::from_str(&text)
         .map_err(|e| ErrorKind::client(format!("状态文件 {} 解析失败: {e}", path.display())))
@@ -446,10 +475,30 @@ fn write_private(path: &Path, data: &[u8]) -> Result<(), Error> {
     if let Some(dir) = path.parent() {
         crate::api::session::ensure_dir(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
-    crate::api::session::write_file_private(&tmp, data)?;
-    std::fs::rename(&tmp, path)
-        .map_err(|e| ErrorKind::client(format!("替换 {} 失败: {e}", path.display())))?;
+    // 临时名必须每次唯一：CLI 导入与 Web 保存可能并发，共用 `json.tmp` 时
+    // 后写者会替换掉前者刚生成、还没 rename 的中间文件。
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!(
+        "{}.tmp.{}.{}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("schedule.json"),
+        std::process::id(),
+        seq
+    ));
+    let write = crate::api::session::write_file_private(&tmp, data);
+    if let Err(e) = write {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(ErrorKind::client(format!(
+            "替换 {} 失败: {e}",
+            path.display()
+        )));
+    }
     Ok(())
 }
 
@@ -828,7 +877,9 @@ pub fn sample_params(plan: &Plan, day: &str) -> (f64, f64) {
     let d = (seed("d1") + seed("d2") + seed("d3")) / 3.0;
     let lo = plan.distance_lo.min(plan.distance_hi);
     let hi = plan.distance_lo.max(plan.distance_hi);
-    let distance = lo + d * (hi - lo);
+    // 距离同样不能低于学校最短里程；否则时长被 min_min 抬高后配速失真，
+    // 或直接被服务端以里程不足拒绝。配置非法（hi<min_km）时 validate 会拦。
+    let distance = (lo + d * (hi - lo)).max(plan.min_km);
     let distance = (distance * 100.0).round() / 100.0;
 
     let dlo = plan.duration_lo.min(plan.duration_hi);
@@ -890,7 +941,7 @@ fn tick(state: &Shared) {
     let now = now_ms();
     let today = today_key(now);
 
-    let (config, load_error, need_windows, last_run_ms, last_submit_ms) = {
+    let (config, load_error, state_error, need_windows, last_run_ms, last_submit_ms) = {
         let st = crate::web::state::lock_state(state);
         let rt = &st.schedule;
         let enabled: Vec<String> = rt
@@ -904,6 +955,7 @@ fn tick(state: &Shared) {
         (
             rt.config.clone(),
             rt.load_error.clone(),
+            rt.state_error.clone(),
             need_windows,
             rt.last_run_ms,
             st.book
@@ -914,9 +966,13 @@ fn tick(state: &Shared) {
         )
     };
 
-    // 配置解析失败时整体不动作；手动提交不受影响。
+    // 配置或状态不可用时整体不动作；手动提交不受影响。
     if let Some(err) = load_error {
         eprintln!("[schedule] 计划文件不可用，跳过本轮：{err}");
+        return;
+    }
+    if let Some(err) = state_error {
+        eprintln!("[schedule] 状态文件不可用，跳过本轮：{err}");
         return;
     }
     if config.plans.is_empty() {
@@ -1025,12 +1081,11 @@ fn today_entry(state: &Shared, uid: &str) -> Option<Entry> {
 }
 
 fn mark_entry(state: &Shared, day: &str, uid: &str, f: impl FnOnce(&mut Entry)) {
-    let snapshot = {
-        let mut st = crate::web::state::lock_state(state);
-        f(st.schedule.state.entry_mut(day, uid));
-        st.schedule.state.clone()
-    };
-    if let Err(e) = save_state_in(&snapshot) {
+    // 改内存与落盘必须在同一把锁里：先克隆快照到锁外写盘，后台旧快照可能
+    // 覆盖掉这期间「今天跳过」写入的终态（重启后又被当成未执行）。
+    let mut st = crate::web::state::lock_state(state);
+    f(st.schedule.state.entry_mut(day, uid));
+    if let Err(e) = save_state_in(&st.schedule.state) {
         eprintln!("! [schedule] 保存状态失败: {e}");
     }
 }
@@ -1061,6 +1116,12 @@ fn execute_plan(
     slot_ms: i64,
     last_submit_ms: &HashMap<String, i64>,
 ) {
+    // 拿到提交闸门后再查一次终态：排队等闸门期间，「今天跳过」可能已经落盘。
+    // skip 与执行共用同一把闸门，正常不会并发，这里是最后一道兜底。
+    if today_entry(state, &plan.uid).is_some_and(|e| e.terminal()) {
+        return;
+    }
+
     // 幂等第 3 问：学期目标已达就跳过。需要网络，先克隆 client。
     let client = {
         let st = crate::web::state::lock_state(state);
@@ -1076,8 +1137,10 @@ fn execute_plan(
     };
 
     if plan.target_km > 0.0 {
+        // 只看有效里程是否达到用户设的目标；学校没下发目标里程（target_dis=0）
+        // 不影响判断，否则自定义目标永远不会触发跳过。
         match crate::api::semester::fetch_goal(&client, plan.run_mode) {
-            Ok(goal) if goal.target_dis > 0.0 && goal.valid_dis / 1000.0 >= plan.target_km => {
+            Ok(goal) if goal.valid_dis / 1000.0 >= plan.target_km => {
                 mark_entry(state, today, &plan.uid, |e| {
                     e.status = "skipped".into();
                     e.reason = format!("学期目标已达成（{:.2} km）", plan.target_km);
@@ -1207,13 +1270,18 @@ enum Verdict {
     Failed,
     Skipped,
     Retry(i64),
+    /// 提交请求可能已被服务端接收但回执丢失：不自动重试，等人工核对当日记录。
+    Unknown,
 }
 
 fn classify_failure(failure: &crate::web::routes::run::RunFailure) -> (Verdict, String) {
     use crate::web::routes::run::RunFailure;
-    let error = match failure {
+    // `Submit` 来自完整提交流程（含上传），这里的网络/解析错误可能发生在
+    // 服务端已经入账之后；`Typed` 多为提交前的围栏、登录、参数错误，重试安全。
+    let (error, post_submit) = match failure {
         RunFailure::BadRequest(msg) => return (Verdict::Failed, msg.clone()),
-        RunFailure::Typed(e) | RunFailure::Submit { error: e, .. } => e,
+        RunFailure::Typed(e) => (e, false),
+        RunFailure::Submit { error: e, .. } => (e, true),
     };
     let reason = error.message();
     match error {
@@ -1226,6 +1294,10 @@ fn classify_failure(failure: &crate::web::routes::run::RunFailure) -> (Verdict, 
         ErrorKind::Protocol {
             code: Some(11518), ..
         } => (Verdict::Failed, "超过服务端 3 天上限，不重试".into()),
+        ErrorKind::Network(_) | ErrorKind::Json(_) | ErrorKind::Protocol { .. } if post_submit => (
+            Verdict::Unknown,
+            format!("提交阶段结果不明，不自动重试，请核对服务端记录：{reason}"),
+        ),
         ErrorKind::Network(_) | ErrorKind::Json(_) | ErrorKind::Protocol { .. } => {
             (Verdict::Retry(5 * 60_000), reason)
         }
@@ -1251,6 +1323,8 @@ fn apply_verdict(
     let (status, reason, next_retry_ms, attempts) = match verdict {
         Verdict::Skipped => ("skipped".to_string(), reason, 0, attempts_before),
         Verdict::Failed => ("failed".to_string(), reason, 0, attempts_before),
+        // 终态 unknown：不安排重试，重启恢复也只会把 running 转 unknown。
+        Verdict::Unknown => ("unknown".to_string(), reason, 0, attempts_before),
         Verdict::Retry(delay) => {
             let attempts = attempts_before + 1;
             // 限频最多 3 次，其它最多 2 次。
@@ -1370,19 +1444,45 @@ pub(crate) fn run_now(state: &Shared, uid: &str) -> Result<serde_json::Value, Er
 pub(crate) fn skip_today(state: &Shared, uid: &str) -> Result<(), Error> {
     let now = now_ms();
     let today = today_key(now);
-    {
-        let mut st = crate::web::state::lock_state(state);
-        let entry = st.schedule.state.entry_mut(&today, uid);
-        entry.status = "skipped".into();
-        entry.reason = "手动跳过".into();
-        entry.at_ms = now;
-        entry.next_retry_ms = 0;
-    }
-    let snapshot = {
+
+    // 账号必须在计划里：否则会给一个不存在的计划写 skipped 状态还返回成功。
+    let plan_exists = {
         let st = crate::web::state::lock_state(state);
-        st.schedule.state.clone()
+        st.schedule.config.plans.iter().any(|p| p.uid == uid)
     };
-    save_state_in(&snapshot)
+    if !plan_exists {
+        return Err(ErrorKind::client("账号不在定时计划里".into()));
+    }
+
+    // 与提交互斥：执行链路（含提交前网络检查）全程持有这把闸门。拿不到说明
+    // 正在跑，直接让用户稍后再点，不能在提交途中把终态改成 skipped。
+    let gate = submit_gate(state);
+    let _guard = gate
+        .try_lock()
+        .map_err(|_| ErrorKind::client("该账号正在执行，请等本轮结束后再跳过".to_string()))?;
+
+    let mut st = crate::web::state::lock_state(state);
+    let current = st
+        .schedule
+        .state
+        .entry(&today, uid)
+        .map(|e| e.status.clone());
+    match current.as_deref() {
+        Some("skipped") => return Ok(()),
+        Some(s) if matches!(s, "done" | "failed" | "missed" | "unknown") => {
+            return Err(ErrorKind::client(format!("今天已是终态 {s}，不能跳过")));
+        }
+        // pending / running / 无记录：允许落 skipped。running 正常已被闸门拦住。
+        _ => {}
+    }
+    let entry = st.schedule.state.entry_mut(&today, uid);
+    entry.status = "skipped".into();
+    entry.reason = "手动跳过".into();
+    entry.at_ms = now;
+    entry.next_retry_ms = 0;
+    // 持锁写盘，避免旧快照覆盖（mark_entry 同一口径）。
+    save_state_in(&st.schedule.state)?;
+    Ok(())
 }
 
 /// 重新采样一个账号的距离与时长区间，并写回计划文件。
@@ -1411,17 +1511,44 @@ pub(crate) fn resample_plan(state: &Shared, uid: &str) -> Result<Plan, Error> {
         (client, plan)
     };
     sample_plan(&client, &mut plan)?;
+
+    // 网络查询期间用户可能改了开关、槽位甚至删了计划。只能回写采样字段，
+    // 不能用网络返回前的整条旧 Plan 覆盖，否则会把刚停用的计划重新启用、
+    // 或把已删除的计划重新插回。先写盘成功，再发布到内存。
+    let mut st = crate::web::state::lock_state(state);
+    let mut next = st.schedule.config.clone();
+    let Some(index) = next.plans.iter().position(|p| p.uid == uid) else {
+        return Err(ErrorKind::client("计划已被删除，未保存重采样结果".into()));
+    };
     {
-        let mut st = crate::web::state::lock_state(state);
-        if let Some(slot) = st.schedule.config.plans.iter_mut().find(|p| p.uid == uid) {
-            *slot = plan.clone();
-        }
-        save_config(&st.schedule.config)?;
+        let target = &mut next.plans[index];
+        target.min_km = plan.min_km;
+        target.min_min = plan.min_min;
+        target.pace_min = plan.pace_min;
+        target.pace_max = plan.pace_max;
+        target.distance_lo = plan.distance_lo;
+        target.distance_hi = plan.distance_hi;
+        target.duration_lo = plan.duration_lo;
+        target.duration_hi = plan.duration_hi;
     }
-    Ok(plan)
+    validate_config(&mut next).map_err(ErrorKind::client)?;
+    save_config(&next)?;
+    let updated = next.plans[index].clone();
+    st.schedule.config = next;
+    Ok(updated)
 }
 
 /// 用历史记录与学校策略重算区间；拿不到历史时退回固定中位数。
+/// 保证距离区间覆盖学校最短里程，且下界不越过新上界。
+fn ensure_distance_floor(plan: &mut Plan) {
+    if plan.distance_hi + 1e-6 < plan.min_km {
+        plan.distance_hi = (plan.min_km * 1.1 * 100.0).round() / 100.0;
+    }
+    if plan.distance_lo > plan.distance_hi {
+        plan.distance_lo = (plan.distance_hi * 0.95 * 100.0).round() / 100.0;
+    }
+}
+
 fn sample_plan(client: &crate::api::client::Client, plan: &mut Plan) -> Result<(), Error> {
     let uid = plan.uid.clone();
     let list = crate::api::records::list_records(client, 1, 100, 1)?;
@@ -1464,6 +1591,7 @@ fn sample_plan(client: &crate::api::client::Client, plan: &mut Plan) -> Result<(
     if distances.is_empty() {
         plan.distance_lo = (FALLBACK_DISTANCE_KM * 0.9 * 100.0).round() / 100.0;
         plan.distance_hi = (FALLBACK_DISTANCE_KM * 1.1 * 100.0).round() / 100.0;
+        ensure_distance_floor(plan);
         plan.duration_lo = (FALLBACK_DURATION_MIN * 0.9 * 10.0).round() / 10.0;
         plan.duration_hi = (FALLBACK_DURATION_MIN * 1.1 * 10.0).round() / 10.0;
         return Ok(());
@@ -1478,6 +1606,7 @@ fn sample_plan(client: &crate::api::client::Client, plan: &mut Plan) -> Result<(
         plan.distance_lo = (plan.distance_hi * 0.95 * 100.0).round() / 100.0;
         plan.distance_hi = (plan.distance_hi * 1.05 * 100.0).round() / 100.0;
     }
+    ensure_distance_floor(plan);
 
     plan.duration_lo = plan.min_min.max(1.0);
     let longest = plan.distance_hi * 9.5;
@@ -1519,6 +1648,7 @@ fn fill_missing_ranges(state: &Shared, config: &mut ScheduleConfig) {
             plan.duration_lo = fallback.duration_lo;
             plan.duration_hi = fallback.duration_hi;
         }
+        ensure_distance_floor(plan);
     }
 }
 
@@ -1558,26 +1688,128 @@ fn round1(v: f64) -> f64 {
 /// 学校最短时长，避免展开后落到门槛以下。
 #[must_use]
 pub fn import_crontab(text: &str) -> Vec<Plan> {
+    import_crontab_report(text).plans
+}
+
+/// 导入结果：`warnings` 是无法无损迁移、需要人工核对的行（带行号）。
+pub struct ImportReport {
+    /// 成功解析、按账号去重后的草稿计划（默认停用）。
+    pub plans: Vec<Plan>,
+    /// 无法无损迁移、需要人工核对的行级告警。
+    pub warnings: Vec<String>,
+}
+
+/// 解析 crontab 星期字段（cron 口径：0/7=周日），展开成内部 `1=周一…7=周日`
+/// 的逗号列表。支持 `*`、`*/n`、`a-b`、`a-b/n`、`a/n`、逗号列表和英文缩写。
+fn parse_cron_dow(expr: &str) -> Option<String> {
+    const NAMES: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    let mut days = std::collections::BTreeSet::new();
+    for atom in expr.split(',') {
+        let atom = atom.trim().to_ascii_lowercase();
+        if atom.is_empty() {
+            return None;
+        }
+        let (range, step, stepped) = match atom.split_once('/') {
+            Some((r, s)) => (r, s.parse::<i64>().ok().filter(|n| *n >= 1)?, true),
+            None => (atom.as_str(), 1, false),
+        };
+        // 先按 cron 原生星期域解析（0=周日，7 也是周日），展开后再归一成
+        // 内部口径（1=周一…7=周日）。
+        let resolve = |token: &str| -> Option<i64> {
+            let t = token.trim().to_ascii_lowercase();
+            if let Some(i) = NAMES.iter().position(|n| *n == t) {
+                return i64::try_from(i).ok();
+            }
+            t.parse::<i64>().ok().filter(|d| (0..=7).contains(d))
+        };
+        let (start, end) = if range == "*" {
+            // `*/n` 从星期域最小值 0（周日）起步，不能从 1 起步。
+            (0, 6)
+        } else if let Some((a, b)) = range.split_once('-') {
+            (resolve(a)?, resolve(b)?)
+        } else {
+            let a = resolve(range)?;
+            // 裸数字就是当天；只有 `a/n` 形式的区间才是 Vixie cron 的 a..7。
+            (a, if stepped { 7 } else { a })
+        };
+        if start > end {
+            return None;
+        }
+        let mut d = start;
+        while d <= end {
+            days.insert(if d == 0 || d == 7 { 7 } else { d });
+            d += step;
+        }
+    }
+    if days.is_empty() {
+        return None;
+    }
+    Some(
+        days.into_iter()
+            .map(|d| d.to_string())
+            .collect::<Vec<_>>()
+            .join(","),
+    )
+}
+
+/// 解析整份 crontab，返回去重后的草稿计划与需要人工核对的告警。
+#[must_use]
+pub fn import_crontab_report(text: &str) -> ImportReport {
     let mut plans = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
+    let mut warnings = Vec::new();
+    for (idx, raw_line) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        let line = raw_line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let fields: Vec<&str> = line.split_whitespace().collect();
+        let looks_like_run = line.contains("run-web.sh");
         if fields.len() < 8 {
+            if looks_like_run {
+                warnings.push(format!("第 {line_no} 行字段不足，已跳过：{line}"));
+            }
             continue;
         }
+        let mut bad_time = |which: &str| {
+            warnings.push(format!("第 {line_no} 行{which}无法解析，已跳过：{line}"));
+        };
         let Ok(min) = fields[0].parse::<i64>() else {
+            bad_time("分钟");
             continue;
         };
         let Ok(hour) = fields[1].parse::<i64>() else {
+            bad_time("小时");
             continue;
         };
+        if !(0..=23).contains(&hour) || !(0..=59).contains(&min) {
+            bad_time("时间范围");
+            continue;
+        }
         let Some(pos) = fields.iter().position(|f| f.ends_with("run-web.sh")) else {
             continue;
         };
         let uid = fields.get(pos + 1).copied().unwrap_or("");
+        if uid.is_empty() {
+            warnings.push(format!("第 {line_no} 行缺少账号参数，已跳过：{line}"));
+            continue;
+        }
+        // 星期是第 5 个时间字段；不识别就不能按「每天」导入，否则工作日任务
+        // 会在周末也提交。跳过并要求人工核对。
+        let Some(days_of_week) = parse_cron_dow(fields[4]) else {
+            warnings.push(format!(
+                "第 {line_no} 行星期表达式 {:?} 不支持，已跳过（请手动建计划）：{line}",
+                fields[4]
+            ));
+            continue;
+        };
+        // 日/月限制无法用生效区间完整表达，只提示不阻断。
+        if fields[2] != "*" || fields[3] != "*" {
+            warnings.push(format!(
+                "第 {line_no} 行含日期/月份限制（{} {}），内置调度只支持生效区间，请核对",
+                fields[2], fields[3]
+            ));
+        }
         let distance = fields
             .get(pos + 2)
             .and_then(|v| v.parse::<f64>().ok())
@@ -1586,12 +1818,13 @@ pub fn import_crontab(text: &str) -> Vec<Plan> {
             .get(pos + 3)
             .and_then(|v| v.parse::<f64>().ok())
             .unwrap_or(0.0);
-        if uid.is_empty() || !(0..=23).contains(&hour) || !(0..=59).contains(&min) {
-            continue;
-        }
         let mut plan = Plan {
             uid: uid.to_string(),
             slot: format!("{hour:02}:{min:02}"),
+            days_of_week,
+            // 导入只生成草稿：核对槽位/门槛并先开干跑，确认后再手动启用，
+            // 避免删 crontab 前的空档或重复提交。
+            enabled: false,
             ..Default::default()
         };
         if distance > 0.0 {
@@ -1606,7 +1839,34 @@ pub fn import_crontab(text: &str) -> Vec<Plan> {
         }
         plans.push(plan);
     }
-    plans
+
+    // 一个账号只能有一条计划；同一 uid 多个 cron 槽位时旧逻辑静默留最后一条，
+    // 这里保留第一条并把其余槽位明确报出来，避免以为早晚两场都迁好了。
+    let mut seen = std::collections::HashSet::new();
+    let mut dropped: Vec<(String, Vec<String>)> = Vec::new();
+    let mut kept = Vec::new();
+    for plan in plans {
+        if seen.insert(plan.uid.clone()) {
+            kept.push(plan);
+        } else {
+            let entry = dropped.iter_mut().find(|(u, _)| u == &plan.uid);
+            match entry {
+                Some((_, slots)) => slots.push(plan.slot),
+                None => dropped.push((plan.uid.clone(), vec![plan.slot.clone()])),
+            }
+        }
+    }
+    for (uid, slots) in dropped {
+        warnings.push(format!(
+            "账号 {uid} 在 crontab 中有多个槽位，内置调度每账号仅保留第一条，已忽略：{}；如需多场请手动调整",
+            slots.join(", ")
+        ));
+    }
+
+    ImportReport {
+        plans: kept,
+        warnings,
+    }
 }
 
 /// 星期表达式是否合法：`1-7`、`6,7`，每段是 1~7 的区间或单日。
@@ -1662,6 +1922,16 @@ fn validate_config(config: &mut ScheduleConfig) -> Result<(), String> {
         }
         if plan.distance_lo <= 0.0 || plan.distance_hi < plan.distance_lo {
             return Err(format!("账号 {} 的距离区间不合法", plan.uid));
+        }
+        if plan.min_km < 0.0 || plan.min_min < 0.0 {
+            return Err(format!("账号 {} 的最短里程/时长不能为负", plan.uid));
+        }
+        // 采样距离最多取到 distance_hi，低于学校最短里程会生成必拒参数。
+        if plan.min_km > plan.distance_hi + 1e-6 {
+            return Err(format!(
+                "账号 {} 的距离上界 {:.2} km 低于最短里程 {:.2} km",
+                plan.uid, plan.distance_hi, plan.min_km
+            ));
         }
         if plan.duration_lo <= 0.0 || plan.duration_hi < plan.duration_lo {
             return Err(format!("账号 {} 的时长区间不合法", plan.uid));
@@ -2021,6 +2291,107 @@ mod tests {
         assert!(
             span > 0.5,
             "14 天里配速跨度只有 {span:.2} 分/公里，采样的区间不够宽"
+        );
+    }
+
+    #[test]
+    fn cron_weekday_expressions_are_converted() {
+        let cases = [
+            ("20 7 * * 1-5 run-web.sh a 4 24", "1,2,3,4,5"),
+            ("20 7 * * 0,7 run-web.sh b 4 24", "7"),
+            // 星期域的 */2 从周日 0 起：0,2,4,6 -> 7,2,4,6。
+            ("0 9 * * */2 run-web.sh c 4 24", "2,4,6,7"),
+            ("0 9 * * mon-fri run-web.sh d 4 24", "1,2,3,4,5"),
+        ];
+        for (line, want) in cases {
+            let plans = import_crontab(line);
+            assert_eq!(plans.len(), 1, "line: {line}");
+            assert_eq!(plans[0].days_of_week, want, "line: {line}");
+        }
+    }
+
+    #[test]
+    fn imported_plans_are_disabled_drafts() {
+        let report = import_crontab_report("20 7 * * 1-5 run-web.sh 10111826 4.25 24");
+        assert_eq!(report.plans.len(), 1);
+        assert!(!report.plans[0].enabled);
+        assert!(report.warnings.is_empty());
+    }
+
+    #[test]
+    fn unsupported_weekday_is_reported_not_daily() {
+        // Quartz 的 `?` 在 cron 星期里不合法：必须告警并跳过，不能按每天导入。
+        let report = import_crontab_report("20 7 * * ? run-web.sh 10111826 4.25 24");
+        assert!(report.plans.is_empty());
+        assert!(report.warnings.iter().any(|w| w.contains("星期")));
+    }
+
+    #[test]
+    fn duplicate_uid_slots_are_reported() {
+        let text = "\
+20 7 * * * run-web.sh u1 4 24
+40 18 * * * run-web.sh u1 4 24
+";
+        let report = import_crontab_report(text);
+        assert_eq!(report.plans.len(), 1, "同账号只保留一条");
+        assert_eq!(report.plans[0].slot, "07:20", "保留文件中的第一条");
+        assert!(report.warnings.iter().any(|w| w.contains("多个槽位")));
+    }
+
+    #[test]
+    fn sample_distance_is_raised_to_min_km() {
+        let plan = Plan {
+            min_km: 5.0,
+            distance_lo: 3.6,
+            distance_hi: 4.4,
+            duration_lo: 20.0,
+            duration_hi: 34.0,
+            ..Default::default()
+        };
+        let (distance, _) = sample_params(&plan, "2026-03-01");
+        assert!(distance >= 5.0, "距离 {distance} 低于学校最短里程");
+    }
+
+    #[test]
+    fn validate_rejects_distance_hi_below_min_km() {
+        let mut cfg = ScheduleConfig {
+            plans: vec![Plan {
+                uid: "u1".into(),
+                slot: "07:00".into(),
+                min_km: 5.0,
+                distance_lo: 3.6,
+                distance_hi: 4.4,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(validate_config(&mut cfg).is_err());
+    }
+
+    #[test]
+    fn submit_stage_network_failure_is_unknown_not_retry() {
+        use crate::web::routes::run::RunFailure;
+        let submit = RunFailure::Submit {
+            error: ErrorKind::Network("connection reset".into()),
+            logs: Vec::new(),
+        };
+        assert!(matches!(classify_failure(&submit).0, Verdict::Unknown));
+
+        // 提交前的同类网络错误仍可安全重试。
+        let typed = RunFailure::Typed(ErrorKind::Network("dns".into()));
+        assert!(matches!(classify_failure(&typed).0, Verdict::Retry(_)));
+    }
+
+    #[test]
+    fn missing_state_file_is_default_but_garbage_is_error() {
+        let t = TestDir::new("schedule-state-load");
+        std::fs::create_dir_all(t.data()).unwrap();
+        let path = t.data().join("schedule-state.json");
+        assert!(load_state_from(&path).is_ok(), "不存在应视为空状态");
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(
+            load_state_from(&path).is_err(),
+            "损坏文件必须报错而不是清空"
         );
     }
 

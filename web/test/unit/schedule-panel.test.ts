@@ -194,4 +194,17 @@ describe('SchedulePanel', () => {
     });
     wrapper.unmount();
   });
+
+  it('首次加载未完成时禁用保存，避免空列表覆盖后端', async () => {
+    mocks.get.mockImplementation(() => new Promise(() => {}));
+    const wrapper = mount(SchedulePanel);
+
+    const save = wrapper
+      .findAll('button')
+      .find((b) => b.text() === '保存');
+    expect(save?.attributes('disabled')).toBeDefined();
+    await save?.trigger('click');
+    expect(mocks.post).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
 });

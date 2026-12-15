@@ -22,6 +22,8 @@ const view = ref<ScheduleView | null>(null);
 const plans = ref<SchedulePlan[]>([]);
 const accounts = ref<Account[]>([]);
 const loading = ref(true);
+/// 首次加载成功前禁止保存：此时 plans 是空数组，点保存会用空配置覆盖后端。
+const loaded = ref(false);
 const busy = ref(false);
 const msg = ref('');
 const msgKind = ref<'ok' | 'warn' | 'err'>('ok');
@@ -160,9 +162,13 @@ async function load(): Promise<void> {
     applyView(data);
     accounts.value = list.accounts || [];
     if (data.loadError) {
+      loaded.value = false;
       setMsg(`计划文件不可用，调度器已暂停：${data.loadError}`, 'err');
+    } else {
+      loaded.value = true;
     }
   } catch (e) {
+    loaded.value = false;
     setMsg((e as Error).message, 'err');
   } finally {
     loading.value = false;
@@ -218,7 +224,7 @@ function removePlan(uid: string): void {
 }
 
 async function save(): Promise<void> {
-  if (busy.value) return;
+  if (busy.value || !loaded.value) return;
   // 输入框清空时 v-model.number 会给出空串，先拦下再发请求。
   if (!Number.isFinite(gapMin.value) || gapMin.value < 1 || gapMin.value > 60) {
     setMsg('提交间隔需在 1~60 分钟之间', 'warn');
@@ -413,7 +419,7 @@ onBeforeUnmount(() => {
           全部停用
         </button>
         <button class="ghost small" :disabled="loading || busy" @click="load">刷新</button>
-        <button class="primary small" :disabled="busy" @click="save">保存</button>
+        <button class="primary small" :disabled="busy || !loaded" @click="save">保存</button>
       </div>
     </div>
 

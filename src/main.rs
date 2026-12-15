@@ -1324,7 +1324,12 @@ fn do_schedule(rest: &[String]) {
             }
         },
         "import" => {
-            let file = schedule_arg(rest, "--file");
+            // `--file` 出现但缺值（或下一个是别的 flag）时直接报错，
+            // 不能静默回退去读系统 crontab，否则可能导入错来源。
+            let Ok(file) = strict_flag_value(rest, "--file") else {
+                eprintln!("--file 需要一个路径参数");
+                std::process::exit(2);
+            };
             let replace = rest.iter().any(|a| a == "--replace");
             let text = match file {
                 Some(path) => match std::fs::read_to_string(&path) {
@@ -1342,21 +1347,13 @@ fn do_schedule(rest: &[String]) {
                     }
                 },
             };
-            let imported = schedule::import_crontab(&text);
-            if imported.is_empty() {
-                eprintln!("没有找到 run-web.sh 行，计划未改动");
-                std::process::exit(1);
+            let report = schedule::import_crontab_report(&text);
+            for w in &report.warnings {
+                eprintln!("! {w}");
             }
-            let found = text
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.starts_with('#') && l.contains("run-web.sh"))
-                .count();
-            if found > imported.len() {
-                eprintln!(
-                    "另有 {} 行 run-web.sh 未能解析（分钟与小时需为数字），请手动补计划",
-                    found - imported.len()
-                );
+            if report.plans.is_empty() {
+                eprintln!("没有可导入的 run-web.sh 行，计划未改动");
+                std::process::exit(1);
             }
             let mut cfg = if replace {
                 schedule::ScheduleConfig::default()
@@ -1369,17 +1366,33 @@ fn do_schedule(rest: &[String]) {
                     }
                 }
             };
-            for plan in imported {
-                println!("{} → {}", plan.uid, plan.slot);
+            let mut added = 0usize;
+            let mut kept = 0usize;
+            for plan in report.plans {
+                if !replace && cfg.plans.iter().any(|p| p.uid == plan.uid) {
+                    // 已存在的账号保留用户调过的槽位/区间/启用状态，不被导入草稿覆盖。
+                    kept += 1;
+                    println!("= {} 已存在，保留当前计划", plan.uid);
+                    continue;
+                }
+                println!(
+                    "+ {} → {}（{}，默认停用）",
+                    plan.uid, plan.slot, plan.days_of_week
+                );
                 cfg.plans.retain(|p| p.uid != plan.uid);
                 cfg.plans.push(plan);
+                added += 1;
+            }
+            if added == 0 {
+                println!("没有新增计划，文件未改动");
+                return;
             }
             if let Err(e) = schedule::save_config(&cfg) {
                 eprintln!("保存计划失败: {e}");
                 std::process::exit(exit_code_for(&e));
             }
             println!(
-                "已写入 {}（共 {} 条）",
+                "已写入 {}（新增 {added} 条，保留已有 {kept} 条，共 {} 条）",
                 schedule::config_path().display(),
                 cfg.plans.len()
             );
@@ -1388,6 +1401,10 @@ fn do_schedule(rest: &[String]) {
                 schedule::IMPORT_DISTANCE_SPREAD * 100.0,
                 schedule::IMPORT_DURATION_SPREAD * 100.0
             );
+            println!(
+                "导入的计划默认停用：请先核对槽位、星期与门槛，建议先开「干跑」对照，确认后再启用"
+            );
+            println!("确认内置调度正常后再删除系统 crontab，避免两边同时提交");
             println!("首批记录如需更贴近本人历史，可在控制台按账号重新采样");
             println!("Web 控制台重启后按新计划调度");
         }
@@ -1453,6 +1470,18 @@ fn schedule_arg(args: &[String], name: &str) -> Option<String> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .cloned()
+}
+
+/// 同 [`schedule_arg`]，但区分「flag 没出现」(`Ok(None)`) 与「出现了却没值」
+/// (`Err(())`)；下一个参数是另一个 flag 时也视为缺值，避免把 `--replace` 当路径。
+fn strict_flag_value(args: &[String], name: &str) -> Result<Option<String>, ()> {
+    let Some(i) = args.iter().position(|a| a == name) else {
+        return Ok(None);
+    };
+    match args.get(i + 1) {
+        Some(v) if !v.starts_with('-') => Ok(Some(v.clone())),
+        _ => Err(()),
+    }
 }
 
 /// 读系统 crontab；没有 `crontab` 命令时给出可操作的提示。
