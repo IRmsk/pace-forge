@@ -672,45 +672,12 @@ fn check_physics(c: &Check, issues: &mut Vec<Issue>) {
 /// `type=0「运动数据有问题」`（见 `docs/notes/SERVER-REVIEW-BASELINE.md`：
 /// 自由模式两点之间直线穿场成尖刺是那批记录里唯一的失败项）。
 ///
-/// 只认**真交点**：室内点相交、且两条线段不共享端点。闭环起终相接、折返
-/// 擦过同一条边都不算——那是正常跑法，误报会把警告变成噪音。只提示不拦。
+/// 只认**真横向交点**：内部相交、不共享端点、两段均属正常行进长度，且锐交角
+/// 明显大于多圈并行漂移角。闭环起终相接、多圈同向/往返 GPS ±2m 浅角擦过、
+/// 起步站定短抖动都不算——那是正常跑法，误报会把警告变成噪音。只提示不拦。
 fn check_self_crossing(c: &Check, issues: &mut Vec<Issue>) {
     let pts: Vec<(f64, f64)> = c.points.iter().map(|p| (p.lat, p.lon)).collect();
-    if pts.len() < 4 {
-        return;
-    }
-    let n = pts.len() - 1;
-    // 只查「长段」：真机 GPS 抖动会让相邻小段来回擦过彼此（几米内），
-    // 那不是穿场。自由模式的尖刺一条边就是几十上百米，跨过半场才离谱。
-    const MIN_CROSS_SEG_M: f64 = 25.0;
-    let mut hits = 0usize;
-    for i in 0..n {
-        let (a, b) = (pts[i], pts[i + 1]);
-        if a == b || crate::track::geo::distance(a, b) < MIN_CROSS_SEG_M {
-            continue;
-        }
-        let (ax0, ax1) = (a.0.min(b.0), a.0.max(b.0));
-        let (ay0, ay1) = (a.1.min(b.1), a.1.max(b.1));
-        for j in (i + 2)..n {
-            // 首尾相接（闭环）允许：第 0 段与最后一段共用起点。
-            if i == 0 && j == n - 1 {
-                continue;
-            }
-            let (cc, d) = (pts[j], pts[j + 1]);
-            if cc == d {
-                continue;
-            }
-            let (cx0, cx1) = (cc.0.min(d.0), cc.0.max(d.0));
-            let (cy0, cy1) = (cc.1.min(d.1), cc.1.max(d.1));
-            if ax1 < cx0 || cx1 < ax0 || ay1 < cy0 || cy1 < ay0 {
-                continue;
-            }
-            if proper_cross(a, b, cc, d) {
-                hits += 1;
-                break; // 一条长段跨到别人就算一处，不按交点数量重复计
-            }
-        }
-    }
+    let hits = count_transverse_self_crossings(&pts);
     if hits > 0 {
         issues.push(Issue::warn(
             "TRACK_SELF_CROSSING",
@@ -721,6 +688,182 @@ fn check_self_crossing(c: &Check, issues: &mut Vec<Issue>) {
             ),
         ));
     }
+}
+
+/// 统计轨迹中的「真横向自交」处数。
+///
+/// 判定规则：
+/// - 跳过相邻段、闭环首尾段（仅首尾重合），以及两段之间轨迹弧长 < 5m 的驻停微抖动；
+/// - 要求相交两段均 ≥ 8m（排除起步站定与打卡点微调处的短 GPS 抖动）；
+/// - 要求单段锐交角 ≥ 35° 且局部 3 段平滑方向锐交角 ≥ 45°（或 ≥ 45m 跳变段且锐交角 ≥ 20°）；
+/// - 要求两条腿在交点两侧均真正穿透对方直线 ≥ 3.5m（含相邻前/后一点延伸），排除多圈同一
+///   弯道或直道处的 GPS 浅角擦边，同时捕获自由模式 12~20m 线段的真 8 字穿场。
+#[must_use]
+pub(crate) fn count_transverse_self_crossings(pts: &[(f64, f64)]) -> usize {
+    if pts.len() < 4 {
+        return 0;
+    }
+    let n = pts.len() - 1;
+    const MIN_SEG_M: f64 = 8.0;
+    const MIN_GAP_ARC_M: f64 = 5.0;
+    const MIN_SEG_ACUTE_DEG: f64 = 35.0;
+    const MIN_WIN_ACUTE_DEG: f64 = 45.0;
+    const MIN_PENETRATION_M: f64 = 3.5;
+    const MIN_POLY_SEP_M: f64 = 5.0;
+    const JUMP_SEG_M: f64 = 45.0;
+    const JUMP_ACUTE_DEG: f64 = 20.0;
+
+    let mlat = crate::track::geo::m_per_deg_lat(pts[0].0).max(1.0);
+    let mlng = crate::track::geo::m_per_deg_lng(pts[0].0).max(1.0);
+    let xy: Vec<(f64, f64)> = pts
+        .iter()
+        .map(|p| ((p.1 - pts[0].1) * mlng, (p.0 - pts[0].0) * mlat))
+        .collect();
+    let segs: Vec<(f64, f64, f64)> = (0..n)
+        .map(|i| {
+            let dy = xy[i + 1].1 - xy[i].1;
+            let dx = xy[i + 1].0 - xy[i].0;
+            (dy, dx, dy.hypot(dx))
+        })
+        .collect();
+    let mut arc = Vec::with_capacity(pts.len());
+    arc.push(0.0_f64);
+    for s in &segs {
+        arc.push(arc.last().copied().unwrap_or(0.0) + s.2);
+    }
+    let win_vec = |idx: usize| -> (f64, f64, f64) {
+        if n < 8 {
+            return segs[idx];
+        }
+        let lo = idx.saturating_sub(1);
+        let hi = (idx + 2).min(n);
+        let dy = xy[hi].1 - xy[lo].1;
+        let dx = xy[hi].0 - xy[lo].0;
+        let len = dy.hypot(dx);
+        if len >= MIN_SEG_M {
+            (dy, dx, len)
+        } else {
+            segs[idx]
+        }
+    };
+    let acute_between = |v1: (f64, f64, f64), v2: (f64, f64, f64)| -> f64 {
+        let cos_abs = ((v1.1 * v2.1 + v1.0 * v2.0) / (v1.2 * v2.2))
+            .abs()
+            .clamp(0.0, 1.0);
+        cos_abs.acos().to_degrees()
+    };
+    let signed_perp = |q: (f64, f64), p0: (f64, f64), s: (f64, f64, f64)| -> f64 {
+        ((q.0 - p0.0) * s.0 - (q.1 - p0.1) * s.1) / s.2
+    };
+    let dist_to_local_poly = |q: (f64, f64), center_seg: usize, own_leg: usize| -> f64 {
+        let lo = center_seg.saturating_sub(2);
+        let hi = (center_seg + 3).min(n);
+        let mid = usize::midpoint(center_seg, own_leg);
+        let mut best = f64::INFINITY;
+        for k in lo..hi {
+            if k == own_leg {
+                continue;
+            }
+            // 只跟对方所在的那一段轨迹折线比距离，避免短夹具窗口回卷到己方相邻段
+            if own_leg < center_seg && k <= mid {
+                continue;
+            }
+            if own_leg > center_seg && k >= mid {
+                continue;
+            }
+            if own_leg == 0 && k == n - 1 && pts[0] == pts[n] {
+                continue;
+            }
+            best = best.min(point_to_seg_dist_xy(q, xy[k], xy[k + 1]));
+        }
+        if best.is_finite() {
+            best
+        } else {
+            point_to_seg_dist_xy(q, xy[center_seg], xy[center_seg + 1])
+        }
+    };
+    let penetrates_both_sides = |leg: usize, line_idx: usize| -> bool {
+        let p0 = xy[line_idx];
+        let ls = segs[line_idx];
+        let d_start = signed_perp(xy[leg], p0, ls);
+        let d_end = signed_perp(xy[leg + 1], p0, ls);
+        let mut pen_start = d_start.abs();
+        let mut poly_start = dist_to_local_poly(xy[leg], line_idx, leg);
+        if leg > 0 {
+            let d_prev = signed_perp(xy[leg - 1], p0, ls);
+            if d_prev * d_start > 0.0 {
+                pen_start = pen_start.max(d_prev.abs());
+                poly_start = poly_start.max(dist_to_local_poly(xy[leg - 1], line_idx, leg));
+            }
+        }
+        let mut pen_end = d_end.abs();
+        let mut poly_end = dist_to_local_poly(xy[leg + 1], line_idx, leg);
+        if leg + 2 <= n {
+            let d_next = signed_perp(xy[leg + 2], p0, ls);
+            if d_next * d_end > 0.0 {
+                pen_end = pen_end.max(d_next.abs());
+                poly_end = poly_end.max(dist_to_local_poly(xy[leg + 2], line_idx, leg));
+            }
+        }
+        pen_start >= MIN_PENETRATION_M
+            && pen_end >= MIN_PENETRATION_M
+            && poly_start >= MIN_POLY_SEP_M
+            && poly_end >= MIN_POLY_SEP_M
+    };
+
+    let mut hits = 0usize;
+    for i in 0..n {
+        let s1 = segs[i];
+        if s1.2 < MIN_SEG_M {
+            continue;
+        }
+        let (a, b) = (pts[i], pts[i + 1]);
+        let (ax0, ax1) = (a.0.min(b.0), a.0.max(b.0));
+        let (ay0, ay1) = (a.1.min(b.1), a.1.max(b.1));
+        for j in (i + 2)..n {
+            if i == 0 && j == n - 1 && pts[0] == pts[n] {
+                continue;
+            }
+            if arc[j] - arc[i + 1] < MIN_GAP_ARC_M {
+                continue;
+            }
+            let s2 = segs[j];
+            if s2.2 < MIN_SEG_M {
+                continue;
+            }
+            let (cc, d) = (pts[j], pts[j + 1]);
+            let (cx0, cx1) = (cc.0.min(d.0), cc.0.max(d.0));
+            let (cy0, cy1) = (cc.1.min(d.1), cc.1.max(d.1));
+            if ax1 < cx0 || cx1 < ax0 || ay1 < cy0 || cy1 < ay0 {
+                continue;
+            }
+            if proper_cross(a, b, cc, d) {
+                let seg_acute = acute_between(s1, s2);
+                let win_acute = acute_between(win_vec(i), win_vec(j));
+                let angle_ok = (seg_acute >= MIN_SEG_ACUTE_DEG && win_acute >= MIN_WIN_ACUTE_DEG)
+                    || (s1.2.max(s2.2) >= JUMP_SEG_M
+                        && seg_acute >= JUMP_ACUTE_DEG
+                        && win_acute >= JUMP_ACUTE_DEG);
+                if angle_ok && penetrates_both_sides(i, j) && penetrates_both_sides(j, i) {
+                    hits += 1;
+                    break;
+                }
+            }
+        }
+    }
+    hits
+}
+
+/// 平面点到线段的最短欧氏距离（米）。
+fn point_to_seg_dist_xy(q: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let len2 = dx * dx + dy * dy;
+    if len2 <= 1e-12 {
+        return (q.0 - a.0).hypot(q.1 - a.1);
+    }
+    let t = (((q.0 - a.0) * dx + (q.1 - a.1) * dy) / len2).clamp(0.0, 1.0);
+    (q.0 - (a.0 + t * dx)).hypot(q.1 - (a.1 + t * dy))
 }
 
 /// 单圈几何折线是否存在任意严格自交（用于校验未加多圈前的基环是否为简单闭合曲线）。
@@ -1013,6 +1156,144 @@ mod tests {
                 .any(|i| i.code == "TRACK_SELF_CROSSING" && i.level == Level::Warn),
             "8 字轨迹没报自交：{:?}",
             r.lines()
+        );
+
+        // ③ 多圈平行跑道浅角漂移（~6°，即使存在 27m 长段）：真机多圈正常形态，不报自交
+        let mlat = crate::track::geo::m_per_deg_lat(lat0);
+        let mlng = crate::track::geo::m_per_deg_lng(lat0);
+        let xy = |i: i64, x_m: f64, y_m: f64| TrackPoint {
+            lat: lat0 + y_m / mlat,
+            lon: lon0 + x_m / mlng,
+            time_ms: start + i * 5_000,
+        };
+        let parallel_laps = vec![
+            xy(0, 0.0, 0.0),
+            xy(1, 27.0, 0.0),
+            xy(2, 54.0, 1.5),
+            xy(3, 54.0, 30.0),
+            xy(4, 0.0, 30.0),
+            xy(5, 0.0, 1.5),
+            xy(6, 27.0, -1.5),
+            xy(7, 54.0, 0.0),
+        ];
+        let c_par = Check {
+            points: &parallel_laps,
+            ..c
+        };
+        let r_par = inspect(&c_par);
+        assert!(
+            !r_par.issues.iter().any(|i| i.code == "TRACK_SELF_CROSSING"),
+            "多圈平行浅角漂移不应报自交：{:?}",
+            r_par.lines()
+        );
+
+        // ④ 15m 线段垂直穿场（~90°）：捕获自由模式真 8 字穿场
+        let short_cross = vec![
+            xy(0, 0.0, 0.0),
+            xy(1, 16.0, 16.0),
+            xy(2, 32.0, 16.0),
+            xy(3, 16.0, 0.0),
+            xy(4, 0.0, 16.0),
+        ];
+        let c_short = Check {
+            points: &short_cross,
+            ..c
+        };
+        let r_short = inspect(&c_short);
+        assert!(
+            r_short
+                .issues
+                .iter()
+                .any(|i| i.code == "TRACK_SELF_CROSSING" && i.level == Level::Warn),
+            "15m 线段 90° 穿场应报自交：{:?}",
+            r_short.lines()
+        );
+
+        // ⑤ 多圈弯道错半步采样与 GPS 漂移（单段交角 ~46°，局部 3 段方向 ~30°）：不报自交
+        let bend_overlap = vec![
+            xy(0, -12.4, 1.6),
+            xy(1, 0.0, 0.0),
+            xy(2, 12.9, 0.0),
+            xy(3, 22.6, 7.1),
+            xy(4, 28.0, 20.0),
+            xy(5, 10.0, 35.0),
+            xy(6, -25.0, 18.0),
+            xy(7, -20.0, -6.0),
+            xy(8, -5.5, -7.3),
+            xy(9, 6.6, -2.8),
+            xy(10, 15.8, 6.7),
+            xy(11, 24.3, 17.0),
+        ];
+        let c_bend = Check {
+            points: &bend_overlap,
+            ..c
+        };
+        let r_bend = inspect(&c_bend);
+        assert!(
+            !r_bend
+                .issues
+                .iter()
+                .any(|i| i.code == "TRACK_SELF_CROSSING"),
+            "多圈弯道错半步采样不应报自交：{:?}",
+            r_bend.lines()
+        );
+
+        // ⑥ 路径中段 0.4m 驻停抖动与弯道顶点 0.7m 擦边：不报自交
+        let pause_and_apex = vec![
+            xy(0, -12.4, 2.2),
+            xy(1, 0.0, 0.0),
+            xy(2, 15.6, 6.0),
+            xy(3, 23.8, 23.7),
+            xy(4, 23.4, 23.7),
+            xy(5, 10.0, 38.0),
+            xy(6, -15.0, 30.0),
+            xy(7, -20.9, 25.9),
+            xy(8, -15.2, 8.2),
+            xy(9, 2.7, 0.4),
+            xy(10, 14.5, 3.8),
+        ];
+        let c_apex = Check {
+            points: &pause_and_apex,
+            ..c
+        };
+        let r_apex = inspect(&c_apex);
+        assert!(
+            !r_apex
+                .issues
+                .iter()
+                .any(|i| i.code == "TRACK_SELF_CROSSING"),
+            "驻停抖动或弯道顶点 0.7m 擦边不应报自交：{:?}",
+            r_apex.lines()
+        );
+
+        // ⑦ 多圈窄弯道叠加掉点弦（第 2 圈在弯顶前掉点拉出 25m 弦切过第 1 圈）：
+        // 两圈仍贴合在同一条弯道上，局部折线间距 < 5m，不应报自交
+        let dropped_corner_laps = vec![
+            xy(0, 12.0, 48.0),
+            xy(1, 5.0, 62.0),
+            xy(2, -4.8, 79.4),
+            xy(3, -20.3, 81.9),
+            xy(4, -33.0, 74.0),
+            xy(5, -35.0, 40.0),
+            xy(6, 10.0, 40.0),
+            xy(7, 13.0, 50.0),
+            xy(8, 6.7, 61.5),
+            xy(9, -8.3, 82.2),
+            xy(10, -33.3, 78.0),
+            xy(11, -36.0, 58.0),
+        ];
+        let c_drop = Check {
+            points: &dropped_corner_laps,
+            ..c
+        };
+        let r_drop = inspect(&c_drop);
+        assert!(
+            !r_drop
+                .issues
+                .iter()
+                .any(|i| i.code == "TRACK_SELF_CROSSING"),
+            "多圈窄弯道掉点弦不应报自交：{:?}",
+            r_drop.lines()
         );
     }
 
