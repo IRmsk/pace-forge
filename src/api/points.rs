@@ -79,6 +79,15 @@ pub fn url_sign(url: &str) -> String {
     crate::crypto::hex_lower(&hasher.finalize())
 }
 
+/// 将内部 BD-09 锚点转换为点位接口所需的 GCJ-02 坐标。
+///
+/// 实机核对：`/api/v560/get/1/distance/{d}` 按高德 GCJ-02 口径检索附近打卡点，
+/// 需先从内部 BD-09 转换回 GCJ-02，再写入请求体 `latitude`/`longitude` 与 `runec`。
+#[must_use]
+pub(crate) fn request_coords_gcj(bd_lat: f64, bd_lon: f64) -> (f64, f64) {
+    super::coord::bd09_to_gcj02(bd_lat, bd_lon)
+}
+
 /// 构造 `runec` 载荷。
 ///
 /// 明文 = `{uid}{lon:.6}{lat:.6}{整秒ms}`
@@ -141,15 +150,16 @@ pub fn fetch_points_at_distance(
         .cloned()
         .unwrap_or_else(|| "0".into());
 
+    let (req_lat, req_lon) = request_coords_gcj(lat, lon);
     let url = format!("{}{}", hosts::RUN, points_path(distance_m));
     let start_ms = now_ms();
-    let runec_plain = runec_plain(&uid, lon, lat, start_ms);
+    let runec_plain = runec_plain(&uid, req_lon, req_lat, start_ms);
     let env = seal_with_order(&runec_plain, OuterOrder::Observed)?;
 
     let mut body = json!({
         "sportType": 4,
-        "longitude": lon,
-        "latitude": lat,
+        "longitude": req_lon,
+        "latitude": req_lat,
         "sign": url_sign(&url),
         "uuid": super::client::uuid_v4(),
         "selectedUnid": unid,
@@ -347,7 +357,10 @@ pub fn fetch_points_cached_at(
     run_area_id: Option<&str>,
     fallback_distance_m: Option<i64>,
 ) -> Result<PointsContext, Error> {
-    let key = |d: i64| format!("{}:{lat:.4},{lng:.4}:d{d}", run_area_id.unwrap_or("-"));
+    let creds = client.credentials();
+    let uid = creds.and_then(|c| c.uid.as_deref());
+    let unid = creds.and_then(|c| c.unid.as_deref());
+    let key = |d: i64| cache_key(uid, unid, run_area_id, lat, lng, d);
     let read = |k: &str| -> Option<PointsContext> {
         CACHE
             .lock()
@@ -383,6 +396,19 @@ pub fn fetch_points_cached_at(
         write(&k2, &ctx2);
     }
     Ok(ctx2)
+}
+
+/// 构造按账号与学校隔离的点位缓存键。
+fn cache_key(
+    uid: Option<&str>,
+    unid: Option<&str>,
+    area: Option<&str>,
+    lat: f64,
+    lng: f64,
+    distance: i64,
+) -> String {
+    serde_json::to_string(&(uid, unid, area, format!("{lat:.4},{lng:.4}"), distance))
+        .unwrap_or_default()
 }
 
 /// 手动清缓存（换围栏时用，或者排查「点位怎么和上次不一样」）。
@@ -552,5 +578,31 @@ mod tests {
         assert_eq!(points_path(-5), "/api/v560/get/1/distance/1");
         // 默认常量必须与 distance/1 一致，否则缓存 key 与真实请求会对不上
         assert_eq!(points_path(1), POINTS_PATH);
+    }
+
+    #[test]
+    fn request_coords_converts_bd09_to_gcj02() {
+        let gcj_in = (30.572_800_f64, 104.066_800_f64);
+        let bd = super::super::coord::gcj02_to_bd09(gcj_in.0, gcj_in.1);
+        let req = request_coords_gcj(bd.0, bd.1);
+        let roundtrip_err_m = crate::track::geo::distance(gcj_in, req);
+        assert!(
+            roundtrip_err_m < 2.0,
+            "BD-09 锚点转回 GCJ-02 后偏差 {roundtrip_err_m:.2}m，应回到原始 GCJ-02 位置"
+        );
+        let shift_from_bd_m = crate::track::geo::distance(bd, req);
+        assert!(
+            shift_from_bd_m > 300.0,
+            "国内坐标 BD-09→GCJ-02 应有数百米级修正，实测 {shift_from_bd_m:.1}m"
+        );
+    }
+
+    #[test]
+    fn cache_key_isolates_accounts_and_schools() {
+        let a = cache_key(Some("1001"), Some("200"), Some("1"), 30.5728, 104.0668, 1);
+        let b = cache_key(Some("1002"), Some("200"), Some("1"), 30.5728, 104.0668, 1);
+        let c = cache_key(Some("1001"), Some("201"), Some("1"), 30.5728, 104.0668, 1);
+        assert_ne!(a, b, "不同 uid 在同位置不应共享点位缓存");
+        assert_ne!(a, c, "不同 unid 在同位置不应共享点位缓存");
     }
 }

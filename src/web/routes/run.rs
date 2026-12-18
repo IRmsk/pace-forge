@@ -262,17 +262,7 @@ fn respond_online(
         .collect();
 
     let passed = cps.iter().filter(|c| c["passed"] == true).count();
-    let step = (o.track.len() / 300).max(1);
-    let coords: Vec<Value> = o
-        .track
-        .iter()
-        .step_by(step)
-        // 底图是高德（GCJ-02 网格），轨迹点也要转过去才和瓦片对齐
-        .map(|t| {
-            let (gl, go) = crate::api::coord::bd09_to_gcj02(t.lat, t.lon);
-            json!([gl, go])
-        })
-        .collect();
+    let coords = track_coords_gcj(&o.track, 300);
 
     let ac = {
         let c: Vec<f64> = o
@@ -499,14 +489,8 @@ fn respond_local(
         actual_length_m: real_len as f64,
     };
 
-    // 轨迹点抽稀给前端画图（全量 400+ 点没必要都传）
-    let step = (track.points.len() / 200).max(1);
-    let coords: Vec<serde_json::Value> = track
-        .points
-        .iter()
-        .step_by(step)
-        .map(|p| json!([p.lat, p.lon]))
-        .collect();
+    // 轨迹点抽稀并转为高德 GCJ-02 坐标供前端底图绘制
+    let coords = track_coords_gcj(&track.points, 200);
 
     let bucket_count = (total_sec / 10).max(1);
     let issues: Vec<String> = report.lines();
@@ -563,6 +547,19 @@ fn respond_local(
 // ---------- 记分跑：学期进度 ----------
 
 // ---------- 账号管理 ----------
+
+/// 将内部 BD-09 轨迹抽稀并转为 GCJ-02 坐标数组，供高德底图展示。
+fn track_coords_gcj(points: &[crate::track::TrackPoint], max_points: usize) -> Vec<Value> {
+    let step = (points.len() / max_points.max(1)).max(1);
+    points
+        .iter()
+        .step_by(step)
+        .map(|t| {
+            let (gl, go) = crate::api::coord::bd09_to_gcj02(t.lat, t.lon);
+            json!([gl, go])
+        })
+        .collect()
+}
 
 /// 解析手绘轨迹。
 ///
@@ -789,7 +786,7 @@ pub(crate) fn handle_run(
 
 #[cfg(test)]
 mod tests {
-    use super::{CenterSource, center_source, input_to_bd09};
+    use super::{CenterSource, center_source, input_to_bd09, track_coords_gcj};
     use crate::api::coord::{bd09_to_gcj02, gcj02_to_bd09};
     use crate::track::geo::distance;
     use crate::web::dto::run::PlanForm;
@@ -844,6 +841,27 @@ mod tests {
             p.1,
             ba,
             bo
+        );
+    }
+
+    #[test]
+    fn track_coords_gcj_converts_bd09_points() {
+        let gcj_in = (30.572_800_f64, 104.066_800_f64);
+        let (bd_lat, bd_lon) = gcj02_to_bd09(gcj_in.0, gcj_in.1);
+        let pts = vec![crate::track::TrackPoint {
+            lat: bd_lat,
+            lon: bd_lon,
+            time_ms: 0,
+        }];
+        let out = track_coords_gcj(&pts, 200);
+        assert_eq!(out.len(), 1);
+        let pair = out[0].as_array().unwrap();
+        let got = (pair[0].as_f64().unwrap(), pair[1].as_f64().unwrap());
+        let err_m = distance(gcj_in, got);
+        assert!(err_m < 2.0, "预览坐标应回到原始 GCJ-02，偏差 {err_m:.2}m");
+        assert!(
+            distance((bd_lat, bd_lon), got) > 300.0,
+            "预览坐标不应原样返回 BD-09"
         );
     }
 
