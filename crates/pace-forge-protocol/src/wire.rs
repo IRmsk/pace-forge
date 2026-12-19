@@ -198,10 +198,47 @@ pub struct PointWire {
 
 impl PointWire {
     /// 转成报文里的 JSON 值。
+    ///
+    /// `NaN`/`±Inf` 会被 `serde_json` 静默序列化成 `null`，这里先扫一遍并打到
+    /// stderr；序列化本身失败也一样留日志，不无声吐一个 `null` 回去。
     #[must_use]
     pub fn to_value(&self) -> serde_json::Value {
-        serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+        let bad = non_finite_fields(&[
+            ("avgSpeed", self.avg_speed.0),
+            ("bdA", self.bd_a),
+            ("bdD", self.bd_d),
+            ("bdS", self.bd_s.0),
+            ("dtr", self.dtr),
+            ("gLat", self.g_lat),
+            ("gLng", self.g_lng),
+            ("lat", self.lat),
+            ("lng", self.lng),
+            ("radius", self.radius),
+            ("speed", self.speed.0),
+            ("stepDistance", self.step_distance),
+            ("totalDis", self.total_dis),
+            ("validDis", self.valid_dis),
+        ]);
+        if !bad.is_empty() {
+            eprintln!(
+                "[wire] PointWire 含非有限浮点字段（序列化后会变成 null）: {}",
+                bad.join(", ")
+            );
+        }
+        serde_json::to_value(self).unwrap_or_else(|e| {
+            eprintln!("[wire] PointWire 序列化失败，回退为 null: {e}");
+            serde_json::Value::Null
+        })
     }
+}
+
+/// 找出值为 NaN/±Inf 的字段名，供 `to_value` 落日志。
+fn non_finite_fields(fields: &[(&'static str, f64)]) -> Vec<&'static str> {
+    fields
+        .iter()
+        .filter(|(_, v)| !v.is_finite())
+        .map(|(name, _)| *name)
+        .collect()
 }
 
 /// `save/record` 的报文主体（真机 52 个字段）。
@@ -318,10 +355,20 @@ pub struct SubmitBodyWire {
 }
 
 impl SubmitBodyWire {
-    /// 转成报文里的 JSON 值。
+    /// 转成报文里的 JSON 值。非有限浮点同样先报出来再序列化（见 `PointWire::to_value`）。
     #[must_use]
     pub fn to_value(&self) -> serde_json::Value {
-        serde_json::to_value(self).unwrap_or(serde_json::Value::Null)
+        let bad = non_finite_fields(&[("latitude", self.latitude), ("longitude", self.longitude)]);
+        if !bad.is_empty() {
+            eprintln!(
+                "[wire] SubmitBodyWire 含非有限浮点字段（序列化后会变成 null）: {}",
+                bad.join(", ")
+            );
+        }
+        serde_json::to_value(self).unwrap_or_else(|e| {
+            eprintln!("[wire] SubmitBodyWire 序列化失败，回退为 null: {e}");
+            serde_json::Value::Null
+        })
     }
 }
 
@@ -403,6 +450,22 @@ mod tests {
         assert_eq!(v["avgSpeed"], serde_json::json!(3.28));
         assert_eq!(v["bdS"], serde_json::json!(3.25));
         assert_eq!(v["type"], serde_json::json!(0));
+    }
+
+    #[test]
+    fn non_finite_fields_are_flagged() {
+        let bad = non_finite_fields(&[
+            ("a", 1.0),
+            ("b", f64::NAN),
+            ("c", f64::NEG_INFINITY),
+            ("d", f64::INFINITY),
+            ("e", 2.0),
+        ]);
+        assert_eq!(bad, vec!["b", "c", "d"]);
+        assert_eq!(
+            non_finite_fields(&[("ok", 0.0), ("ok2", -1.5)]),
+            Vec::<&str>::new()
+        );
     }
 
     /// `null` 字段必须仍在报文里（真机 serializeNulls），不能因为 `Option`
