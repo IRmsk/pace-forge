@@ -243,23 +243,23 @@ pub fn parse_goal(v: &Value) -> SemesterGoal {
             "semesterTargetDis",
             "selDistance",
         ]),
-        target_count: crate::number::f64_to_i64(num(&[
+        target_count: crate::number::trunc_to_i64(num(&[
             "targetCount",
             "semesterTargetCount",
             "selCount",
         ]))
         .unwrap_or(0),
-        begin_ms: crate::number::f64_to_i64(num(&["startDate", "beginTime", "startTime"]))
+        begin_ms: crate::number::trunc_to_i64(num(&["startDate", "beginTime", "startTime"]))
             .unwrap_or(0),
-        end_ms: crate::number::f64_to_i64(num(&["endDate", "endTime", "stopTime"])).unwrap_or(0),
+        end_ms: crate::number::trunc_to_i64(num(&["endDate", "endTime", "stopTime"])).unwrap_or(0),
         sname: d
             .get("sname")
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_string(),
         valid_dis: num(&["semesterValid"]),
-        goal_method: crate::number::f64_to_i64(num(&["goalMethod"])).unwrap_or(0),
-        sid: crate::number::f64_to_i64(num(&["sid"])).unwrap_or(0),
+        goal_method: crate::number::trunc_to_i64(num(&["goalMethod"])).unwrap_or(0),
+        sid: crate::number::trunc_to_i64(num(&["sid"])).unwrap_or(0),
         raw: d.clone(),
     }
 }
@@ -331,6 +331,23 @@ pub fn derived_count(client: &Client, begin_ms: i64, end_ms: i64) -> Result<(usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 服务端字段带小数时截断取整，不能因为「不是整数」静默变成 0。
+    #[test]
+    fn decimal_goal_fields_truncate() {
+        let g = parse_goal(&json!({"data": {
+            "sid": 88.9,
+            "startDate": 1_793_548_800_000.7,
+            "endDate": 1_796_227_199_000.2,
+            "targetCount": 5.9,
+            "goalMethod": 2.2
+        }}));
+        assert_eq!(g.sid, 88);
+        assert_eq!(g.begin_ms, 1_793_548_800_000);
+        assert_eq!(g.end_ms, 1_796_227_199_000);
+        assert_eq!(g.target_count, 5);
+        assert_eq!(g.goal_method, 2);
+    }
 
     #[test]
     fn parses_summary() {

@@ -181,7 +181,7 @@ pub fn parse_records(v: &Value) -> Vec<RunRecord> {
             }
             let distance_m = num(r, &["totalDis", "distance", "totalDistance", "dis"])?;
             let duration_sec = num(r, &["totalTime", "duration", "useTime"])
-                .and_then(crate::number::f64_to_i64)
+                .and_then(crate::number::trunc_to_i64)
                 .unwrap_or(0);
             let track = r
                 .get("points")
@@ -190,7 +190,7 @@ pub fn parse_records(v: &Value) -> Vec<RunRecord> {
                 .map(parse_track)
                 .unwrap_or_default();
             Some(RunRecord {
-                start_ms: crate::number::f64_to_i64(start).unwrap_or(0),
+                start_ms: crate::number::trunc_to_i64(start).unwrap_or(0),
                 distance_m,
                 duration_sec,
                 track,
@@ -272,7 +272,7 @@ pub fn parse_local_records(value: &Value) -> Result<LocalRecordImport, Error> {
         };
         let duration_sec = match num(row, &["totalTime", "duration", "useTime"]) {
             Some(duration) if (1.0..i64::MAX as f64).contains(&duration) => {
-                crate::number::f64_to_i64(duration).unwrap_or(0)
+                crate::number::trunc_to_i64(duration).unwrap_or(0)
             }
             _ => {
                 issue("用时缺失或无效，此条不参加配速统计");
@@ -295,7 +295,7 @@ pub fn parse_local_records(value: &Value) -> Result<LocalRecordImport, Error> {
             None => Vec::new(),
         };
         result.records.push(RunRecord {
-            start_ms: crate::number::f64_to_i64(start_ms).unwrap_or(0),
+            start_ms: crate::number::trunc_to_i64(start_ms).unwrap_or(0),
             distance_m,
             duration_sec,
             track,
@@ -470,6 +470,23 @@ pub fn max_pair_overlap(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 服务端/导入数据给带小数的戳或时长时向零截断，不能整条静默归 0。
+    #[test]
+    fn decimal_timestamps_and_durations_truncate_instead_of_dropping() {
+        let v = serde_json::json!([{
+            "startTime": 1_700_000_000_123.9,
+            "totalDis": 1500,
+            "totalTime": 600.8
+        }]);
+        let recs = parse_records(&v);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].start_ms, 1_700_000_000_123);
+        assert_eq!(recs[0].duration_sec, 600);
+        let imp = parse_local_records(&v).unwrap();
+        assert_eq!(imp.records[0].start_ms, 1_700_000_000_123);
+        assert_eq!(imp.records[0].duration_sec, 600);
+    }
 
     /// 59.6 秒要进位成 `1'00"`，不是 `0'60"`。
     #[test]
