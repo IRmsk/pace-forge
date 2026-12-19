@@ -99,12 +99,15 @@ pub fn current_proxy() -> Option<String> {
     (!p.is_empty()).then_some(p)
 }
 
+#[derive(Clone)]
 struct Probe {
     ip: String,
     source: &'static str,
 }
 
-static CACHE: OnceLock<Mutex<Option<(Probe, Instant)>>> = OnceLock::new();
+type CacheSlot = Mutex<Option<(Probe, Instant)>>;
+
+static CACHE: OnceLock<CacheSlot> = OnceLock::new();
 const TTL: Duration = Duration::from_secs(300);
 
 /// 代理地址校验，返回可直接建的描述。
@@ -376,21 +379,49 @@ fn probe_once() -> Option<Probe> {
 /// 代理的出口，不是这台机器的」。
 pub fn cached_json() -> Value {
     let lock = CACHE.get_or_init(|| Mutex::new(None));
-    let mut g = lock
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let fresh = g
-        .as_ref()
-        .is_some_and(|(p, t)| t.elapsed() < TTL && !p.ip.is_empty());
-    if !fresh {
-        let probed = probe_once();
-        *g = probed.map(|p| (p, Instant::now()));
-    }
-    let proxy = proxy_description();
-    match &*g {
-        Some((p, _)) => json!({ "ok": true, "ip": p.ip, "source": p.source, "proxy": proxy }),
+    let current = cache_get_or_probe(lock, TTL, probe_once);
+    cached_payload(current.as_ref(), proxy_description())
+}
+
+fn cached_payload(p: Option<&Probe>, proxy: Option<String>) -> Value {
+    match p {
+        Some(p) => json!({ "ok": true, "ip": p.ip, "source": p.source, "proxy": proxy }),
         None => json!({ "ok": false, "proxy": proxy }),
     }
+}
+
+/// 取缓存；过期或为空时**在锁外**探测，探测完再上锁更新。
+///
+/// 原来整个探测过程（最长两个 5 秒超时）都攥着全局锁，并发自检请求只能
+/// 排队等；现在锁只保护缓存槽本身的读写。
+fn cache_get_or_probe(
+    slot: &CacheSlot,
+    ttl: Duration,
+    probe: impl FnOnce() -> Option<Probe>,
+) -> Option<Probe> {
+    let fresh = |g: &Option<(Probe, Instant)>| {
+        g.as_ref()
+            .is_some_and(|(p, t)| t.elapsed() < ttl && !p.ip.is_empty())
+    };
+    {
+        let g = slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if fresh(&g) {
+            return g.as_ref().map(|(p, _)| p.clone());
+        }
+    }
+    let probed = probe();
+    let mut g = slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(p) = probed {
+        *g = Some((p, Instant::now()));
+    } else if !fresh(&g) {
+        // 探测失败：不保留过期条目；但若期间别的线程已刷新过，别把新值清掉。
+        *g = None;
+    }
+    g.as_ref().map(|(p, _)| p.clone())
 }
 
 #[cfg(test)]
@@ -455,29 +486,67 @@ mod tests {
         assert!(city_mismatch("阿克苏地区", "乌鲁木齐市"));
     }
 
+    fn mock_probe(ip: &str, source: &'static str) -> Option<Probe> {
+        Some(Probe {
+            ip: ip.to_string(),
+            source,
+        })
+    }
+
     /// 代理配置在缓存响应里要有独立字段，且有值时不可能是空串。
     #[test]
     fn cache_reports_proxy_shape() {
-        let v = cached_json();
-        assert!(
-            v.get("proxy").is_some(),
-            "proxy 字段必须在（未设为 null）: {v}"
+        let hit = cached_payload(
+            mock_probe("203.0.113.7", "mock").as_ref(),
+            Some("http://127.0.0.1:7890（提交走此出口）".into()),
         );
-        if let Some(p) = v["proxy"].as_str() {
-            assert!(!p.is_empty());
-        }
+        assert_eq!(hit["ok"], json!(true));
+        assert_eq!(hit["ip"], json!("203.0.113.7"));
+        assert!(hit["proxy"].as_str().is_some_and(|p| !p.is_empty()));
+        let miss = cached_payload(None, None);
+        assert_eq!(miss["ok"], json!(false));
+        assert!(miss.get("proxy").is_some(), "未设代理时也要保留 proxy:null");
     }
 
+    /// 探测必须在缓存锁外执行，否则并发自检会串行排队。
     #[test]
-    fn cache_shape_is_stable() {
-        // 只看形状，不真发请求（测试机不一定有外网）：ok:false 分支。
-        // （真发过请求的环境里缓存已被填充，这里不覆盖全局缓存，
-        //  改成校验字段集合而不是值。）
-        let v = cached_json();
-        assert!(v.get("ok").is_some(), "必须有 ok 字段: {v}");
-        if v["ok"].as_bool().unwrap_or(false) {
-            assert!(v["ip"].is_string() && !v["ip"].as_str().unwrap().is_empty());
-            assert!(v["source"].is_string());
+    fn cache_probes_without_holding_the_lock() {
+        let slot: CacheSlot = Mutex::new(None);
+        let got = cache_get_or_probe(&slot, TTL, || {
+            assert!(
+                slot.try_lock().is_ok(),
+                "probe() 运行时缓存锁必须处于释放状态"
+            );
+            mock_probe("203.0.113.7", "mock")
+        });
+        assert_eq!(got.map(|p| p.ip), Some("203.0.113.7".to_string()));
+    }
+
+    /// 命中未过期缓存不再探测；过期后重新探测；失败时清掉过期条目。
+    #[test]
+    fn cache_reuses_fresh_entries_and_clears_stale_on_failure() {
+        let slot: CacheSlot = Mutex::new(None);
+        let first = cache_get_or_probe(&slot, TTL, || mock_probe("203.0.113.7", "mock"));
+        assert_eq!(first.as_ref().map(|p| p.ip.as_str()), Some("203.0.113.7"));
+
+        let second = cache_get_or_probe(&slot, TTL, || panic!("未过期缓存不应再探测"));
+        assert_eq!(second.as_ref().map(|p| p.source), Some("mock"));
+
+        {
+            let mut g = slot.lock().unwrap();
+            let (p, _) = g.take().unwrap();
+            *g = Some((p, Instant::now() - TTL - Duration::from_secs(1)));
         }
+        let third = cache_get_or_probe(&slot, TTL, || mock_probe("198.51.100.2", "mock2"));
+        assert_eq!(third.as_ref().map(|p| p.ip.as_str()), Some("198.51.100.2"));
+
+        {
+            let mut g = slot.lock().unwrap();
+            let (p, _) = g.take().unwrap();
+            *g = Some((p, Instant::now() - TTL - Duration::from_secs(1)));
+        }
+        let gone = cache_get_or_probe(&slot, TTL, || None);
+        assert!(gone.is_none());
+        assert!(slot.lock().unwrap().is_none(), "探测失败不应留下过期条目");
     }
 }
