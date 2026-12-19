@@ -134,14 +134,18 @@ pub fn run() -> Result<(), Error> {
         .with_browser_accelerator_keys(false)
         // 只让本地控制台在窗口内导航；页脚的作者/项目链接交给默认浏览器，
         // 否则窗口会被 GitHub 顶掉且没有后退按钮。
-        .with_navigation_handler(|url| {
-            if url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
-                return true;
+        .with_navigation_handler({
+            let local_addr = addr.clone();
+            move |url| {
+                // 精确比对 host+端口，不用前缀匹配（127.0.0.1.evil.com 会混进来）。
+                if web::is_local_console_url(&url, &local_addr) {
+                    return true;
+                }
+                let _ = std::process::Command::new("rundll32")
+                    .args(["url.dll,FileProtocolHandler", url.as_str()])
+                    .spawn();
+                false
             }
-            let _ = std::process::Command::new("rundll32")
-                .args(["url.dll,FileProtocolHandler", url.as_str()])
-                .spawn();
-            false
         })
         .build(&window)
         .map_err(|e| {

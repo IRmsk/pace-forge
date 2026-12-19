@@ -117,6 +117,33 @@ pub(super) fn percent_encode(s: &str) -> String {
     out
 }
 
+/// 是否为本地控制台自身的 URL：只认 `http://`，host 只有 `127.0.0.1` /
+/// `localhost`，并且端口必须与本次实际监听的端口完全一致。
+///
+/// 桌面窗口的导航白名单用它。原先写成 `url.starts_with("http://127.0.0.1")`，
+/// `http://127.0.0.1.evil.com/` 这类独立域名也能混进 WebView（虽然拿不到
+/// 凭据/token，但窗口会被外部页面接管）；`http://127.0.0.1:port@evil.com`
+/// 这种 userinfo 写法也要一并拒掉。
+#[cfg_attr(not(all(windows, feature = "desktop")), allow(dead_code))]
+pub(crate) fn is_local_console_url(url: &str, local_addr: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h, p),
+        None => (authority, ""),
+    };
+    let (_, local_port) = local_addr.rsplit_once(':').unwrap_or((local_addr, ""));
+    if local_port.is_empty() || port != local_port {
+        return false;
+    }
+    host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost")
+}
+
 pub(super) fn host_short(host: &str) -> String {
     host.trim_start_matches("https://")
         .trim_start_matches("http://")
@@ -213,7 +240,7 @@ pub(super) fn respond_static(
 
 #[cfg(test)]
 mod tests {
-    use super::url_decode;
+    use super::{is_local_console_url, url_decode};
 
     #[test]
     fn decodes_space_plus_and_percent() {
@@ -225,5 +252,46 @@ mod tests {
         // 坏的转义原样留着，不 panic
         assert_eq!(url_decode("100%"), "100%");
         assert_eq!(url_decode("%zz"), "%zz");
+    }
+
+    /// 桌面导航白名单：前缀匹配会被 127.0.0.1.evil.com 绕过，必须精确比对 host+端口。
+    #[test]
+    fn local_console_url_requires_exact_host_and_port() {
+        let local = "127.0.0.1:43210";
+        assert!(is_local_console_url("http://127.0.0.1:43210/", local));
+        assert!(is_local_console_url(
+            "http://127.0.0.1:43210/run?x=1#y",
+            local
+        ));
+        assert!(is_local_console_url("http://localhost:43210/", local));
+        assert!(!is_local_console_url(
+            "http://127.0.0.1.evil.com:43210/",
+            local
+        ));
+        assert!(!is_local_console_url(
+            "http://127.0.0.1:43210.evil.com/",
+            local
+        ));
+        assert!(!is_local_console_url(
+            "http://localhost.evil.com:43210/",
+            local
+        ));
+        assert!(
+            !is_local_console_url("http://127.0.0.1:43211/", local),
+            "端口不同不能放行"
+        );
+        assert!(
+            !is_local_console_url("http://127.0.0.1/", local),
+            "缺端口不能放行"
+        );
+        assert!(!is_local_console_url("https://127.0.0.1:43210/", local));
+        assert!(!is_local_console_url(
+            "http://127.0.0.1:43210@evil.com/",
+            local
+        ));
+        assert!(!is_local_console_url(
+            "http://evil.com/?u=http://127.0.0.1:43210",
+            local
+        ));
     }
 }

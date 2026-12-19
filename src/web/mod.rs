@@ -30,6 +30,8 @@ use tiny_http::{Method, Response, Server};
 use crate::api::session;
 use crate::error::{Error, ErrorKind};
 use crate::web::console_auth::{auth_token, check_auth, origin_matches_host};
+#[cfg(all(windows, feature = "desktop"))]
+pub(crate) use crate::web::http::is_local_console_url;
 use crate::web::http::{
     header, json_err, json_err_code, json_err_kind, json_ok, query_param, read_json, respond_json,
     respond_static,
