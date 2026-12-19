@@ -380,10 +380,10 @@ fn probe_once() -> Option<Probe> {
 pub fn cached_json() -> Value {
     let lock = CACHE.get_or_init(|| Mutex::new(None));
     let current = cache_get_or_probe(lock, TTL, probe_once);
-    cached_payload(current.as_ref(), proxy_description())
+    cached_payload(current.as_ref(), proxy_description().as_deref())
 }
 
-fn cached_payload(p: Option<&Probe>, proxy: Option<String>) -> Value {
+fn cached_payload(p: Option<&Probe>, proxy: Option<&str>) -> Value {
     match p {
         Some(p) => json!({ "ok": true, "ip": p.ip, "source": p.source, "proxy": proxy }),
         None => json!({ "ok": false, "proxy": proxy }),
@@ -486,19 +486,26 @@ mod tests {
         assert!(city_mismatch("阿克苏地区", "乌鲁木齐市"));
     }
 
-    fn mock_probe(ip: &str, source: &'static str) -> Option<Probe> {
-        Some(Probe {
+    fn mock_probe(ip: &str, source: &'static str) -> Probe {
+        Probe {
             ip: ip.to_string(),
             source,
-        })
+        }
+    }
+
+    /// `Instant` 减过长的 `Duration` 会 panic，测试里统一走 `checked_sub`。
+    fn staleness_mark() -> Instant {
+        Instant::now()
+            .checked_sub(TTL + Duration::from_secs(1))
+            .expect("instant is old enough to subtract from")
     }
 
     /// 代理配置在缓存响应里要有独立字段，且有值时不可能是空串。
     #[test]
     fn cache_reports_proxy_shape() {
         let hit = cached_payload(
-            mock_probe("203.0.113.7", "mock").as_ref(),
-            Some("http://127.0.0.1:7890（提交走此出口）".into()),
+            Some(&mock_probe("203.0.113.7", "mock")),
+            Some("http://127.0.0.1:7890（提交走此出口）"),
         );
         assert_eq!(hit["ok"], json!(true));
         assert_eq!(hit["ip"], json!("203.0.113.7"));
@@ -517,7 +524,7 @@ mod tests {
                 slot.try_lock().is_ok(),
                 "probe() 运行时缓存锁必须处于释放状态"
             );
-            mock_probe("203.0.113.7", "mock")
+            Some(mock_probe("203.0.113.7", "mock"))
         });
         assert_eq!(got.map(|p| p.ip), Some("203.0.113.7".to_string()));
     }
@@ -526,7 +533,7 @@ mod tests {
     #[test]
     fn cache_reuses_fresh_entries_and_clears_stale_on_failure() {
         let slot: CacheSlot = Mutex::new(None);
-        let first = cache_get_or_probe(&slot, TTL, || mock_probe("203.0.113.7", "mock"));
+        let first = cache_get_or_probe(&slot, TTL, || Some(mock_probe("203.0.113.7", "mock")));
         assert_eq!(first.as_ref().map(|p| p.ip.as_str()), Some("203.0.113.7"));
 
         let second = cache_get_or_probe(&slot, TTL, || panic!("未过期缓存不应再探测"));
@@ -535,15 +542,15 @@ mod tests {
         {
             let mut g = slot.lock().unwrap();
             let (p, _) = g.take().unwrap();
-            *g = Some((p, Instant::now() - TTL - Duration::from_secs(1)));
+            *g = Some((p, staleness_mark()));
         }
-        let third = cache_get_or_probe(&slot, TTL, || mock_probe("198.51.100.2", "mock2"));
+        let third = cache_get_or_probe(&slot, TTL, || Some(mock_probe("198.51.100.2", "mock2")));
         assert_eq!(third.as_ref().map(|p| p.ip.as_str()), Some("198.51.100.2"));
 
         {
             let mut g = slot.lock().unwrap();
             let (p, _) = g.take().unwrap();
-            *g = Some((p, Instant::now() - TTL - Duration::from_secs(1)));
+            *g = Some((p, staleness_mark()));
         }
         let gone = cache_get_or_probe(&slot, TTL, || None);
         assert!(gone.is_none());
