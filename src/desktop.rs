@@ -75,10 +75,34 @@ impl Geometry {
     }
 }
 
-/// `%APPDATA%\pace-forge\window.json`，与账号库同一个目录，卸载时不删。
-fn state_path() -> Option<PathBuf> {
+/// `%APPDATA%\pace-forge`，窗口几何、启动错误日志都放这里，与账号库同一个
+/// 目录，卸载时不删。
+fn state_dir() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(base).join("pace-forge").join("window.json"))
+    Some(PathBuf::from(base).join("pace-forge"))
+}
+
+/// `%APPDATA%\pace-forge\window.json`。
+fn state_path() -> Option<PathBuf> {
+    Some(state_dir()?.join("window.json"))
+}
+
+/// 写桌面入口的启动错误日志。优先 `%APPDATA%\pace-forge\desktop-error.log`；
+/// APPDATA 缺失或目录不可写时退到系统临时目录。返回实际写成功的路径。
+///
+/// 之前写到当前工作目录的相对路径 `pace-forge-desktop-error.log`：双击启动时
+/// cwd 可能是 System32 或 Program Files，没有写权限，错误就直接丢了。
+pub fn write_error_log(text: &str) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(dir) = state_dir() {
+        if fs::create_dir_all(&dir).is_ok() {
+            candidates.push(dir.join("desktop-error.log"));
+        }
+    }
+    candidates.push(std::env::temp_dir().join("pace-forge-desktop-error.log"));
+    candidates
+        .into_iter()
+        .find(|path| fs::write(path, text).is_ok())
 }
 
 /// 启动控制台并打开窗口，窗口关闭时进程退出。

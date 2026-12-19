@@ -7,10 +7,13 @@
 
 fn main() {
     if let Err(e) = pace_forge::desktop::run() {
-        // 无控制台可打印，错误落到 exe 同目录的日志里，出问题能查。
+        // 无控制台可打印，错误落到 %APPDATA%\pace-forge\desktop-error.log
+        // （目录不可写时退到临时目录），出问题能查。
         let text = format!("桌面模式启动失败: {e}\n");
         eprintln!("{text}");
-        let _ = std::fs::write("pace-forge-desktop-error.log", text);
+        if pace_forge::desktop::write_error_log(&text).is_none() {
+            eprintln!("启动错误日志写入失败（APPDATA 与临时目录均不可写）");
+        }
         std::process::exit(1);
     }
 }
