@@ -817,7 +817,7 @@ fn truncate(s: &str, n: usize) -> String {
 /// 认出来就返回统一的说明，认不出返回 `None` 让调用方继续走原有逻辑。
 #[must_use]
 pub fn server_fault_hint(text: &str, status: u16) -> Option<String> {
-    let code_hit = text.contains("-10000");
+    let code_hit = has_server_fault_code(text);
     let reg_hit = text.contains("Forbid consumer") || text.contains("registry access list");
     if !code_hit && !reg_hit {
         return None;
@@ -830,6 +830,20 @@ pub fn server_fault_hint(text: &str, status: u16) -> Option<String> {
          用——等后端恢复即可。",
         truncate(text, 200)
     ))
+}
+
+/// 报文里是否真的带 `error=-10000` 这个错误码（精确匹配，不做子串匹配）。
+///
+/// JSON 能解析就看顶层 `error` 字段；包在纯文本里时按「数字/- 连续串」切词，
+/// 只认整段恰好等于 `-10000`，避免 `-100001`、时间戳之类误报。
+fn has_server_fault_code(text: &str) -> bool {
+    if let Ok(v) = serde_json::from_str::<Value>(text.trim())
+        && v.get("error").and_then(Value::as_i64) == Some(-10000)
+    {
+        return true;
+    }
+    text.split(|c: char| !(c.is_ascii_digit() || c == '-'))
+        .any(|tok| tok == "-10000")
 }
 
 /// 便捷方法：解析业务 JSON 并检查 `error` 字段。
@@ -994,6 +1008,12 @@ mod tests {
         assert!(server_fault_hint("plain ok", 200).is_none());
         // 明文 10000（不带负号）不是故障
         assert!(server_fault_hint(r#"{"error":10000}"#, 200).is_none());
+        // 错误码要精确匹配，不能是子串：-100001 不是 -10000
+        assert!(server_fault_hint(r#"{"error":-100001,"message":"x"}"#, 200).is_none());
+        assert!(server_fault_hint("upstream returned code -100001", 502).is_none());
+        assert!(server_fault_hint(r#"{"error":-20000}"#, 200).is_none());
+        // 纯文本里完整的 -10000 仍能认出
+        assert!(server_fault_hint("error=-10000 from gateway", 502).is_some());
     }
 
     #[test]
