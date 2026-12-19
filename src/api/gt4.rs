@@ -228,6 +228,13 @@ fn encrypt_data(pub_key: &rsa::RsaPublicKey, plaintext: &str) -> Result<String, 
     Ok(bytes_to_hex(&ct))
 }
 
+/// 验证码「用时」估算（毫秒）。原来写死 1887，每次提交一模一样，是明显的
+/// 指纹常量；取 1.2~2.6 秒的自然区间随机。
+fn passtime_ms() -> u64 {
+    use rand::RngExt;
+    rand::rng().random_range(1200..=2600u64)
+}
+
 /// w = hex(AES(plaintext)) + hex(RSA(str16))。
 fn get_w(
     set_left: usize,
@@ -236,20 +243,23 @@ fn get_w(
     pow_sign: &str,
     str16: &str,
 ) -> Result<String, Error> {
-    // lot_number 要按字节切 [6,14)、[7,11)、[26,30)；短报文直接切片会越界
-    // panic。先校验长度，不够就明确报错交给外层重试。
-    if lot_number.len() < 30 {
+    // lot_number 要按位置切 [6,14)、[7,11)、[26,30)。按字符切而不是按字节：
+    // 非 ASCII 字符的 UTF-8 字节跨边界时 `lot_number[a..b]` 会 panic。
+    let chars: Vec<char> = lot_number.chars().collect();
+    if chars.len() < 30 {
         return Err(ErrorKind::protocol(format!(
             "lot_number 长度 {} 不足 30，无法切片",
-            lot_number.len()
+            chars.len()
         )));
     }
     let pk = gee_rsa_public_key();
     let userresponse = set_left as f64 / 1.005_946_666_666_666_5 + 2.0;
-    let lf = |a: usize, b: usize| lot_number[a..b].to_string();
+    let passtime = passtime_ms();
+    let lf = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
     let plaintext = format!(
-        "{{\"setLeft\":{},\"passtime\":1887,\"userresponse\":{},\"device_id\":\"\",\"lot_number\":\"{}\",\"pow_msg\":\"{}\",\"pow_sign\":\"{}\",\"geetest\":\"captcha\",\"lang\":\"zh\",\"ep\":\"123\",\"biht\":\"1426265548\",\"gee_guard\":{{\"roe\":{{\"aup\":\"3\",\"sep\":\"3\",\"egp\":\"3\",\"auh\":\"3\",\"rew\":\"3\",\"snh\":\"3\",\"res\":\"3\",\"cdc\":\"3\"}}}},\"YciC\":\"P3Vn\",\"{}\":\"{}\",\"em\":{{\"ph\":0,\"cp\":0,\"ek\":\"11\",\"wd\":1,\"nt\":0,\"si\":0,\"sc\":0}}}}",
+        "{{\"setLeft\":{},\"passtime\":{},\"userresponse\":{},\"device_id\":\"\",\"lot_number\":\"{}\",\"pow_msg\":\"{}\",\"pow_sign\":\"{}\",\"geetest\":\"captcha\",\"lang\":\"zh\",\"ep\":\"123\",\"biht\":\"1426265548\",\"gee_guard\":{{\"roe\":{{\"aup\":\"3\",\"sep\":\"3\",\"egp\":\"3\",\"auh\":\"3\",\"rew\":\"3\",\"snh\":\"3\",\"res\":\"3\",\"cdc\":\"3\"}}}},\"YciC\":\"P3Vn\",\"{}\":\"{}\",\"em\":{{\"ph\":0,\"cp\":0,\"ek\":\"11\",\"wd\":1,\"nt\":0,\"si\":0,\"sc\":0}}}}",
         set_left,
+        passtime,
         userresponse,
         lot_number,
         pow_msg,
@@ -290,7 +300,10 @@ pub fn solve_gt4(captcha_id: &str, log: &mut dyn FnMut(&str)) -> Result<Value, E
             Err(e) => {
                 log(&format!("× [gt4] 第 {attempt} 次失败: {e}"));
                 last_err = e.to_string();
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                // 最后一次失败后直接返回，别白睡 2 秒。
+                if attempt < 5 {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
             }
         }
     }
@@ -471,6 +484,23 @@ mod tests {
     fn get_w_rejects_short_lot_number() {
         let short = "a1b2c3";
         assert!(get_w(123, short, "m", "s", "0123456789abcdef").is_err());
+    }
+
+    /// 含非 ASCII 字符的 lot_number 不能因 UTF-8 字节边界切片 panic。
+    #[test]
+    fn get_w_handles_multibyte_lot_number() {
+        let multibyte = "中文测试".repeat(10); // 40 个字符、>30 个字节
+        assert!(multibyte.len() > 30);
+        let w = get_w(123, &multibyte, "m", "s", "0123456789abcdef");
+        assert!(w.is_ok(), "按字符切分不应 panic/报错: {w:?}");
+    }
+
+    #[test]
+    fn passtime_is_in_a_plausible_range() {
+        for _ in 0..32 {
+            let p = passtime_ms();
+            assert!((1200..=2600).contains(&p), "passtime={p}");
+        }
     }
 
     /// PoW 达到次数上限必须放弃，不能死循环占满线程。
