@@ -320,6 +320,15 @@ fn respond_online(
 /// 离线预览：本地合成轨迹与报文，不联网。
 ///
 /// `handle_plan` 的两条路径之一（未登录、或在线预演失败后退回）。纯搬移。
+/// 离线预览里「完成区段」取全程的 90%。原实现走 `f64_to_i64`，乘积不是整数时
+/// 返回 `None` 兜底成 0，选区距离/时长就都是 0 了。
+fn preview_sel(total_distance_m: i64, total_sec: i64) -> (i64, i64) {
+    (
+        crate::number::round_to_i64(total_distance_m as f64 * 0.9).unwrap_or(0),
+        crate::number::round_to_i64(total_sec as f64 * 0.9).unwrap_or(0),
+    )
+}
+
 fn respond_local(
     request: tiny_http::Request,
     f: &PlanForm,
@@ -470,8 +479,8 @@ fn respond_local(
         total_steps: steps,
         start_time_ms: start_ms,
         stop_time_ms: start_ms + total_sec * 1000,
-        sel_distance_m: crate::number::f64_to_i64(real_len as f64 * 0.9).unwrap_or(0),
-        sel_run_time_sec: crate::number::f64_to_i64(total_sec as f64 * 0.9).unwrap_or(0),
+        sel_distance_m: preview_sel(real_len, total_sec).0,
+        sel_run_time_sec: preview_sel(real_len, total_sec).1,
         policy: "0".into(),
         run_area_id: 0,
         alt_range: None,
@@ -786,7 +795,7 @@ pub(crate) fn handle_run(
 
 #[cfg(test)]
 mod tests {
-    use super::{CenterSource, center_source, input_to_bd09, track_coords_gcj};
+    use super::{CenterSource, center_source, input_to_bd09, preview_sel, track_coords_gcj};
     use crate::api::coord::{bd09_to_gcj02, gcj02_to_bd09};
     use crate::track::geo::distance;
     use crate::web::dto::run::PlanForm;
@@ -800,6 +809,13 @@ mod tests {
     /// 1. `ringGcj` 的每个点都等于 `bd09_to_gcj02(ring)`（不是原样拷贝）；
     /// 2. 偏移量在百米量级——如果哪天有人把转换删了，位移会变成 0，
     ///    这条立刻红。
+    #[test]
+    fn preview_selection_rounds_instead_of_zeroing() {
+        // 100m × 0.9 = 90、13s × 0.9 = 11.7 → 12；小值不能被吃掉
+        assert_eq!(preview_sel(100, 13), (90, 12));
+        assert_eq!(preview_sel(5, 5), (5, 5));
+    }
+
     #[test]
     fn fence_ring_must_be_converted_to_gcj() {
         // 东北某平原校区一带（issue 里那位用户的学校）

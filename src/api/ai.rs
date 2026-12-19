@@ -136,7 +136,7 @@ pub fn record_fields(
             (2, ms.to_string(), ms, speed, (ms / 1000) as f64 * 0.2)
         }
         (2, AiMode::Count(reps)) => {
-            let ms = crate::number::f64_to_i64(reps as f64 * MS_PER_REP * jitter)
+            let ms = crate::number::round_to_i64(reps as f64 * MS_PER_REP * jitter)
                 .unwrap_or(0)
                 .max(MIN_DURATION_MS);
             let speed =
@@ -265,6 +265,15 @@ mod tests {
     fn seated_reach_has_zero_consume() {
         let v = record_fields(1, AiMode::Count(30), 16, 1.0, NOW, None, "u");
         assert_eq!(v["consume"], json!("0"));
+    }
+
+    /// 计时类的按次模式同样吃 jitter：乘积是小数时不能掉回 MIN_DURATION_MS。
+    #[test]
+    fn timed_count_keeps_fractional_jitter_duration() {
+        // 200 × 240ms × 1.05 = 50400ms（小数乘积）；旧实现返回 None→0 后掉到 30s 下限
+        let v = record_fields(2, AiMode::Count(200), 5, 1.05, NOW, None, "u");
+        assert_eq!(v["timeConsume"], json!(50_400));
+        assert_eq!(v["score"], json!("50400"));
     }
 
     #[test]

@@ -281,7 +281,7 @@ pub fn random_ago(now_ms: i64, dur_s: i64, r: f64) -> StartTime {
     };
     let span_ms = ((DEFAULT_AGO_MAX - DEFAULT_AGO_MIN) * 60_000) as f64;
     let start =
-        now_ms - DEFAULT_AGO_MIN * 60_000 - crate::number::f64_to_i64(r * span_ms).unwrap_or(0);
+        now_ms - DEFAULT_AGO_MIN * 60_000 - crate::number::trunc_to_i64(r * span_ms).unwrap_or(0);
     clamp(start, now_ms, dur_s)
 }
 
@@ -303,7 +303,7 @@ pub fn random_in_day(now_ms: i64, days_ago: i64, dur_s: i64, r: f64) -> Result<S
     let day = today - days_ago;
     let span_min = f64::from((RAND_HOUR_HI - RAND_HOUR_LO) * 60);
     let minute_of_day =
-        crate::number::f64_to_i64(f64::from(RAND_HOUR_LO) * 60.0 + r * span_min).unwrap_or(0);
+        crate::number::trunc_to_i64(f64::from(RAND_HOUR_LO) * 60.0 + r * span_min).unwrap_or(0);
     let local_target = day * 86_400_000 + minute_of_day * 60_000;
     let st = clamp(local_target - tz * 60_000, now_ms, dur_s);
     check_window(st.ms, now_ms)?;
@@ -482,6 +482,33 @@ mod tests {
             "落在 {hhmm}，不在 7-20 点"
         );
         assert!(format_ms(st.ms, 480).starts_with("2026-11-04"));
+    }
+
+    /// `r` 乘以跨度几乎总是小数：取整必须走 trunc，不能走要求整数的 f64_to_i64
+    /// （否则 unwrap_or(0) 会把分钟偏移吃掉，结果恒定 00:00）。
+    #[test]
+    fn random_in_day_fractional_r_stays_in_hour_window() {
+        let st = random_in_day(now(), 2, 600, 0.123).unwrap();
+        assert_eq!(format_hhmm(st.ms, 480), "08:35");
+        for r in [0.123, 0.333, 0.777, 0.999] {
+            let st = random_in_day(now(), 2, 600, r).unwrap();
+            let hhmm = format_hhmm(st.ms, 480);
+            let h: u32 = hhmm[..2].parse().unwrap();
+            assert!(
+                (RAND_HOUR_LO..RAND_HOUR_HI).contains(&h),
+                "r={r} 落在 {hhmm}，不在 7-20 点"
+            );
+        }
+    }
+
+    #[test]
+    fn random_ago_fractional_r_advances_past_minimum() {
+        let st = random_ago(now(), 600, 0.3);
+        let back = (now() - st.ms) / 60_000;
+        assert!(
+            (100..=115).contains(&back),
+            "r=0.3 应回溯约 111 分钟，实际 {back}"
+        );
     }
 
     #[test]
