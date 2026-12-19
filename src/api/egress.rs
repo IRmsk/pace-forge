@@ -423,7 +423,7 @@ mod tests {
 
     /// 只认 http:// 且必须带端口；带账号密码的明确拒绝，不静默剥。
     /// 护栏：除本文件外，生产代码里不许绕过 `egress::agent` 直接建客户端。
-    /// 裸 `ureq::get/post` 和自建 AgentBuilder 都会把出口代理与额外 CA 丢掉。
+    /// 裸 `ureq::get/post` 和自建 `AgentBuilder` 都会把出口代理与额外 CA 丢掉。
     #[test]
     fn no_http_client_bypasses_egress_agent() {
         fn walk(dir: &std::path::Path) {
