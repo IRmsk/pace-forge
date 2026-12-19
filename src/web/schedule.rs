@@ -2079,6 +2079,25 @@ fn validate_config(config: &mut ScheduleConfig) -> Result<(), String> {
         ) {
             return Err(format!("账号 {} 的跑法 {:?} 不认识", plan.uid, plan.mode));
         }
+        if !matches!(plan.run_mode, 1 | 2) {
+            return Err(format!(
+                "账号 {} 的 run_mode {} 不认识（只支持 1 计分 / 2 自由）",
+                plan.uid, plan.run_mode
+            ));
+        }
+        if !matches!(plan.sport_type, 1 | 4) {
+            return Err(format!(
+                "账号 {} 的 sport_type {} 不认识（只支持 1 记分跑 / 4 户外跑）",
+                plan.uid, plan.sport_type
+            ));
+        }
+        if !plan.pace_min.is_finite()
+            || !plan.pace_max.is_finite()
+            || !(2.0..=20.0).contains(&plan.pace_min)
+            || !(2.0..=20.0).contains(&plan.pace_max)
+        {
+            return Err(format!("账号 {} 的配速区间需在 2~20 分/公里之间", plan.uid));
+        }
         if plan.distance_lo <= 0.0 || plan.distance_hi < plan.distance_lo {
             return Err(format!("账号 {} 的距离区间不合法", plan.uid));
         }
@@ -2722,6 +2741,45 @@ mod tests {
 
         cfg.plans.push(cfg.plans[0].clone());
         assert!(validate_config(&mut cfg).is_err());
+    }
+
+    /// run_mode / sport_type / 配速区间非法值不能等到跑的时候才炸。
+    #[test]
+    fn validate_rejects_bad_run_mode_sport_type_and_pace() {
+        let mut cfg = ScheduleConfig {
+            plans: vec![Plan {
+                uid: "u1".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(validate_config(&mut cfg).is_ok());
+
+        cfg.plans[0].run_mode = 2;
+        assert!(validate_config(&mut cfg).is_ok());
+        cfg.plans[0].run_mode = 0;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].run_mode = 3;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].run_mode = 1;
+
+        cfg.plans[0].sport_type = 4;
+        assert!(validate_config(&mut cfg).is_ok());
+        cfg.plans[0].sport_type = 2;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].sport_type = 1;
+
+        cfg.plans[0].pace_min = f64::NAN;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].pace_min = 0.0;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].pace_min = 4.0;
+        cfg.plans[0].pace_max = 25.0;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].pace_max = f64::INFINITY;
+        assert!(validate_config(&mut cfg).is_err());
+        cfg.plans[0].pace_max = 9.0;
+        assert!(validate_config(&mut cfg).is_ok());
     }
 
     /// 星期与日期写错会让计划永远不触发，保存时就该拦下。
