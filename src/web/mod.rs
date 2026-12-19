@@ -246,18 +246,27 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
             //
             // 顺序不能反：只清本地的话服务端会话还活着，账号被标记为已登录，
             // 再登录会拿到 10121（已在其他设备登录），而且锁一小时。
-            let mut st = lock_state(&state);
-            let Some(id) = st.current.clone() else {
-                return json_ok(request, json!({"ok": true, "remoteLogout": false}));
+            // 网络请求放在状态锁外：服务端退出超时可达 ~20 秒，持锁等会把
+            // 所有要拿状态锁的接口一起拖住，整个面板跟着假死。
+            let (id, mut client) = {
+                let st = lock_state(&state);
+                let Some(id) = st.current.clone() else {
+                    return json_ok(request, json!({"ok": true, "remoteLogout": false}));
+                };
+                let client = crate::web::state::logout_client(&st, &id);
+                (id, client)
             };
-            let remote = st
-                .clients
-                .get_mut(&id)
-                .is_some_and(|client| crate::api::login::logout(client).unwrap_or(false));
-            if let Err(error) =
-                st.end_account_session(&session::data_dir(), &id, AccountSessionAction::Logout)
-            {
-                return json_err_kind(request, &error);
+            let remote = client
+                .as_mut()
+                .is_some_and(crate::web::state::remote_logout);
+            let mut st = lock_state(&state);
+            // 锁松开期间账号可能已被删掉：目标已经达成，按成功回。
+            if st.book.get(&id).is_some() {
+                if let Err(error) =
+                    st.end_account_session(&session::data_dir(), &id, AccountSessionAction::Logout)
+                {
+                    return json_err_kind(request, &error);
+                }
             }
             json_ok(request, json!({"ok": true, "remoteLogout": remote}))
         }

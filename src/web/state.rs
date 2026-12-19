@@ -288,23 +288,28 @@ pub(super) fn session_owner(book: &accounts::Book, cached: &session::Session) ->
         })
 }
 
-/// 对某个账号发一次服务端退出，失败也返回 false 而不是报错。
+/// 为一次服务端退出准备 Client，**不持状态锁**。
 ///
-/// 优先用内存里的 client；没有（进程刚重启、或者这个账号还没被激活过）
+/// 优先克隆内存里的 client；没有（进程刚重启、或者这个账号还没被激活过）
 /// 就用存盘的 uid/token 临时建一个，只为发这一个请求。
 ///
 /// 这一步不能省。重启后直接删账号时内存里没有 client，如果就此跳过，
 /// 服务端会话仍然活着，账号在服务端还是「已登录」——下次登录 10121 并
 /// 锁一小时。用户视角就是「我明明删了，怎么还锁我」。
-pub(super) fn remote_logout(state: &mut State, id: &str) -> bool {
-    if let Some(client) = state.clients.get_mut(id) {
-        return crate::api::login::logout(client).unwrap_or(false);
+///
+/// 调用方拿到后要在锁外发请求（超时可达 ~20 秒，持锁会把整个面板拖住），
+/// 再重新上锁按 id 回写本地状态。
+pub(super) fn logout_client(state: &State, id: &str) -> Option<Client> {
+    if let Some(client) = state.clients.get(id) {
+        return Some(client.clone());
     }
-    let Some(account) = state.book.get(id).filter(|account| account.logged_in()) else {
-        return false;
-    };
-    let mut client = make_client(&account.uid, &account.token, &account.unid);
-    crate::api::login::logout(&mut client).unwrap_or(false)
+    let account = state.book.get(id).filter(|account| account.logged_in())?;
+    Some(make_client(&account.uid, &account.token, &account.unid))
+}
+
+/// 发一次服务端退出（锁外调用），失败也返回 false 而不是报错。
+pub(super) fn remote_logout(client: &mut Client) -> bool {
+    crate::api::login::logout(client).unwrap_or(false)
 }
 
 pub(super) fn make_client(uid: &str, token: &str, unid: &str) -> Client {
@@ -414,6 +419,23 @@ mod tests {
             ..Default::default()
         };
         session::save_session_below(dir, &cached).unwrap();
+    }
+
+    /// 锁外退出的准备步骤：有内存 client 就克隆同一份，没有就按账号库凭据建临时 client。
+    #[test]
+    fn logout_client_prefers_memory_and_falls_back_to_book() {
+        let (_temp, mut state) = fixture("web-logout-client");
+        state.clients.insert(
+            "first".into(),
+            make_client("uid-a", "test-key-first", "test-unid"),
+        );
+        let from_memory = logout_client(&state, "first").expect("内存 client 应可用");
+        assert_eq!(from_memory.creds.token.as_deref(), Some("test-key-first"));
+
+        let from_book = logout_client(&state, "second").expect("没有内存 client 时从账号库建");
+        assert_eq!(from_book.creds.token.as_deref(), Some("test-key-second"));
+
+        assert!(logout_client(&state, "missing").is_none());
     }
 
     #[test]

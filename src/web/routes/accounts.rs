@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::web::dto::accounts::{AddAccountForm, BatchForm};
 use crate::web::dto::run::PlanForm;
 use crate::web::http::{json_err, json_err_kind, json_ok};
-use crate::web::state::{AccountSessionAction, Shared, lock_state, remote_logout};
+use crate::web::state::{AccountSessionAction, Shared, lock_state, logout_client, remote_logout};
 use serde_json::{Value, json};
 
 pub(crate) fn account_view(a: &crate::api::accounts::Account, current: bool) -> Value {
@@ -243,15 +243,28 @@ pub(crate) fn handle_del_account(
     // 本来就没有活会话」在返回码上分不开，一律照删的结果是把「确保不会锁」
     // 这件事交给了运气。现在有存盘 token 且退出没成功时**先不删**，把后果
     // 交给用户确认（`?force=1` 才跳过），这样「删完锁一小时」不会再意外发生。
+    // 服务端退出是网络 IO，放到状态锁外做，避免拖着整个面板一起等。
+    let mut client = {
+        let st = lock_state(&state);
+        if st.book.get(id).is_none() {
+            return json_ok(
+                request,
+                json!({"removed": false, "remoteLogout": false, "needConfirm": false}),
+            );
+        }
+        logout_client(&st, id)
+    };
+    let remote = client.as_mut().is_some_and(remote_logout);
+
+    // 锁松开期间账号可能被别的请求删掉或退出：按 id 重新查当前状态再决定。
     let mut st = lock_state(&state);
     let Some(account) = st.book.get(id) else {
         return json_ok(
             request,
-            json!({"removed": false, "remoteLogout": false, "needConfirm": false}),
+            json!({"removed": true, "remoteLogout": remote, "needConfirm": false}),
         );
     };
     let had_token = !account.token.is_empty();
-    let remote = remote_logout(&mut st, id);
 
     if had_token && !remote && !force {
         return json_ok(
@@ -288,8 +301,12 @@ pub(crate) fn handle_logout_one(
     state: Shared,
     id: &str,
 ) -> Result<(), Error> {
+    let mut client = {
+        let st = lock_state(&state);
+        logout_client(&st, id)
+    };
+    let remote = client.as_mut().is_some_and(remote_logout);
     let mut st = lock_state(&state);
-    let remote = remote_logout(&mut st, id);
     let was_current =
         match st.end_account_session(&session::data_dir(), id, AccountSessionAction::Logout) {
             Ok(was_current) => was_current,
