@@ -32,7 +32,7 @@ jobs:
         with:
           package_json_file: web/package.json
       # jsdom 31 要求 Node >=22.22；测试走 vitest，构建走 vite。
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
