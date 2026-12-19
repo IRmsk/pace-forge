@@ -1,7 +1,7 @@
 # 必到点位（fixed_point_json / fivePointJson）与真机逐字段对齐
 
 对拍样本：`/sdcard/workspace/re/zjwh740/evidence/obs_real_20261002.json`
-（rrid 1328288734，键 `fixed_point_json` 已解析成对象，内层 `fivePointJson`
+（rrid 1200000001，键 `fixed_point_json` 已解析成对象，内层 `fivePointJson`
 是字符串化数组）。
 
 我们的改前产物：`/tmp/n2_obs.json`（rrid 1364081873，gzip+base64，解出来的
@@ -229,7 +229,7 @@ test result: ok. 273 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
 改前那一版是**对的**：`isFixed` 原样回显服务端值。上面「改后」为了对齐真机
 样本，把它换成了 `if position == 0 { 1 } else { 0 }`——按途经顺序猜。
 
-错在哪：真机 rrid 1328288734 的固定点（id 81「北门」，校门闸机）恰好
+错在哪：真机 rrid 1200000001 的固定点（id 81「北门」，校门闸机）恰好
 就是第一个经过的，于是「首点 = 固定点」在样本上成立。但语义是**服务端说哪个
 点是固定打卡点就是哪个**，与途经顺序毫无关系。服务端把固定点排在第 4 位时，
 我们就标错了点。

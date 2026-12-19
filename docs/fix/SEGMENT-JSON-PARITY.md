@@ -1,7 +1,7 @@
 # OBS 对象与真机逐字段对齐（segment_json / flag / 点位 / 桶 / 圈）
 
 对拍样本：`/sdcard/workspace/re/zjwh740/evidence/obs_real_20261002.json`
-（rrid 1328288734，1683.83m / 555s / 114 个原始点 / 25 段 / 55 个速度桶 /
+（rrid 1200000001，1683.83m / 555s / 114 个原始点 / 25 段 / 55 个速度桶 /
 55 个步频桶 / 2 圈 / `fixed_point_json` 含 1 个点位）。
 
 我们这边改前的产物：`/sdcard/workspace/re/zjwh/evidence/obs_sample_ours.json`

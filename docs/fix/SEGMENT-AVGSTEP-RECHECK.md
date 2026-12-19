@@ -13,7 +13,7 @@ analysisStateDB.setAvgStep((int) analysisStateBean.OooO0O0());
 
 ## 真机样本的 25 段
 
-样本 `evidence/obs_real_20261002.json`（rrid 1328288734，114 点、561 秒、1683.83 米）：
+样本 `evidence/obs_real_20261002.json`（rrid 1200000001，114 点、561 秒、1683.83 米）：
 
 ```
 段  时长(s)   avgStep   距离(m)

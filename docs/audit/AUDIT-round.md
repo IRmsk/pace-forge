@@ -1,7 +1,7 @@
 # AUDIT-round：未提交改动的错误审查
 
 审计对象：`/sdcard/workspace/pace-forge` 工作区未提交改动（基线 `f813749`，7 个文件 +2399/−278）。
-唯一可信证据：`/sdcard/workspace/re/zjwh740/evidence/obs_real_20261002.json`（真机 rrid 1328288734：114 点 / 555s / 1683.83m / 25 段 / 55 速度桶 / 55 步频桶 / 2 圈）。
+唯一可信证据：`/sdcard/workspace/re/zjwh740/evidence/obs_real_20261002.json`（真机 rrid 1200000001：114 点 / 555s / 1683.83m / 25 段 / 55 速度桶 / 55 步频桶 / 2 圈）。
 本轮**没有修改任何代码**；所有验证都在 `/tmp/pf`（仓库的完整副本，`/sdcard` 挂载不允许执行，`cargo` 才能跑起来）里做。
 
 验证手段（可复现）：

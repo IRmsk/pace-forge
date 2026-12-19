@@ -31,7 +31,7 @@
 
 ---
 
-## 2. 真机依据（rrid 1328288734，555 s / 1683.83 m / 114 点 / 25 段）
+## 2. 真机依据（rrid 1200000001，555 s / 1683.83 m / 114 点 / 25 段）
 
 样本：`/sdcard/workspace/re/zjwh740/evidence/obs_real_20261002.json`
 （键 `raw_points` 是 114 点数组，`segment_json` 是 25 段）。
