@@ -107,9 +107,17 @@ pub fn gaussian_blur(src: &[u8], w: usize, h: usize) -> Vec<f32> {
 /// Canny 边缘检测（低/高阈值 + 滞后连接，输出 0/255）。
 #[must_use]
 pub fn canny(src: &[f32], w: usize, h: usize, low: f32, high: f32) -> Vec<u8> {
+    // 尺寸先校验：0 宽/高会让 `1..h-1` 这类范围下溢，超大尺寸会让 w*h 溢出；
+    // 输入是 TLS 对端给的图片，不能假设一定合法。
+    let Some(area) = w.checked_mul(h) else {
+        return Vec::new();
+    };
+    if w == 0 || h == 0 || src.len() < area {
+        return Vec::new();
+    }
     // Sobel 梯度
-    let mut mag = vec![0f32; w * h];
-    let mut dir = vec![0f32; w * h];
+    let mut mag = vec![0f32; area];
+    let mut dir = vec![0f32; area];
     let at = |x: i32, y: i32| -> f32 {
         src[(y.clamp(0, h as i32 - 1) as usize) * w + (x.clamp(0, w as i32 - 1) as usize)]
     };
@@ -129,7 +137,7 @@ pub fn canny(src: &[f32], w: usize, h: usize, low: f32, high: f32) -> Vec<u8> {
         }
     }
     // 非最大值抑制
-    let mut nms = vec![0f32; w * h];
+    let mut nms = vec![0f32; area];
     for y in 1..h - 1 {
         for x in 1..w - 1 {
             let i = y * w + x;
@@ -155,9 +163,9 @@ pub fn canny(src: &[f32], w: usize, h: usize, low: f32, high: f32) -> Vec<u8> {
         }
     }
     // 双阈值 + 滞后连接（BFS）
-    let mut out = vec![0u8; w * h];
+    let mut out = vec![0u8; area];
     let mut stack = Vec::new();
-    for i in 0..w * h {
+    for i in 0..area {
         if nms[i] >= high {
             out[i] = 255;
             stack.push(i);
@@ -187,7 +195,10 @@ pub fn canny(src: &[f32], w: usize, h: usize, low: f32, high: f32) -> Vec<u8> {
 /// `零均值归一化互相关模板匹配（TM_CCOEFF_NORMED` 等价），返回最佳 x。
 #[must_use]
 pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize) -> usize {
-    if tw == 0 || th == 0 || tw > bw || th > bh {
+    let (Some(b_area), Some(t_area)) = (bw.checked_mul(bh), tw.checked_mul(th)) else {
+        return 0;
+    };
+    if tw == 0 || th == 0 || tw > bw || th > bh || bg.len() < b_area || tpl.len() < t_area {
         return 0;
     }
     // 模板零均值
@@ -250,6 +261,9 @@ pub fn match_x(bg: &[u8], bw: usize, bh: usize, tpl: &[u8], tw: usize, th: usize
 pub fn get_distance_original(bg_png: &[u8], slice_png: &[u8]) -> Result<usize, Error> {
     let (bg_gray, bw, bh) = decode_gray(bg_png)?;
     let (slice_gray, sw, sh) = decode_gray(slice_png)?;
+    if bw == 0 || bh == 0 || sw == 0 || sh == 0 {
+        return Err(ErrorKind::protocol("验证码图片尺寸为 0".into()));
+    }
     let bg_blur = gaussian_blur(&bg_gray, bw, bh);
     let bg_edges = canny(&bg_blur, bw, bh, 100.0, 200.0);
     let slice_blur = gaussian_blur(&slice_gray, sw, sh);
@@ -263,6 +277,25 @@ pub fn get_distance_original(bg_png: &[u8], slice_png: &[u8]) -> Result<usize, E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0 尺寸 / 溢出尺寸 / 长度不足的输入不能下溢或 panic。
+    #[test]
+    fn canny_and_match_x_reject_bad_dimensions() {
+        assert!(canny(&[], 0, 0, 100.0, 200.0).is_empty());
+        assert!(canny(&[], 10, 0, 100.0, 200.0).is_empty(), "h=0 曾下溢");
+        assert!(canny(&[], 0, 10, 100.0, 200.0).is_empty(), "w=0 曾下溢");
+        assert!(
+            canny(&[], usize::MAX, 2, 100.0, 200.0).is_empty(),
+            "w*h 曾溢出"
+        );
+        assert!(
+            canny(&[0.0; 3], 2, 2, 100.0, 200.0).is_empty(),
+            "src 不够长"
+        );
+        assert_eq!(canny(&[0.0; 4], 2, 2, 100.0, 200.0).len(), 4);
+        assert_eq!(match_x(&[], 2, 2, &[0u8; 4], 1, 1), 0);
+        assert_eq!(match_x(&[0u8; 4], 2, 2, &[], 1, 1), 0);
+    }
 
     /// 合成图像自测：平滑背景 + 明显亮块 → canny 找得到边缘，模板匹配定位准确。
     #[test]
