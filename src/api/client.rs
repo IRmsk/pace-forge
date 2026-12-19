@@ -166,7 +166,8 @@ impl DeviceProfile {
         // 安卓 android_id 是 16 位小写 hex
         self.android_id = h("android_id")[..16].to_string();
         self.custom_device_id = h("custom")[..32].to_string();
-        // MAC 用本地管理位（第二字节 bit1 置 1），不对应真实网卡
+        // MAC 取本地管理地址（首字节 bit1 置 1），同时清掉组播位（bit0）——
+        // 单播网卡的合法 MAC 首字节必为偶数。不对应真实网卡。
         let mac = |salt: &str, sep: &str| -> String {
             let x = h(salt);
             let bytes: Vec<String> = (0..6)
@@ -179,7 +180,7 @@ impl DeviceProfile {
                 .collect();
             let mut b = bytes.clone();
             if let Ok(v) = u8::from_str_radix(&b[0], 16) {
-                b[0] = format!("{:02x}", v | 0x02);
+                b[0] = format!("{:02x}", (v & 0xfe) | 0x02);
             }
             b.join(sep)
         };
@@ -1005,6 +1006,22 @@ mod tests {
             "nonce 必须是 36 字符 UUID，否则安全接口返回空 body"
         );
         assert_eq!(u.matches('-').count(), 4);
+    }
+
+    /// 派生 MAC 必须是合法的单播 + 本地管理地址：首字节 bit0 为 0、bit1 为 1。
+    /// 原实现只置了 bit1 没清 bit0，约一半 scope 会派生出组播地址。
+    #[test]
+    fn derived_macs_are_unicast_and_locally_administered() {
+        let t = TestDir::new("client-mac-bits");
+        for i in 0..32 {
+            let scope = format!("scope-{i}");
+            let d = DeviceProfile::for_account_in(t.home(), &scope);
+            for mac in [&d.wifi_mac, &d.bl_mac] {
+                let first = u8::from_str_radix(&mac[0..2], 16).unwrap();
+                assert_eq!(first & 0x01, 0, "MAC 首字节不能是组播地址: {mac}");
+                assert_eq!(first & 0x02, 0x02, "MAC 应是本地管理地址: {mac}");
+            }
+        }
     }
 
     #[test]
