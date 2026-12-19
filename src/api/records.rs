@@ -80,20 +80,31 @@ fn has_num(obj: &Map<String, Value>, k: &str) -> bool {
 /// 距离统一成**米**。
 ///
 /// 服务端有的版本给米、有的接口给公里（2 还是 2000），单看数字分不清。
-/// 判据取 200：跑步记录最短 0.5 km = 500 m，任何小于 200 的正数都不可能是米。
-fn to_meters(n: f64) -> f64 {
-    if n > 0.0 && n < 200.0 { n * 1000.0 } else { n }
+/// 判据取 200：达标记录最短 0.5 km = 500 m，任何小于 200 的正数都不可能是米。
+/// `complete=false` 的记录例外：中途结束的跑步可能只跑了一两百米，数值本来就是米，
+/// 不能拿「达标记录最短 0.5 km」去套，否则 120 m 会被放大成 120 km。
+fn to_meters(n: f64, complete: Option<bool>) -> f64 {
+    if complete != Some(false) && n > 0.0 && n < 200.0 {
+        n * 1000.0
+    } else {
+        n
+    }
 }
 
 /// 给一条记录补上统一字段，原始字段原样保留。
 pub fn normalize_record(r: &mut Value) {
     let Some(obj) = r.as_object() else { return };
     let mut add: Vec<(String, Value)> = Vec::new();
+    // complete 可能来自列表/详情，也可能是之前归一化写进来的 completed
+    let complete = obj
+        .get("complete")
+        .or_else(|| obj.get("completed"))
+        .and_then(Value::as_bool);
 
     if !has_num(obj, "totalDistance")
         && let Some(d) = pick_num(obj, DIST_ALIASES)
     {
-        let m = to_meters(d);
+        let m = to_meters(d, complete);
         add.push((
             "totalDistance".into(),
             json!(crate::number::round_to_i64(m).unwrap_or(0)),
@@ -108,7 +119,7 @@ pub fn normalize_record(r: &mut Value) {
     {
         add.push((
             "validDistance".into(),
-            json!(crate::number::round_to_i64(to_meters(d)).unwrap_or(0)),
+            json!(crate::number::round_to_i64(to_meters(d, complete)).unwrap_or(0)),
         ));
     }
     if !has_num(obj, "totalTime")
@@ -404,6 +415,17 @@ mod tests {
         assert_eq!(r["completed"], json!(true), "达标判定必须能别名字段读出来");
         assert_eq!(r["complete"], json!(true));
         assert_eq!(r["status"], json!(0), "status=0 不代表未达标，别拿它当判据");
+    }
+
+    /// 未达标（中途结束）的记录只有一两百米，数值本身就是米，别按「公里」放大。
+    #[test]
+    fn aborted_record_short_distance_stays_meters() {
+        let mut r = json!({"totalDis": 120, "validDis": 80, "complete": false});
+        normalize_record(&mut r);
+        assert_eq!(r["totalDistance"], json!(120));
+        assert_eq!(r["distanceKm"], json!(0.12));
+        assert_eq!(r["validDistance"], json!(80));
+        assert_eq!(r["completed"], json!(false));
     }
 
     #[test]
