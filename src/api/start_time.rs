@@ -484,8 +484,8 @@ mod tests {
         assert!(format_ms(st.ms, 480).starts_with("2026-11-04"));
     }
 
-    /// `r` 乘以跨度几乎总是小数：取整必须走 trunc，不能走要求整数的 f64_to_i64
-    /// （否则 unwrap_or(0) 会把分钟偏移吃掉，结果恒定 00:00）。
+    /// `r` 乘以跨度几乎总是小数：取整必须走 trunc，不能走要求整数的 `f64_to_i64`
+    /// （否则 `unwrap_or(0)` 会把分钟偏移吃掉，结果恒定 00:00）。
     #[test]
     fn random_in_day_fractional_r_stays_in_hour_window() {
         let st = random_in_day(now(), 2, 600, 0.123).unwrap();

@@ -267,13 +267,27 @@ mod tests {
         assert_eq!(v["consume"], json!("0"));
     }
 
-    /// 计时类的按次模式同样吃 jitter：乘积是小数时不能掉回 MIN_DURATION_MS。
+    /// 计时类的按次模式同样吃 jitter：乘积是小数时不能掉回 `MIN_DURATION_MS`。
+    ///
+    /// jitter 取 1.0371 而不是 1.05：`200 × 240 × 1.05` 在 f64 下正好舍入回
+    /// 50400.0，是整数，旧的拒绝小数的转换照样通过，等于没测到。
     #[test]
     fn timed_count_keeps_fractional_jitter_duration() {
-        // 200 × 240ms × 1.05 = 50400ms（小数乘积）；旧实现返回 None→0 后掉到 30s 下限
-        let v = record_fields(2, AiMode::Count(200), 5, 1.05, NOW, None, "u");
-        assert_eq!(v["timeConsume"], json!(50_400));
-        assert_eq!(v["score"], json!("50400"));
+        // 200 × 240ms × 1.0371 = 49780.8ms；旧实现返回 None→0 后掉到 30s 下限
+        let v = record_fields(2, AiMode::Count(200), 5, 1.0371, NOW, None, "u");
+        assert_eq!(v["timeConsume"], json!(49_781));
+        assert_eq!(v["score"], json!("49781"));
+        // 时长真算出来了，speed 才不会跟着被清零
+        assert_ne!(v["speed"], json!("0"));
+    }
+
+    /// 计时类的按分钟模式：次数同样来自小数乘积，不能变成 0 次、speed 归零。
+    #[test]
+    fn timed_minutes_keeps_fractional_jitter_cadence() {
+        // 90 × 15 × 1.0371 = 1400.85 次；旧实现返回 None→0 → speed 0
+        let v = record_fields(2, AiMode::Minutes(15), 5, 1.0371, NOW, None, "u");
+        assert_eq!(v["speed"], json!("93"));
+        assert_eq!(v["score"], json!("900000"));
     }
 
     #[test]
