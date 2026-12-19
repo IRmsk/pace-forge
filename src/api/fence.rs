@@ -592,7 +592,7 @@ pub fn pick_from_polygons(
 
 /// 围栏 → `geoFencesJson` 形状（提交报文里回显这次跑的是哪个围栏）。
 ///
-/// 逐字段对齐真机 rrid 1328288734（`evidence/obs_real_20261002.json`）：
+/// 逐字段对齐真机 rrid 1200000001（`evidence/obs_real_20261002.json`）：
 ///
 /// ```text
 /// [{"distance":0.0,"id":1668,"name":"学校",
@@ -630,12 +630,12 @@ pub fn geo_fence_json(
         .collect();
     // 围栏对象只发 `points`，与 `runAreaId` 发真实围栏 id 配套。
     //
-    // 早先发 `[{"points":[…]}]`，后来照 10-02 那份真机样本（rrid 1328288734）
+    // 早先发 `[{"points":[…]}]`，后来照 10-02 那份真机样本（rrid 1200000001）
     // 补上了 `distance` / `id` / `name`，同时把 `runAreaId` 改成 -1。理由是
     // 「真机 runAreaId 是 -1，围栏 id 只出现在这里」——可那份样本**从来没配过
     // App 截图**，没人验证过它显示几个点。
     //
-    // 而有截图的那条（伊木郎 11-11，App 显示 5 个点）发的是：
+    // 而有截图的那条（样本A 11-11，App 显示 5 个点）发的是：
     //   runAreaId = 1668        ← 真实围栏 id
     //   geoFencesJson[0] = {points: [...]}   ← 只有 points
     // 改完整结构之后（11-16 起）App 只剩 4 个点。以有截图的那条为准。
@@ -887,7 +887,7 @@ mod tests {
         let degenerate = json!({
             "data": {
                 "geoFences": [
-                    { "id": 7, "points": [{"lat": 47.38, "lon": 123.95}] },
+                    { "id": 7, "points": [{"lat": 47.38, "lon": 103.95}] },
                     { "id": 8, "points": [] }
                 ]
             }
@@ -909,10 +909,10 @@ mod tests {
                 "geoFences": {
                     "id": 7,
                     "points": [
-                        { "lat": 47.38, "lon": 123.95 },
-                        { "lat": 47.39, "lon": 123.95 },
-                        { "lat": 47.39, "lon": 123.96 },
-                        { "lat": 47.38, "lon": 123.96 }
+                        { "lat": 47.38, "lon": 103.95 },
+                        { "lat": 47.39, "lon": 103.95 },
+                        { "lat": 47.39, "lon": 103.96 },
+                        { "lat": 47.38, "lon": 103.96 }
                     ]
                 }
             }
@@ -926,13 +926,13 @@ mod tests {
         let map = json!({
             "geoFences": {
                 "a": { "id": 1, "points": [
-                    { "lat": 47.38, "lon": 123.95 },
-                    { "lat": 47.39, "lon": 123.95 },
-                    { "lat": 47.39, "lon": 123.96 }
+                    { "lat": 47.38, "lon": 103.95 },
+                    { "lat": 47.39, "lon": 103.95 },
+                    { "lat": 47.39, "lon": 103.96 }
                 ]},
                 "b": { "id": 2, "points": [
-                    { "lat": 47.40, "lon": 123.97 },
-                    { "lat": 47.41, "lon": 123.97 },
+                    { "lat": 47.40, "lon": 103.97 },
+                    { "lat": 47.41, "lon": 103.97 },
                     { "lat": 47.41, "lon": 123.98 }
                 ]}
             }
@@ -944,7 +944,7 @@ mod tests {
         let stringy = json!({
             "geoFences": [{
                 "id": 3,
-                "points": "[{\"lat\":47.38,\"lon\":123.95},{\"lat\":47.39,\"lon\":123.95},{\"lat\":47.39,\"lon\":123.96}]"
+                "points": "[{\"lat\":47.38,\"lon\":103.95},{\"lat\":47.39,\"lon\":103.95},{\"lat\":47.39,\"lon\":103.96}]"
             }]
         });
         let fs = parse_fences(&stringy).unwrap();
@@ -1048,8 +1048,8 @@ mod tests {
 
     /// 围栏对象的形状：默认只发 `points`，`PACE_FENCE_FULL=1` 时发完整结构。
     ///
-    /// 完整结构是照 10-02 那份真机样本（rrid 1328288734）补的，但那份样本
-    /// **没有配过 App 截图**。有截图的那条（伊木郎 11-11，App 显示 5 个点）
+    /// 完整结构是照 10-02 那份真机样本（rrid 1200000001）补的，但那份样本
+    /// **没有配过 App 截图**。有截图的那条（样本A 11-11，App 显示 5 个点）
     /// 发的是 `runAreaId=1668` + `[{"points":[…]}]`。所以默认走后者。
     #[test]
     fn geo_fence_json_matches_device_shape() {

@@ -902,7 +902,7 @@ mod tests {
     /// 不转换的代价。若哪天有人把转换删了，这条会立刻炸。
     #[test]
     fn each_coord_system_lands_somewhere_different() {
-        let (lat, lng) = (47.3864, 103.9586);
+        let (lat, lng) = (47.3790, 103.9586);
         let gcj = input_to_bd09(lat, lng, "gcj02").unwrap();
         let wgs = input_to_bd09(lat, lng, "wgs84").unwrap();
         let bd = input_to_bd09(lat, lng, "bd09").unwrap();
@@ -943,19 +943,19 @@ mod tests {
     #[test]
     fn unknown_system_falls_back_to_gcj02() {
         // 前端下拉以外的值不该让整个请求炸掉，按最常见的 GCJ-02 处理
-        let a = input_to_bd09(47.3864, 103.9586, "whatever").unwrap();
-        let b = input_to_bd09(47.3864, 103.9586, "gcj02").unwrap();
+        let a = input_to_bd09(47.3790, 103.9586, "whatever").unwrap();
+        let b = input_to_bd09(47.3790, 103.9586, "gcj02").unwrap();
         assert_eq!(a, b);
     }
 
     /// 表单坐标优先于配置锚点，配置锚点优先于服务端围栏。
     #[test]
     fn center_source_prefers_input_then_anchor_then_fences() {
-        let input = Some((47.3864, 103.9586));
+        let input = Some((47.3790, 103.9586));
         let anchor = Some((47.3794, 103.9502));
         assert_eq!(
             center_source(input, anchor),
-            CenterSource::Input((47.3864, 103.9586))
+            CenterSource::Input((47.3790, 103.9586))
         );
         assert_eq!(
             center_source(None, anchor),

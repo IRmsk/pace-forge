@@ -85,8 +85,8 @@ pub use stadium::{
 ///
 /// | 记录 | 总时长 | 首段 | 首段里程 | 首段均速 |
 /// |---|---:|---:|---:|---:|
-/// | 张泽天 12-11 | 1740 s | **36 s** | 41.5 m | 1.15 m/s |
-/// | 张泽天 12-06 | 1470 s | **41 s** | 82.2 m | 2.00 m/s |
+/// | 样本C 12-11 | 1740 s | **36 s** | 41.5 m | 1.15 m/s |
+/// | 样本C 12-06 | 1470 s | **41 s** | 82.2 m | 2.00 m/s |
 /// | 上面那条旧样本 | 555 s | 86 s | 18.4 m | 0.21 m/s |
 ///
 /// 按 0.155 外推，1440 秒的记录起步窗口会到 223 秒：`segment_json` 首段报
@@ -122,7 +122,7 @@ pub fn startup_sec(total_sec: i64) -> i64 {
 
 /// **真机**起步窗口吃掉的里程占全程的比例（1.1%）。
 ///
-/// 时间窗口固定 40 秒，里程窗口只有 1.1%——真机 rrid 1328288734（555 秒 /
+/// 时间窗口固定 40 秒，里程窗口只有 1.1%——真机 rrid 1200000001（555 秒 /
 /// 1683.83m / 114 点）首段 86 秒只走了 18.4m，`18.4 / 1683.83 = 1.093%`，
 /// 第 88 秒之后才进入 3~3.7 m/s 的正常配速。2026-12 复核的三条记录首段
 /// 36~41 秒走 41~82 米，里程比例 0.87%~1.95%，1.1% 落在区间内。
@@ -1106,7 +1106,7 @@ fn apply_startup_budget(s: &mut [f64], k: usize, target_window: f64, total_len: 
     let old: Vec<f64> = s.to_vec();
     // 窗口内分两段：前一半几乎不动，后一半把剩余预算铺开。
     //
-    // 真机 1390371089（173 桶）前 4 个桶是 3.1 / 2.4 / 24.0 / 26.7 米：
+    // 真机 1200000003（173 桶）前 4 个桶是 3.1 / 2.4 / 24.0 / 26.7 米：
     // 前两个桶合计只占首段里程的 9.8%，第 3 个桶起就是主体配速。线性平铺
     // 会让 40 秒里的 4 个桶各拿四分之一预算（约 12 米/桶，配速 12'），
     // 配速图上一整段偏慢，不是真机的「起跑后立刻进正常带」。
@@ -1137,7 +1137,7 @@ fn apply_startup_budget(s: &mut [f64], k: usize, target_window: f64, total_len: 
 
 /// GPS 掉点比例。
 ///
-/// 上游基准（rrid 1328288734，114 点 / 113 段，`evidence/obs_real_20261002.json`）：
+/// 上游基准（rrid 1200000001，114 点 / 113 段，`evidence/obs_real_20261002.json`）：
 /// `ΔtotalDis` 的 `==0` 段有 12 段（10.6%）。那条记录的分布是均值 14.90、
 /// sd 9.40、最大 31.07、`>20m` 36 段、`<5m` 28 段。
 ///
@@ -2381,7 +2381,7 @@ pub fn nudge_to_corners(
 
 /// 排队序号 `queueNum`：真机起步段恒 0，之后**固定步长的 floor 分区**从 1 到 24。
 ///
-/// 真机（`raw_points` 114 点 / `speed_json` 55 桶，rrid 1328288734）不是按位置
+/// 真机（`raw_points` 114 点 / `speed_json` 55 桶，rrid 1200000001）不是按位置
 /// 比例插值，而是把起步段之后的采样格切成 24 段等宽的**整数台阶**：
 ///
 /// - 点：`n=114, su=19` → 起步段 19 个点全 0；`ceil((114-1-19)/24) = 4`，
@@ -2424,7 +2424,7 @@ mod tests {
         // 但它不该被算成「坏段」——重分配改不动它，算进去会让重排永远失败。
         let start = 1_700_000_000_000i64;
         let lat0 = 47.38;
-        let lon0 = 123.95;
+        let lon0 = 103.95;
         let mut pts = Vec::new();
         let mut distance_m = 0.0;
         for i in 0..=120 {
@@ -2466,7 +2466,7 @@ mod tests {
     fn redistribute_body_samples_fixes_point_and_bucket_pace() {
         let start = 1_700_000_000_000i64;
         let lat0 = 47.38;
-        let lon0 = 123.95;
+        let lon0 = 103.95;
         let mut distance_m = 0.0;
         let mut pts = Vec::new();
         for i in 0..=180 {
@@ -2721,12 +2721,12 @@ mod tests {
 
     /// 点位 `queueNum` 的口径校验（不再逐元素对比真机）。
     ///
-    /// 旧实现把 rrid 1328288734 的真机点位数组写死在这里逐下标比。那条记录是
+    /// 旧实现把 rrid 1200000001 的真机点位数组写死在这里逐下标比。那条记录是
     /// 86 秒起步（前 19 个点全 0），而 2026-12 复核的三条真机 `segment_json`
     /// 首段都是 36~41 秒（见 [`startup_sec`] 的注释）；起步窗口改成固定 40 秒
     /// 后，逐元素不再可比。
     ///
-    /// 真机序列本身没有丢：`data/obs/wyb-1390371089.json`（张泽天 12-11，
+    /// 真机序列本身没有丢：`data/obs/wyb-1200000003.json`（样本C 12-11，
     /// 173 个桶）里可以直接取到，重建对比时从那里读，不要再手工抄。那条记录的
     /// 分档口径（前 3 个 0、每 3 个 +1、到 55 档）和当前的 24 档铺法不同，
     /// 已记在 `docs/45-任务-起步窗口口径修正.md` 的「未解决：queueNum 分档口径」。
@@ -3500,7 +3500,7 @@ mod tests {
     fn line(n: usize, step_m: f64) -> Vec<TrackPoint> {
         let mlat = geo::M_PER_DEG_LAT;
         (0..n)
-            .map(|i| tp_gap_clamp_tests(47.38 + (i as f64 * step_m) / mlat, 123.95))
+            .map(|i| tp_gap_clamp_tests(47.38 + (i as f64 * step_m) / mlat, 103.95))
             .collect()
     }
 
@@ -3636,7 +3636,7 @@ mod tests {
 
     /// **GPS 掉点**的分布要像真机。
     ///
-    /// 真机（rrid 1328288734，113 段）：`ΔtotalDis` 有 **12 段恰好 0**
+    /// 真机（rrid 1200000001，113 段）：`ΔtotalDis` 有 **12 段恰好 0**
     /// —— GPS 没动，位移计数器冻结，下一段把里程补回来（所以真机最大
     /// `ΔtotalDis` 能到 31.07m）。我们此前一个都没有 ⇒ 分布「更散但没有零点」。
     ///
@@ -3882,7 +3882,7 @@ mod tests {
     /// 起步段全 0、单调不减、等宽分档。
     ///
     /// 逐元素对比真机队列依赖 86 秒起步那个旧口径；起步窗口改成固定 40 秒后
-    /// 步长不同，两边不再可比。真机序列见 `data/obs/wyb-1390371089.json`。
+    /// 步长不同，两边不再可比。真机序列见 `data/obs/wyb-1200000003.json`。
     #[test]
     fn queue_num_on_generated_track_is_self_consistent() {
         let (track, _) = run_cadence(SAMPLE_INTERVAL_SEC);
@@ -3913,7 +3913,7 @@ mod tests {
 
     /// 起步窗口内前 1~2 个桶几乎不动，第 3 个桶回到正常带——**多个种子**都要成立。
     ///
-    /// 真机 1390371089 的形态是 `3.1 / 2.4 / 24.0 / 26.7` 米。窗口内线性
+    /// 真机 1200000003 的形态是 `3.1 / 2.4 / 24.0 / 26.7` 米。窗口内线性
     /// 平铺会让 4 个桶各拿四分之一预算（约 12 米/桶），配速图开头是一整段
     /// 偏慢的平线；这里守住「几乎不动 → 立刻正常」的形状。
     ///
@@ -4124,7 +4124,7 @@ mod tests {
     #[test]
     fn compress_startup_survives_short_dense_track() {
         let lat0 = 47.38f64;
-        let lng0 = 123.95f64;
+        let lng0 = 103.95f64;
         let mlat = geo::M_PER_DEG_LAT;
         // 100m / 40 点 = 平均点距 2.5m，落在 min_per_point > 0.05*total_len 的区间
         let n = 40usize;
@@ -4184,7 +4184,7 @@ mod tests {
     #[test]
     fn compress_startup_caps_steps_under_narrow_band() {
         let lat0 = 47.38f64;
-        let lng0 = 123.95f64;
+        let lng0 = 103.95f64;
         let mlat = geo::M_PER_DEG_LAT;
         // 60 点、5 秒网格，位置沿经线：步长交替 25m / 5m（平均 15，起步压缩
         // 放大后 25m 段会顶到 30m+，足够触发封顶；总预算兜得住）
@@ -4238,7 +4238,7 @@ mod tests {
 
     fn l_path() -> ((f64, f64), Vec<(f64, f64)>) {
         let lat0 = 47.38;
-        let lng0 = 123.95;
+        let lng0 = 103.95;
         let mlat = geo::M_PER_DEG_LAT;
         let mlng = geo::m_per_deg_lng(lat0);
         let mut path = Vec::new();
@@ -4724,7 +4724,7 @@ mod tests {
     #[test]
     fn reversal_corner_is_kept() {
         let lat0 = 47.38;
-        let lng0 = 123.95;
+        let lng0 = 103.95;
         let mlat = geo::M_PER_DEG_LAT;
         let mlng = geo::m_per_deg_lng(lat0);
         // 从北往南走 60m，然后立刻折回来（180° 折返，再向东 60m）

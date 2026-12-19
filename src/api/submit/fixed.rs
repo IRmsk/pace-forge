@@ -34,7 +34,7 @@ pub struct FixedPoint {
     /// 服务端下发的 `isFixed`：1 = 固定打卡点（校门闸机这类），0 = 普通途经点。
     ///
     /// 早先这里没这个字段，`fixed_point_items` 用 `position == 0` 猜——「按经过
-    /// 顺序排第一的那个就是固定点」。能对上真机纯属巧合：真机 rrid 1328288734
+    /// 顺序排第一的那个就是固定点」。能对上真机纯属巧合：真机 rrid 1200000001
     /// 的固定点（id 81「北门」）恰好就是第一个经过的。
     ///
     /// 一旦服务端把固定点排在别的位置，我们就标错点，App 详情页会用另一种
@@ -51,12 +51,12 @@ pub struct FixedPoint {
 ///
 /// **从 1 起**（即 `id` = 1..N），不是 81 起。
 ///
-/// 改成 81 的依据是真机样本 rrid 1328288734（`obs_real_20261002.json`）的
+/// 改成 81 的依据是真机样本 rrid 1200000001（`obs_real_20261002.json`）的
 /// 五个必到点是 81/82/83/84/85。但那份样本**从来没配过 App 截图**；而实测
 /// 把项目退回到 11-11 那个 commit（`13f7fdf`，`id` 从 1 起）跑出来的记录
-/// `rrid=1367193178`，App 里**五个点位全都画出来了**，改成 81 起之后只剩 4 个。
+/// `rrid=1200000002`，App 里**五个点位全都画出来了**，改成 81 起之后只剩 4 个。
 ///
-/// 同为真机数据，一份是 81 起、一份是 1 起（辛厚泽 11-11 的 400..404 又是另一
+/// 同为真机数据，一份是 81 起、一份是 1 起（样本B 11-11 的 400..404 又是另一
 /// 个量级），说明这个字段的值本身不承载语义，但**大数会让 App 少画点**——
 /// 具体原因在 App 侧没查到（壳保护，反编译不出渲染逻辑），以实测为准。
 pub const FIXED_POINT_ID_BASE: i64 = 1;
@@ -84,7 +84,7 @@ pub(super) fn fixed_strict() -> bool {
 
 /// 必到点 → `fivePointJson` 的内层点位数组（真机形状）。
 ///
-/// 逐字段对齐真机 rrid 1328288734（`evidence/obs_real_20261002.json`）：
+/// 逐字段对齐真机 rrid 1200000001（`evidence/obs_real_20261002.json`）：
 ///
 /// ```text
 /// position 0 北门   id=81 isFixed=1 isPass=true state=0 flag=1790913882164
@@ -183,7 +183,7 @@ pub fn fixed_point_items(fixed: &[FixedPoint], track: &[TrackPoint], flag_ms: i6
             // 11-13 那次（d17f844）把它改成连续序号，理由是「非连续不递增，
             // App 排序/取下标会错位」——那是推论，没验证过。实际数据正好相反：
             //
-            //   伊木郎 11-11 那条（App 显示 5 个点）：position = 0 / 30 / 46 / 106 / 189
+            //   样本A 11-11 那条（App 显示 5 个点）：position = 0 / 30 / 46 / 106 / 189
             //   改成连续序号之后（11-16 起，App 只显示 4 个）：position = 0 1 2 3 4
             //
             // 也就是说 App 要的就是轨迹下标。没经过的点（hits 为 None）退回用
@@ -199,7 +199,7 @@ pub fn fixed_point_items(fixed: &[FixedPoint], track: &[TrackPoint], flag_ms: i6
             // 由宏里的书写次序决定），与真机样本逐字节一致。
             // 键序照 11-11 那版（`lon` 开头），不是字母序。
             //
-            // 字母序是照真机样本 1328288734 排的；但实测能画全 5 个点的是
+            // 字母序是照真机样本 1200000001 排的；但实测能画全 5 个点的是
             // 11-11 那版，它发的是 lon/lat/isFixed/pointName/glon/glat/
             // position/flag/id/isPass/state。`preserve_order` 开着，键序直接
             // 决定序列化字节，App 若按位置解析就会差一个字段。
@@ -299,7 +299,7 @@ pub fn auto_fixed_marks(server: &[i64]) -> Vec<i64> {
 
 /// `fixed_point_json` envelope 里的 `runAreaId` 该发什么。
 ///
-/// 真机 rrid 1328288734 这份对象（`evidence/obs_real_20261002.json` 的
+/// 真机 rrid 1200000001 这份对象（`evidence/obs_real_20261002.json` 的
 /// `fixed_point_json`）里是 `-1`，真实围栏 id（1668）**只**出现在
 /// `geoFencesJson[0].id` 里。我们原来发真实 id（1668），与真机不一致。
 ///
@@ -316,8 +316,8 @@ pub fn auto_fixed_marks(server: &[i64]) -> Vec<i64> {
 pub fn payload_run_area_id(real: i64) -> i64 {
     // 默认发**真实围栏 id**（1668），不是 -1。
     //
-    // 改成 -1 的依据是 10-02 那份真机样本（rrid 1328288734），可那份样本
-    // 从来没配过 App 截图。有截图的那条（伊木郎 11-11，App 显示 5 个点）发的是
+    // 改成 -1 的依据是 10-02 那份真机样本（rrid 1200000001），可那份样本
+    // 从来没配过 App 截图。有截图的那条（样本A 11-11，App 显示 5 个点）发的是
     // 1668。两处一起退回那个形态：`runAreaId` 发真实 id，`geoFencesJson`
     // 只发 `points`（见 `fence::geo_fence_json`）。
     //

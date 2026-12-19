@@ -26,7 +26,7 @@ v = 0.114 时差 356 倍。见 §8 负对照 1。
 
 ## 1. 反推用的对象与可复现脚本
 
-唯一可信证据：`evidence/obs_real_20261002.json`（rrid 1328288734）的 `raw_points`（114 点，27 字段）
+唯一可信证据：`evidence/obs_real_20261002.json`（rrid 1200000001）的 `raw_points`（114 点，27 字段）
 + `segment_json`（25 段）+ `speed_json` / `step_freq_json`（各 55 桶）+ `laps_json`（14 圈）。
 `totalDis` 合计 1683.8335697293282 m，`totalTime` 555 s，`laps` 步数 392+278=670，
 `segment_json` 的 `avgStep` 合计 1984，`flag` 全点恒为 1790913882164。
