@@ -146,7 +146,9 @@ impl State {
         }
         // 落盘放在建会话之前：device_scope 从磁盘读账号库解析 username，
         // 未落盘时退回 uid，同一账号会多出一套 device_id。
-        let _ = crate::api::accounts::save(&self.book);
+        if let Err(e) = crate::api::accounts::save(&self.book) {
+            eprintln!("[web] 登录成功但保存账号库失败（重启后需重新登录）: {e}");
+        }
         self.clients
             .insert(id.to_string(), make_client(&p.uid, &p.token, &p.unid));
         // 原来没有范围时，登录成功就是自然的默认范围，界面不用再要求选一次。
@@ -170,7 +172,9 @@ impl State {
             grade_class: p.grade_class.clone(),
             ..Default::default()
         };
-        let _ = crate::api::session::save_session(&sess);
+        if let Err(e) = crate::api::session::save_session(&sess) {
+            eprintln!("[web] 登录成功但写 session.json 失败（CLI 侧看不到登录态）: {e}");
+        }
     }
 
     pub(super) fn persist(&self) {
@@ -241,8 +245,10 @@ impl State {
 pub(super) fn restore_account_book(dir: &Path) -> accounts::Book {
     let mut book = accounts::load_in_dir(dir);
     // 读时迁移：旧 v1 密文升级成 v2（随机 salt+IV），有升级才落盘一次。
-    if accounts::upgrade_legacy_passwords(&mut book) > 0 {
-        let _ = accounts::save_in_dir(dir, &book);
+    if accounts::upgrade_legacy_passwords(&mut book) > 0
+        && let Err(e) = accounts::save_in_dir(dir, &book)
+    {
+        eprintln!("[web] 迁移旧版账号密文后落盘失败（下次启动会重试迁移）: {e}");
     }
     let cached = session::load_session_below(dir);
     if !cached.is_valid() {
