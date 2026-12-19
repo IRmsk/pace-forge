@@ -261,12 +261,11 @@ fn handle(mut request: tiny_http::Request, state: Shared) -> Result<(), Error> {
                 .is_some_and(crate::web::state::remote_logout);
             let mut st = lock_state(&state);
             // 锁松开期间账号可能已被删掉：目标已经达成，按成功回。
-            if st.book.get(&id).is_some() {
-                if let Err(error) =
+            if st.book.get(&id).is_some()
+                && let Err(error) =
                     st.end_account_session(&session::data_dir(), &id, AccountSessionAction::Logout)
-                {
-                    return json_err_kind(request, &error);
-                }
+            {
+                return json_err_kind(request, &error);
             }
             json_ok(request, json!({"ok": true, "remoteLogout": remote}))
         }
