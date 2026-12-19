@@ -319,6 +319,8 @@ export function RunStudioPage() {
     dist: number;
     dur: number;
     startPreview: StartTimePreview | null;
+    /** 打开确认框时锁定的目标账号，提交时必须仍与当前账号一致 */
+    targetId: string;
   } | null>(null);
   const [submitLoading, setSubmitLoading] = useState(false);
 
@@ -1007,6 +1009,7 @@ export function RunStudioPage() {
     distKm: number,
     durMinutes: number,
     startAtMs?: number,
+    expectUid?: string,
   ): Record<string, unknown> => {
     if (
       Boolean(latStr.trim()) !== Boolean(lngStr.trim()) ||
@@ -1053,6 +1056,11 @@ export function RunStudioPage() {
     if (startAtMs) {
       body.startAtMs = startAtMs;
     }
+    // 告诉后端「这次提交必须是这个账号」。多开标签页切了号或排程改了 current
+    // 时，后端会直接拒绝而不是把成绩静默写到另一个账号。
+    if (expectUid) {
+      body.expectUid = expectUid;
+    }
     return body;
   };
 
@@ -1074,7 +1082,7 @@ export function RunStudioPage() {
     setPlanLoading(true);
     setRunResult(null);
     try {
-      const payload = buildPayload(dist, dur);
+      const payload = buildPayload(dist, dur, undefined, currentAccountId);
       if (overrideMode) {
         payload.mode = overrideMode;
         if (overrideMode === 'stadium_spatial') {
@@ -1147,7 +1155,7 @@ export function RunStudioPage() {
         return;
       }
     }
-    setConfirmState({ dist, dur, startPreview });
+    setConfirmState({ dist, dur, startPreview, targetId: currentAccountId });
   };
 
   const handleSubmitRun = async () => {
@@ -1156,7 +1164,12 @@ export function RunStudioPage() {
     setRunFailure(null);
     try {
       const res = await api.run(
-        buildPayload(confirmState.dist, confirmState.dur, confirmState.startPreview?.startMs),
+        buildPayload(
+          confirmState.dist,
+          confirmState.dur,
+          confirmState.startPreview?.startMs,
+          confirmState.targetId,
+        ),
       );
       setRunResult(res);
       // 成绩提交成功后立即清空旧的预览轨迹，避免本次路线一直残留在地图上
@@ -1211,6 +1224,12 @@ export function RunStudioPage() {
       toast.push(err instanceof Error ? err.message : '保存禁区失败', 'error');
     }
   };
+
+  const confirmTarget = confirmState
+    ? accountsData?.accounts.find((a) => a.id === confirmState.targetId)
+    : undefined;
+  const confirmTargetLabel =
+    confirmTarget?.label || confirmTarget?.name || confirmState?.targetId || '当前账号';
 
   return (
     <>
@@ -2548,6 +2567,10 @@ export function RunStudioPage() {
           {confirmState && (
             <div className="space-y-4 text-xs">
               <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--subtle)]/50 p-3.5">
+                <div className="flex justify-between">
+                  <span className="text-[var(--muted)]">提交到账号</span>
+                  <span className="font-medium text-[var(--ink)]">{confirmTargetLabel}</span>
+                </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--muted)]">跑法</span>
                   <span className="font-medium text-[var(--ink)]">
