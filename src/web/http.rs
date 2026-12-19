@@ -124,7 +124,13 @@ pub(super) fn percent_encode(s: &str) -> String {
 /// `http://127.0.0.1.evil.com/` 这类独立域名也能混进 WebView（虽然拿不到
 /// 凭据/token，但窗口会被外部页面接管）；`http://127.0.0.1:port@evil.com`
 /// 这种 userinfo 写法也要一并拒掉。
-#[cfg_attr(not(all(windows, feature = "desktop")), allow(dead_code))]
+#[cfg_attr(
+    not(all(windows, feature = "desktop")),
+    allow(
+        dead_code,
+        reason = "only called by the Windows desktop navigation handler"
+    )
+)]
 pub(crate) fn is_local_console_url(url: &str, local_addr: &str) -> bool {
     let Some(rest) = url.strip_prefix("http://") else {
         return false;
