@@ -526,14 +526,31 @@ pub(crate) fn save_in_dir(dir: &Path, book: &Book) -> Result<(), Error> {
 /// 失败时返回 [`Error`]：`ErrorKind` 区分登录态、限频、网络、厂商拒绝、围栏几何
 /// 与本机 IO，调用方按类别决定提示与是否重试。
 pub fn clear_tokens() -> Result<usize, Error> {
-    clear_tokens_in(&home_dir())
+    clear_tokens_resolved(
+        crate::api::session::data_dir_override().as_deref(),
+        &home_dir(),
+    )
+}
+
+/// 按与 [`load`] / [`save`] 相同的口径落库：有数据目录覆盖就清覆盖目录，
+/// 否则才清 `<HOME>/.pace-forge`。抽出来便于测试注入两个目录。
+fn clear_tokens_resolved(override_dir: Option<&Path>, home: &Path) -> Result<usize, Error> {
+    match override_dir {
+        Some(dir) => clear_tokens_in_dir(dir),
+        None => clear_tokens_in(home),
+    }
 }
 
 /// 同上，但 HOME 基目录由调用方指定。
 pub(crate) fn clear_tokens_in(base: &Path) -> Result<usize, Error> {
-    let mut book = load_in(base);
+    clear_tokens_in_dir(&data_dir_in(base))
+}
+
+/// 直接给数据目录（`PACE_FORGE_DATA_DIR` 走这条）。
+pub(crate) fn clear_tokens_in_dir(dir: &Path) -> Result<usize, Error> {
+    let mut book = load_in_dir(dir);
     let n = book.clear_tokens();
-    save_in(base, &book)?;
+    save_in_dir(dir, &book)?;
     Ok(n)
 }
 
@@ -885,6 +902,31 @@ mod tests {
         let a = back.get("x").unwrap();
         assert!(a.token.is_empty(), "token 应被清空");
         assert!(!a.logged_in());
+    }
+
+    /// `PACE_FORGE_DATA_DIR` 覆盖生效时，清 token 必须清覆盖目录，不能动 HOME 下的库。
+    #[test]
+    fn clear_tokens_follows_data_dir_override() {
+        let t = TestDir::new("accounts-clear-override");
+        let override_dir = t.home().join("override-data");
+        let home = t.home().join("home");
+        save_in_dir(&override_dir, &sample_book()).unwrap();
+        save_in(&home, &sample_book()).unwrap();
+
+        let n = clear_tokens_resolved(Some(&override_dir), &home).unwrap();
+        assert_eq!(n, 1);
+        assert!(
+            load_in_dir(&override_dir)
+                .get("x")
+                .unwrap()
+                .token
+                .is_empty(),
+            "覆盖目录里的 token 应被清空"
+        );
+        assert!(
+            !load_in(&home).get("x").unwrap().token.is_empty(),
+            "有覆盖目录时不该碰 HOME 下的账号库"
+        );
     }
 
     /// 护栏：账号库的注入路径**绝不能**是真实 `$HOME/.pace-forge`。
