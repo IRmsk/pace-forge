@@ -1614,9 +1614,11 @@ pub fn walk_graph(
                         g.edge_used[e] = false;
                     }
                 }
+                // 先把折返这段距离累加上再后退；`cur = prev` 之后再算距离
+                // 两个点已经相同，结果恒 0。
+                total += crate::track::geo::distance(g.nodes[cur], g.nodes[prev]);
                 cur = prev;
                 path.push(cur);
-                total += crate::track::geo::distance(g.nodes[prev], g.nodes[cur]);
                 came_edge = None;
             }
             stall += 1;
@@ -1873,6 +1875,30 @@ mod tests {
         // 加了「段间连边必须贴着路面」的校验后路网收窄（覆盖格子 232→203），
         // 重复率从 37.8% 回到 45.1%——这是拿一点点重复换不穿墙，划算。
         assert!(rep as f64 / (vis as f64) < 0.50, "重复率过高");
+    }
+
+    /// 死胡同折返那段路也要计里程：返回路径的几何长度不能明显超过目标。
+    ///
+    /// 构造一个邻居全指向同一条边的节点（等价于并行边/自环出现时的「无路可出」），
+    /// 强制走到折返分支。修复前折返距离恒为 0，`total` 只算去程，同样 50m 的目标
+    /// 会走出 ~105m。
+    #[test]
+    fn dead_end_backtrack_counts_return_distance() {
+        use crate::track::geo::distance;
+        let a = (31.2304, 101.4737);
+        let b = (31.2304, 101.4737 + 0.0001);
+        let w = distance(a, b);
+        let mut g = RoadGraph {
+            nodes: vec![a, b],
+            adj: vec![vec![(1, w, 0)], vec![(0, w, 0), (0, w, 0)]],
+            edge_used: vec![false],
+        };
+        let path = walk_graph(&mut g, a, &[], 50.0, 1).unwrap();
+        let geo: f64 = path.windows(2).map(|p| distance(p[0], p[1])).sum();
+        assert!(
+            geo <= 50.0 + w + 0.5,
+            "折返里程没计入：目标 50m，轨迹 {geo:.1}m"
+        );
     }
 
     /// 真实拉取 + 图游走。跑法：
