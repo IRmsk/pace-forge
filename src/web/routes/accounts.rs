@@ -148,13 +148,27 @@ fn today_stats(v: &Value, now_ms: i64, tz_offset_sec: i64) -> (f64, i64) {
             continue;
         }
         count += 1;
-        meters += row
-            .get("totalDistance")
-            .or_else(|| row.get("totalDis"))
-            .and_then(serde_json::Value::as_f64)
-            .unwrap_or(0.0);
+        meters += row_total_meters(&row);
     }
     ((meters / 1000.0 * 100.0).round() / 100.0, count)
+}
+
+/// 单条记录的里程（米），口径与 `records::normalize_record` 一致。
+///
+/// `list_records` 返回的行已经归一化过，直接有 `totalDistance`（米）；
+/// 这里再兜一层原始行（比如单测或别处直接传进来的 `totalDis: 2.5`），
+/// 走同一个归一化函数，避免「今天跑了 0.00 km」——服务端给公里时原实现
+/// 把 2.5 当成 2.5 米。
+fn row_total_meters(row: &serde_json::Value) -> f64 {
+    if let Some(v) = row.get("totalDistance").and_then(serde_json::Value::as_f64) {
+        return v;
+    }
+    let mut norm = row.clone();
+    crate::api::records::normalize_record(&mut norm);
+    norm.get("totalDistance")
+        .and_then(serde_json::Value::as_f64)
+        .or_else(|| row.get("totalDis").and_then(serde_json::Value::as_f64))
+        .unwrap_or(0.0)
 }
 
 pub(crate) fn handle_accounts(request: tiny_http::Request, state: Shared) -> Result<(), Error> {
@@ -638,6 +652,18 @@ mod summary_tests {
             {"startTime": local_ms(2026, 12, 8, 20) / 1000, "totalDistance": 9000},
         ]});
         assert_eq!(today_stats(&list, now, tz), (5.0, 2));
+    }
+
+    /// 原始行给的是公里（totalDis: 2.5）时，今日统计要和记录列表一样按米归一化。
+    #[test]
+    fn today_stats_aligns_kilometer_rows_with_records_normalization() {
+        let tz = 8 * 3600;
+        let now = local_ms(2026, 12, 9, 12);
+        let list = json!({"records": [
+            {"startTime": local_ms(2026, 12, 9, 7) / 1000, "totalDis": 2.5},
+            {"startTime": local_ms(2026, 12, 9, 8), "totalDistance": 800},
+        ]});
+        assert_eq!(today_stats(&list, now, tz), (3.3, 2));
     }
 
     #[test]
