@@ -421,30 +421,6 @@ pub fn run_full(
     let uuid = crate::api::client::uuid_v4().to_uppercase();
     let stop_ms = start_ms + p.duration_sec * 1000;
 
-    // ❼.7 提交台账：**发请求之前**先把「要提交这个时间段」落盘。
-    //
-    // 顺序不能反过来。先发后记的话，进程在请求发出后崩掉就没有任何痕迹，
-    // 下次启动会认为这段时间没提交过，再跑一次就是同一时间段两条记录——
-    // 那是服务端最容易判定异常的形态（一个人不可能同时跑两次）。
-    //
-    // 三道拦截见 `guard::Guard::check`：上次结果未知 → 拦；时间段重叠 →
-    // 拦；不同账号 → 各记各的。
-    let mut guard = crate::api::guard::Guard::open(&crate::api::session::data_dir(), &uid)?;
-    // 有别的时段的未知结果时放行（它不影响这一段的判重），但要说一声：
-    // 那条记录可能已经在服务端，用户该去核对。
-    if let Some((ps, pe)) = guard.pending_range() {
-        log(&format!(
-            "! [guard] 另有 {} ~ {} 的提交结果未知（与本次不重叠，不影响提交）。\
-             建议到运动记录页核对那条是否入账。",
-            crate::api::guard::fmt_ms(ps),
-            crate::api::guard::fmt_ms(pe)
-        ));
-    }
-    guard.begin(&uuid, start_ms, stop_ms)?;
-    log(&format!(
-        "[guard] 台账已记 pending（{start_ms} ~ {stop_ms}），提交中…"
-    ));
-
     // 必到点直接复用 `dry_run` 那一份（`out.fixed`）：它是点位里 `type=2`
     // 标记与 `fivePointJson` 的由来，自检和提交必须是同一份输入。
     // geoFencesJson：真机的围栏对象是
@@ -577,6 +553,34 @@ pub fn run_full(
     log(&format!(
         "√ [submit] 报文已组装，{} 个轨迹点",
         out.track.len()
+    ));
+
+    // ❼.7 提交台账：**真正发请求之前**才落 pending。
+    //
+    // 顺序不能反过来。先发后记的话，进程在请求发出后崩掉就没有任何痕迹，
+    // 下次启动会认为这段时间没提交过，再跑一次就是同一时间段两条记录——
+    // 那是服务端最容易判定异常的形态（一个人不可能同时跑两次）。
+    //
+    // 但也不能放太早：上面这些构建/自检全是本地步骤，它们失败时什么都没发
+    // 出去，这里如果已经写了 pending，就会留下一条「结果未知」永久挡住同一
+    // 时间窗的后续提交。所以放在所有本地失败路径之后。
+    //
+    // 三道拦截见 `guard::Guard::check`：上次结果未知 → 拦；时间段重叠 →
+    // 拦；不同账号 → 各记各的。
+    let mut guard = crate::api::guard::Guard::open(&crate::api::session::data_dir(), &uid)?;
+    // 有别的时段的未知结果时放行（它不影响这一段的判重），但要说一声：
+    // 那条记录可能已经在服务端，用户该去核对。
+    if let Some((ps, pe)) = guard.pending_range() {
+        log(&format!(
+            "! [guard] 另有 {} ~ {} 的提交结果未知（与本次不重叠，不影响提交）。\
+             建议到运动记录页核对那条是否入账。",
+            crate::api::guard::fmt_ms(ps),
+            crate::api::guard::fmt_ms(pe)
+        ));
+    }
+    guard.begin(&uuid, start_ms, stop_ms)?;
+    log(&format!(
+        "[guard] 台账已记 pending（{start_ms} ~ {stop_ms}），提交中…"
     ));
 
     log("[submit] 提交成绩…");
