@@ -220,7 +220,7 @@ jobs:
         # 资产本身还有 SHA256SUMS 兜底，所以这一步失败只降级、不阻断。
         if: github.event_name != 'pull_request' && github.event.repository.visibility == 'public'
         continue-on-error: true
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*
       - name: Warn when attestation is missing
