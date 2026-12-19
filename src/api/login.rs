@@ -235,10 +235,10 @@ pub fn logout(client: &mut Client) -> Result<bool, Error> {
 
 /// 判一条登出响应是否**真的**确认成功。
 ///
-/// 解析失败时**不能**退化成 `{}`：那样后面「没有 error 字段就当成功」
-/// （`unwrap_or(true)`）会把一段 HTML 错误页、空响应、被网关截断的内容全当成
-/// 「登出成功」，而服务端会话其实还活着，下次重登直接撞 10121 锁一小时。
-/// 不是 JSON 就明确回「没确认成功」。
+/// 解析失败时**不能**退化成 `{}`，也不能把「没有 error 字段」当成功：一段
+/// HTML 错误页、空响应、被网关截断的内容，或者合法 JSON 但没有任何状态码
+/// （`{}`），都会被误判成「登出成功」——而服务端会话其实还活着，下次重登
+/// 直接撞 10121 锁一小时。拿不到明确成功码就回「没确认成功」。
 fn response_confirms_logout(raw: &str) -> bool {
     let v: serde_json::Value = match serde_json::from_str(raw) {
         Ok(v) => v,
@@ -258,7 +258,7 @@ fn response_confirms_logout(raw: &str) -> bool {
                 .and_then(serde_json::Value::as_i64)
                 .map(|e| e == crate::crypto::consts::CODE_OK)
         })
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -299,6 +299,10 @@ mod tests {
         assert!(!response_confirms_logout(""));
         assert!(!response_confirms_logout("{\"error\":10000")); // 被截断的 JSON
         assert!(!response_confirms_logout("OK")); // 明文但非 JSON
+        // 合法 JSON 但没有明确状态码，同样不算确认
+        assert!(!response_confirms_logout("{}"));
+        assert!(!response_confirms_logout(r#"{"r":"{}"}"#));
+        assert!(!response_confirms_logout(r#"{"data":{}}"#));
     }
 
     #[test]
