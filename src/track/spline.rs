@@ -341,6 +341,9 @@ pub fn lap_track_through_with(
     }
 
     // 截到目标里程。
+    //
+    // 有意从 `out[1]` 开始：环是闭合的，`out[0]` 与上一段末点重合，保留会多出
+    // 一段零长线段；代价是整条轨迹少一个起点（闭环场景可忽略）。
     let mut acc = 0.0f64;
     let mut cut: Vec<(f64, f64)> = Vec::with_capacity(out.len());
     for i in 1..out.len() {

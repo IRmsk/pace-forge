@@ -134,7 +134,8 @@ pub fn verify_view(body: &Value, pts: &[Value]) -> Result<VerifyView, Error> {
         .and_then(serde_json::Value::as_i64)
         .ok_or_else(|| ErrorKind::client("末点缺 totalTime".into()))?;
     // 真机点位里没有 steps 字段（步数只在 segment_json / laps_json 里），
-    // 所以总步数优先从报文顶层的 totalSteps 取，占位点位上带的 steps 只作兜底。
+    // 所以总步数优先从报文顶层的 totalSteps 取，点位上的 steps 只作兜底。
+    // （下面的读取顺序是反过来的：last.steps 先取，缺失才回落 totalSteps。）
     let total_steps = last
         .get("steps")
         .and_then(serde_json::Value::as_i64)

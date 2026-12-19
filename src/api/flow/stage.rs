@@ -456,7 +456,7 @@ pub(super) fn plan_stage(
         let times = crate::track::planner::assign_times(n, start_ms, p.duration_sec);
         let actual = crate::track::geo::path_length(&pts);
         log(&format!(
-            "[track] 手绘轨迹缩放后 {actual:.0}m（原 {drawn:.0}m），{n} 点"
+            "[track] 手绘轨迹 {actual:.0}m（吸附点位前 {drawn:.0}m），{n} 点"
         ));
         crate::track::PlanResult {
             points: pts
@@ -504,11 +504,6 @@ pub(super) fn plan_stage(
             p.distance_m,
             cps.len()
         ));
-        use rand::SeedableRng;
-        let mut rng =
-            rand::rngs::StdRng::seed_from_u64(if p.seed != 0 { p.seed } else { start_ms as u64 });
-        let _ = &mut rng;
-
         let must: Vec<(f64, f64)> = cps.iter().map(|c| (c.lat, c.lng)).collect();
         // 路网规划的必经点里要带上终点：否则路网跑完还在边界上，收尾只能从
         // 末端拉一条直线过去（实测 632m，既不在路上又容易被判跳变）。

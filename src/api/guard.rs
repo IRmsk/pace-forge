@@ -389,13 +389,13 @@ impl Guard {
     }
 }
 
-/// 台账里的毫秒时间戳转成人能读的 `MM-DD HH:MM`（本地时区）。
+/// 台账里的毫秒时间戳转成人能读的 `MM-DD HH:MM`（固定 UTC+8，不读系统时区）。
 pub(crate) fn fmt_ms(ms: i64) -> String {
     if ms <= 0 {
         return "未知".into();
     }
-    // 本地时区偏移：从系统时区数据库拿不到就按 UTC+8（本项目面向的学校都在
-    // 国内）。只用于提示文案，不参与任何判定。
+    // 固定按 UTC+8 换算（本项目面向的学校都在国内），不查时区数据库。
+    // 只用于提示文案，不参与任何判定。
     let secs = ms.div_euclid(1000) + 8 * 3600;
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);

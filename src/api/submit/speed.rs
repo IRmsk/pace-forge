@@ -81,9 +81,9 @@ pub fn speed_field(distance_m: f64, time_sec: i64) -> i64 {
 ///
 /// | 配速 p（分/公里） | MET |
 /// |---|---|
-/// | p < 10（快于 6:00/km） | 33/p + 4.1 |
-/// | 10 ≤ p < 12 | 102/p − 3.7 |
-/// | p ≥ 12（慢于 5:00/km） | 33.6/p + 1 |
+/// | p < 10（快于 10:00/km） | 33/p + 4.1 |
+/// | 10 ≤ p < 12（10:00~12:00/km） | 102/p − 3.7 |
+/// | p ≥ 12（12:00/km 及更慢） | 33.6/p + 1 |
 #[must_use]
 pub fn met_for_pace(pace_min_per_km: f64) -> f64 {
     if !(pace_min_per_km.is_finite()) || pace_min_per_km <= 0.0 {

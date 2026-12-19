@@ -167,7 +167,7 @@ pub struct RunParams {
     pub prefer_stadium: bool,
     /// 显式按操场的空间环序经过点位；不强制服务端下发的数组序。
     pub stadium_order: StadiumOrder,
-    /// 海拔区间 `(最低, 最高)`，米。`None` 用默认 42±21m。
+    /// 海拔区间 `(最低, 最高)`，米。`None` 用默认 150±8m（真机 bdA 实测 142.4~158.5）。
     pub alt_range: Option<(f64, f64)>,
     /// 自由跑 / 户外跑：不拉围栏、不拉打卡点，轨迹绕锚点自由生成，
     /// 提交报文**省略** `fivePointJson`（OBS 明细仍发空数组 envelope）。

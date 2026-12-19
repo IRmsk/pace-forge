@@ -217,7 +217,8 @@ fn bytes_to_hex(data: &[u8]) -> String {
 /// RSA `PKCS1v15` 加密 → hex。
 fn encrypt_data(pub_key: &rsa::RsaPublicKey, plaintext: &str) -> Result<String, Error> {
     // rsa 0.9 still consumes rand_core 0.6, which is a different type from rand 0.9's
-    // ThreadRng; Pkcs1v15 encryption is deterministic anyway, so hand it rsa's OsRng.
+    // ThreadRng. PKCS#1 v1.5 *encryption* uses random padding (signing is the
+    // deterministic one), so hand it rsa's own OsRng.
     let ct = pub_key
         .encrypt(
             &mut rsa::rand_core::OsRng,

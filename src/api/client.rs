@@ -557,11 +557,10 @@ impl Client {
             ("User-Agent".into(), self.device.user_agent.clone()),
             ("timeStamp".into(), now_ms.to_string()),
             ("nonce".into(), nonce),
-            // 可选硬件标识：官方客户端有整段空串的会话（issue #17 的 59 条
-            // 请求里五项全空），所以「发空」是一种真实状态；但空与派生各有
-            // 风险，默认保持派生——同一台设备一半头有值一半空，比全空更像
-            // 拼出来的。要拿对照数据时设 PACE_DEVICE_HW_HEADERS=empty，
-            // 五个头（含 CustomDeviceId）一起清空，DeviceId 不动（它是设备锁）。
+            // 可选硬件标识：默认发空串，与官方客户端一致（issue #17 的 59 条
+            // 请求里五项全空，7.4.21 也是硬编码 ""）。要发派生假值做对照时
+            // 设 PACE_DEVICE_HW_HEADERS=derived，五个头（含 CustomDeviceId）
+            // 一起发派生值；DeviceId 不动（它是设备锁）。
             ("androidId".into(), hw_id(&self.device.android_id)),
             ("blMac".into(), hw_id(&self.device.bl_mac)),
             ("wifiMac".into(), hw_id(&self.device.wifi_mac)),

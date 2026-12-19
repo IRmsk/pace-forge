@@ -858,9 +858,8 @@ fn merge_segments(mut segs: Vec<RoadSegment>, tol_m: f64) -> Vec<RoadSegment> {
         // 端点分桶
         let mut grid: std::collections::HashMap<(i32, i32), Vec<(usize, bool)>> =
             std::collections::HashMap::new();
-        let alive: Vec<bool> = vec![true; segs.len()];
         for (i, sg) in segs.iter().enumerate() {
-            if !alive[i] || sg.points.len() < 2 {
+            if sg.points.len() < 2 {
                 continue;
             }
             let h = sg.points[0];
@@ -878,7 +877,7 @@ fn merge_segments(mut segs: Vec<RoadSegment>, tol_m: f64) -> Vec<RoadSegment> {
         let mut appended: Vec<RoadSegment> = Vec::new();
 
         for i in 0..segs.len() {
-            if dead[i] || !alive[i] || segs[i].points.len() < 2 {
+            if dead[i] || segs[i].points.len() < 2 {
                 continue;
             }
             // 找 i 的尾端点附近有没有别的段端点
@@ -893,7 +892,7 @@ fn merge_segments(mut segs: Vec<RoadSegment>, tol_m: f64) -> Vec<RoadSegment> {
                 for dy in -1..=1 {
                     if let Some(cands) = grid.get(&(kx + dx, ky + dy)) {
                         for &(j, is_tail) in cands {
-                            if j == i || dead[j] || !alive[j] || segs[j].points.len() < 2 {
+                            if j == i || dead[j] || segs[j].points.len() < 2 {
                                 continue;
                             }
                             let p = if is_tail {

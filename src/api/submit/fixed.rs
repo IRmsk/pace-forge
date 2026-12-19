@@ -101,7 +101,7 @@ pub(super) fn fixed_strict() -> bool {
 /// 2. `isFixed` **原样下发服务端标记**（`f.is_fixed`），不按「排序第一个」
 ///    猜。真机样本里五个点只有首点为 1，但那是服务端的决定，不是我们的规则；
 ///    早先按 position==0 硬写 1 会把服务端标记压平（见 `FixedPoint::is_fixed`）。
-/// 3. `id` 从 [`FIXED_POINT_ID_BASE`]（81）起连续递增；`flag` 全场同值，
+/// 3. `id` 从 [`FIXED_POINT_ID_BASE`]（见常量文档，当前为 1）起连续递增；`flag` 全场同值，
 ///    等于本场起始毫秒戳（上一轮已对齐，别改回逐点时间）。
 ///
 /// `isPass` 用「轨迹是否真的经过它」判断：真机五个点全经过，所以全 true；
