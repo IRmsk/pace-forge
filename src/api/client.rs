@@ -412,6 +412,11 @@ pub(crate) fn persistent_device_id_in(base: &std::path::Path, scope: &str) -> St
     {
         if let Err(e) = crate::api::session::write_file_private(&path, id.as_bytes()) {
             eprintln!("[client] 设备标识迁移写盘失败 {}: {e}", path.display());
+            // 写不进去就把刚占的 marker 撤掉，下次启动还能重试迁移。留着它的话
+            // 下次会直接生成全新 device_id，服务端判「换设备」撞 10121。
+            if let Err(rm) = std::fs::remove_file(migration_marker_path(base)) {
+                eprintln!("[client] 撤回迁移标记失败: {rm}");
+            }
         }
         return id;
     }
@@ -432,8 +437,12 @@ pub(crate) fn persistent_device_id_in(base: &std::path::Path, scope: &str) -> St
 /// marker is created with `create_new`, so exactly one caller wins; everyone
 /// else generates a fresh id. A marker that already exists means the default
 /// device has been handed out and must never be handed out again.
+fn migration_marker_path(base: &std::path::Path) -> std::path::PathBuf {
+    base.join(".pace-forge-device-migrated")
+}
+
 fn claim_migration_marker(base: &std::path::Path) -> bool {
-    let marker = base.join(".pace-forge-device-migrated");
+    let marker = migration_marker_path(base);
     match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1072,6 +1081,35 @@ mod tests {
 
         // 第一个账号重复读仍稳定
         assert_eq!(persistent_device_id_in(t.home(), "13800000000"), old_id);
+    }
+
+    /// 迁移写账号设备文件失败时，要把刚占的 marker 撤回：否则下次启动不再迁移，
+    /// 会生成全新的 device_id，服务端判换设备 10121。
+    #[test]
+    fn migration_marker_is_rolled_back_when_device_write_fails() {
+        let t = TestDir::new("client-device-migrate-rollback");
+        let old_id = "0123456789abcdef0123456789abcdef";
+        std::fs::write(device_id_path_in(t.home(), ""), old_id).unwrap();
+        // 在账号设备文件的路径上放一个目录，让写盘必然失败。
+        let blocked = device_id_path_in(t.home(), "13800000000");
+        std::fs::create_dir(&blocked).unwrap();
+
+        assert_eq!(persistent_device_id_in(t.home(), "13800000000"), old_id);
+        assert!(
+            !t.home().join(".pace-forge-device-migrated").exists(),
+            "写盘失败必须撤回 marker，下次才能重试迁移"
+        );
+
+        // 障碍移除后重试：仍然继承默认设备并正常落盘。
+        std::fs::remove_dir(&blocked).unwrap();
+        assert_eq!(persistent_device_id_in(t.home(), "13800000000"), old_id);
+        assert!(t.home().join(".pace-forge-device-migrated").exists());
+        assert_eq!(
+            std::fs::read_to_string(device_id_path_in(t.home(), "13800000000"))
+                .unwrap()
+                .trim(),
+            old_id
+        );
     }
 
     /// 迁移认领必须是原子的：多个账号同时首次登录，默认设备只能给其中一个。
