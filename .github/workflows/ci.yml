@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # 版本由 web/package.json 的 packageManager 指定，CI 与本地用同一个 pnpm。
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
       # jsdom 31 要求 Node >=22.22；测试走 vitest，构建走 vite。

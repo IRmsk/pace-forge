@@ -71,7 +71,7 @@ jobs:
       # commit's short sha so the shipped console can name itself on the
       # settings page; the committed dist stays on the `dev` fallback that the
       # CI frontend gate pins byte for byte.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4

@@ -108,7 +108,7 @@ jobs:
         with:
           shared-key: release-${{ matrix.target }}-${{ env.RUST_TOOLCHAIN }}
       # 发布二进制嵌入的是新鲜构建的前端产物（与 CI frontend 门同一套 pnpm/vite）。
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
@@ -278,7 +278,7 @@ jobs:
       # with this commit's short sha so the shipped bundle carries the build
       # fingerprint; the committed dist stays on the `dev` fallback that the
       # CI frontend gate pins byte for byte.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
