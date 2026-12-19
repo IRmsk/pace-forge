@@ -309,7 +309,7 @@ jobs:
              android/app/src/main/jniLibs/arm64-v8a/libpace_forge.so
           cp target/x86_64-linux-android/release/pace-forge \
              android/app/src/main/jniLibs/x86_64/libpace_forge.so
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
       - name: Build the APK
