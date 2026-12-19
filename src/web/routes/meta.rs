@@ -539,9 +539,9 @@ pub(crate) fn handle_netcheck(request: tiny_http::Request) -> Result<(), Error> 
     let enc = percent_encode("[out:json][timeout:5];node(0,0,0.01,0.01);out;");
     for host in crate::track::roadnet::OVERPASS_HOSTS {
         let t0 = Instant::now();
-        let (ok, detail) = match ureq::get(&format!("{host}?data={enc}"))
+        let (ok, detail) = match crate::api::egress::agent(Duration::from_secs(8))
+            .get(&format!("{host}?data={enc}"))
             .set("User-Agent", "pace-forge/0.1 (netcheck)")
-            .timeout(Duration::from_secs(8))
             .call()
         {
             Ok(r) => match r.into_string() {
@@ -562,10 +562,10 @@ pub(crate) fn handle_netcheck(request: tiny_http::Request) -> Result<(), Error> 
     // 高德瓦片：拿一张固定瓦片（北京附近），只验证能不能下载到图。
     let tile = "https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=3360&y=1558&z=17";
     let t0 = Instant::now();
-    let (ok, detail) = match ureq::get(tile)
+    let (ok, detail) = match crate::api::egress::agent(Duration::from_secs(6))
+        .get(tile)
         .set("User-Agent", "Mozilla/5.0 (compatible; pace-forge/0.1)")
         .set("Referer", "https://www.amap.com/")
-        .timeout(Duration::from_secs(6))
         .call()
     {
         Ok(r) => {

@@ -83,10 +83,10 @@ fn cooling_at(now_ms: u64, down_at_ms: u64) -> bool {
 
 /// 打单个端点。
 fn post_one(host: &str, body: &str) -> Result<String, Error> {
-    match ureq::post(host)
+    match crate::api::egress::agent(HOST_TIMEOUT)
+        .post(host)
         .set("User-Agent", "pace-forge/0.1 (route planning)")
         .set("Content-Type", "application/x-www-form-urlencoded")
-        .timeout(HOST_TIMEOUT)
         .send_string(body)
     {
         Ok(r) => match r.into_string() {

@@ -344,7 +344,8 @@ pub fn city_mismatch(egress_city: &str, campus_city: &str) -> bool {
 /// 页，别把它当 IP 显示出来。httpbin 的 `origin` 在有代理时会带逗号
 /// （`1.2.3.4, 10.0.0.1`），取第一段。
 fn fetch_json_ip(url: &str, field: &str) -> Option<String> {
-    let agent = with_extra_ca(ureq::AgentBuilder::new().timeout(Duration::from_secs(5))).build();
+    // 自检要如实反映提交链路的出口：agent() 才会带上用户配置的代理。
+    let agent = agent(Duration::from_secs(5));
     let body: Value = agent.get(url).call().ok()?.into_json().ok()?;
     let raw = body.get(field)?.as_str()?;
     let ip = raw.split(',').next()?.trim();
@@ -421,6 +422,36 @@ mod tests {
     }
 
     /// 只认 http:// 且必须带端口；带账号密码的明确拒绝，不静默剥。
+    /// 护栏：除本文件外，生产代码里不许绕过 `egress::agent` 直接建客户端。
+    /// 裸 `ureq::get/post` 和自建 AgentBuilder 都会把出口代理与额外 CA 丢掉。
+    #[test]
+    fn no_http_client_bypasses_egress_agent() {
+        fn walk(dir: &std::path::Path) {
+            for entry in std::fs::read_dir(dir).expect("src 目录应存在") {
+                let path = entry.expect("目录项").path();
+                if path.is_dir() {
+                    walk(&path);
+                    continue;
+                }
+                if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                    continue;
+                }
+                if path.ends_with("src/api/egress.rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).expect("读源码");
+                for sink in ["ureq::AgentBuilder::new()", "ureq::get(", "ureq::post("] {
+                    assert!(
+                        !text.contains(sink),
+                        "{} 直接用了 {sink}，应改走 egress::agent",
+                        path.display()
+                    );
+                }
+            }
+        }
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    }
+
     #[test]
     fn proxy_spec_is_validated_and_redacted() {
         assert_eq!(
