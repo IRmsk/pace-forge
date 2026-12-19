@@ -8,17 +8,37 @@
 
 // Integration tests panic on purpose; the workspace lints deny that only in production code.
 
-use std::{fs, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// An empty data dir, so the command sees no saved session and never touches the network.
-fn empty_data_dir(tag: &str) -> std::path::PathBuf {
-    let directory = std::env::temp_dir().join(format!(
-        "pace-forge-exit-{tag}-{}-{:016x}",
-        std::process::id(),
-        rand::random::<u64>(),
-    ));
-    fs::create_dir(&directory).unwrap();
-    directory
+/// Removed on drop (including when an assertion panics) so repeated local runs do not
+/// pile up `pace-forge-exit-*` dirs in the system temp directory.
+struct EmptyDataDir(PathBuf);
+
+impl EmptyDataDir {
+    fn new(tag: &str) -> Self {
+        let directory = std::env::temp_dir().join(format!(
+            "pace-forge-exit-{tag}-{}-{:016x}",
+            std::process::id(),
+            rand::random::<u64>(),
+        ));
+        fs::create_dir(&directory).unwrap();
+        Self(directory)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for EmptyDataDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 fn run(args: &[&str], data_dir: &std::path::Path) -> (i32, String) {
@@ -36,7 +56,8 @@ fn run(args: &[&str], data_dir: &std::path::Path) -> (i32, String) {
 /// Missing login is the `auth` category (4), not the catch-all 1, so scripts know to re-login.
 #[test]
 fn not_logged_in_exits_with_the_auth_code() {
-    let (code, stderr) = run(&["semester"], &empty_data_dir("auth"));
+    let dir = EmptyDataDir::new("auth");
+    let (code, stderr) = run(&["semester"], dir.path());
     assert_eq!(code, 4, "{stderr}");
     assert!(stderr.contains("未登录"), "{stderr}");
 }
@@ -44,7 +65,8 @@ fn not_logged_in_exits_with_the_auth_code() {
 /// A usage error keeps the conventional 2.
 #[test]
 fn usage_error_exits_with_two() {
-    let (code, stderr) = run(&["no-such-subcommand"], &empty_data_dir("usage"));
+    let dir = EmptyDataDir::new("usage");
+    let (code, stderr) = run(&["no-such-subcommand"], dir.path());
     assert_eq!(code, 2, "{stderr}");
 }
 
@@ -52,7 +74,8 @@ fn usage_error_exits_with_two() {
 /// back to the default 10 (same silent-fallback class as issue #23).
 #[test]
 fn review_invalid_count_exits_with_two() {
-    let (code, stderr) = run(&["review", "abc"], &empty_data_dir("review"));
+    let dir = EmptyDataDir::new("review");
+    let (code, stderr) = run(&["review", "abc"], dir.path());
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("不是整数"), "{stderr}");
 }
@@ -62,11 +85,23 @@ fn review_invalid_count_exits_with_two() {
 /// straight over the target before even asking for a passphrase.
 #[test]
 fn backup_export_refuses_existing_file_without_force() {
-    let dir = empty_data_dir("backup-export");
-    let target = dir.join("migrate.pfbackup");
+    let dir = EmptyDataDir::new("backup-export");
+    let target = dir.path().join("migrate.pfbackup");
     fs::write(&target, b"sentinel").unwrap();
-    let (code, stderr) = run(&["backup", "export", target.to_str().unwrap()], &dir);
+    let (code, stderr) = run(&["backup", "export", target.to_str().unwrap()], dir.path());
     assert_eq!(code, 2, "{stderr}");
     assert!(stderr.contains("已存在"), "{stderr}");
     assert_eq!(fs::read(&target).unwrap(), b"sentinel");
+}
+
+/// The fixture guards must actually clean up after themselves, including on panic paths.
+#[test]
+fn empty_data_dir_is_removed_on_drop() {
+    let path = {
+        let dir = EmptyDataDir::new("drop-check");
+        let path = dir.path().to_path_buf();
+        assert!(path.is_dir());
+        path
+    };
+    assert!(!path.exists(), "temp data dir should be removed on drop");
 }
