@@ -209,7 +209,11 @@ impl Guard {
         // 整行一次写出：O_APPEND 下单次 write 是原子的，多进程不会交错。
         f.write_all(line.as_bytes())
             .map_err(|e| ErrorKind::client(format!("写提交台账失败: {e}")))?;
-        f.sync_all().ok();
+        // 已经写进页缓存了，fsync 失败通常意味着盘/文件系统异常：没法回滚
+        // 这行，但至少留痕，别让「掉电丢台账」发生得无声无息。
+        if let Err(e) = f.sync_all() {
+            eprintln!("[guard] 提交台账 fsync 失败 {}: {e}", self.path.display());
+        }
         Self::apply(&mut self.attempts, ev);
         Ok(())
     }
