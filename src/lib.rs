@@ -26,6 +26,7 @@ pub mod backup;
 pub mod presets;
 pub mod track;
 pub mod web;
+mod window_geometry;
 
 /// 桌面窗口模式：Windows 上把控制台装进 WebView2 窗口（`feature = "desktop"`）。
 #[cfg(all(windows, feature = "desktop"))]

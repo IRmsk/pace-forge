@@ -111,11 +111,7 @@ pub fn run() -> Result<(), Error> {
             geometry.height.unwrap_or(DEFAULT_SIZE.1),
         ))
         .with_min_inner_size(LogicalSize::new(MIN_SIZE.0, MIN_SIZE.1));
-    builder = if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
-        builder.with_position(PhysicalPosition::new(x, y))
-    } else {
-        builder.with_position(centered_position(&event_loop))
-    };
+    builder = builder.with_position(saved_position(&event_loop, &geometry));
     let window = builder
         .build(&event_loop)
         .map_err(|e| ErrorKind::client(format!("创建窗口失败: {e}")))?;
@@ -163,6 +159,25 @@ pub fn run() -> Result<(), Error> {
             _ => {}
         }
     });
+}
+
+/// 上次保存的位置如果还在当前任意一块显示器内就沿用；否则（首次打开、
+/// 外接屏拔掉、分辨率变了）回到主显示器正中，避免窗口开在视野外。
+fn saved_position(event_loop: &EventLoop<()>, geometry: &Geometry) -> PhysicalPosition<i32> {
+    if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
+        let monitors: Vec<(i32, i32, u32, u32)> = event_loop
+            .available_monitors()
+            .map(|m| {
+                let p = m.position();
+                let s = m.size();
+                (p.x, p.y, s.width, s.height)
+            })
+            .collect();
+        if crate::window_geometry::position_is_visible(x, y, &monitors) {
+            return PhysicalPosition::new(x, y);
+        }
+    }
+    centered_position(event_loop)
 }
 
 /// 主显示器正中。没有位置记录时用，避免窗口开在屏幕左上角。
