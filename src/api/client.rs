@@ -1084,7 +1084,7 @@ mod tests {
     }
 
     /// 迁移写账号设备文件失败时，要把刚占的 marker 撤回：否则下次启动不再迁移，
-    /// 会生成全新的 device_id，服务端判换设备 10121。
+    /// 会生成全新的 `device_id`，服务端判换设备 10121。
     #[test]
     fn migration_marker_is_rolled_back_when_device_write_fails() {
         let t = TestDir::new("client-device-migrate-rollback");
