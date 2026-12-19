@@ -76,22 +76,11 @@ pub(crate) fn handle_raw(
         _ => "POST",
     };
     let full = if method == "GET" && !inner.as_object().is_none_or(serde_json::Map::is_empty) {
-        let qs: Vec<String> = inner
-            .as_object()
-            .map(|o| {
-                o.iter()
-                    .filter_map(|(k, v)| match v {
-                        Value::String(sv) => Some(format!("{k}={}", sv.replace(' ', "%20"))),
-                        Value::Number(n) => Some(format!("{k}={n}")),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let qs = raw_get_query(&inner);
         if qs.is_empty() {
             format!("{host}{path}")
         } else {
-            format!("{host}{path}?{}", qs.join("&"))
+            format!("{host}{path}?{qs}")
         }
     } else {
         format!("{host}{path}")
@@ -106,6 +95,29 @@ pub(crate) fn handle_raw(
         }
         Err(e) => json_err_kind(request, &e),
     }
+}
+
+/// GET 透传时的查询串：键和字符串值都做完整的百分号编码。
+///
+/// 原来字符串值只把空格换成 `%20`，值里的 `&`、`=`、`#`、`%` 会破坏参数
+/// 结构（`a&b=c` 被拆成两个参数，`#` 之后整段被当 fragment 丢掉）。
+fn raw_get_query(inner: &Value) -> String {
+    use crate::web::http::percent_encode;
+    inner
+        .as_object()
+        .map(|o| {
+            o.iter()
+                .filter_map(|(k, v)| match v {
+                    Value::String(sv) => {
+                        Some(format!("{}={}", percent_encode(k), percent_encode(sv)))
+                    }
+                    Value::Number(n) => Some(format!("{}={n}", percent_encode(k))),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("&")
+        })
+        .unwrap_or_default()
 }
 
 /// 违规名单自查。`GET /api/cheat?page=1`
@@ -230,3 +242,25 @@ pub(crate) fn handle_record_detail(
 }
 
 // ---------- HTTP 小工具 ----------
+
+#[cfg(test)]
+mod tests {
+    use super::raw_get_query;
+    use serde_json::json;
+
+    #[test]
+    fn raw_get_query_percent_encodes_keys_and_string_values() {
+        let q = raw_get_query(&json!({
+            "keyword": "a&b=c d",
+            "path": "100%#?",
+            "page": 2
+        }));
+        let parts: Vec<&str> = q.split('&').collect();
+        assert!(parts.contains(&"keyword=a%26b%3Dc%20d"), "q={q}");
+        assert!(parts.contains(&"path=100%25%23%3F"), "q={q}");
+        assert!(parts.contains(&"page=2"), "q={q}");
+        assert_eq!(parts.len(), 3, "参数个数不能被值里的 & 搞乱: {q}");
+        assert_eq!(raw_get_query(&json!({})), "");
+        assert_eq!(raw_get_query(&json!({"flag": true})), "");
+    }
+}
