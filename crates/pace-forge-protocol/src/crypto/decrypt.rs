@@ -138,44 +138,43 @@ fn verify_signature(plaintext: &[u8], sig_b64: &str) -> Result<bool, Error> {
     let recovered = sig_int.modpow(pubkey.e(), pubkey.n());
     let recovered_bytes = right_pad_to(&recovered.to_bytes_be(), block_size);
 
-    // PKCS#1 v1.5 签名填充：0x00 0x01 0xFF... 0x00 <digest>
-    if !recovered_bytes.starts_with(&[0x00, 0x01]) {
-        return Ok(false);
-    }
-    let sep = match recovered_bytes[2..].iter().position(|&b| b == 0x00) {
-        Some(i) => i + 2,
-        None => return Ok(false),
-    };
-    if sep < 10 || !recovered_bytes[2..sep].iter().all(|&b| b == 0xFF) {
-        return Ok(false);
-    }
-    let recovered_digest = &recovered_bytes[sep + 1..];
     let mut h = Md5::new();
     h.update(plaintext);
     let expected = h.finalize();
-
-    // 原来是拿 `recovered_digest`（原始字节，16 或 34 字节）去比
-    // `format!("{:x}", ...)`（32 字符的 hex **字符串** 的字节）——长度必然不等，
-    // 这个 `==` 恒为 false。也就是说验签从来没通过过，只是 `require_signature`
-    // 默认 false 把结果丢掉了，所以一直没暴露。一旦有人按字面把它打开，
-    // 全部合法响应都会被拒（fail-closed 反而是"全拒"）。
-    //
-    // PKCS#1 v1.5 里 `T` 有两种合法形态：
-    //   - DigestInfo：18 字节前缀（30 20 30 0C 06 08 2A 86 48 86 F7 0D 02 05
-    //     05 00 04 10）+ 16 字节 MD5
-    //   - 裸 MD5：16 字节
-    // 取末尾 16 字节比较，两种都成立，也不依赖服务端到底用哪种。
-    Ok(digest_matches(recovered_digest, &expected))
+    Ok(pkcs1_v15_md5_matches(&recovered_bytes, &expected))
 }
 
-/// 比摘要的**末尾 N 字节**（`N = expected.len()`），同时容纳 `DigestInfo` 前缀与裸摘要。
+/// PKCS#1 v1.5 的 MD5 `DigestInfo` 前缀（DER：`SEQUENCE { AlgorithmIdentifier, OCTET STRING }`）。
+const MD5_DIGEST_INFO_PREFIX: &[u8] = &[
+    0x30, 0x20, 0x30, 0x0C, 0x06, 0x08, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x05, 0x05, 0x00,
+    0x04, 0x10,
+];
+
+/// 校验一个 PKCS#1 v1.5 签名块的完整内容：`0x00 0x01 0xFF... 0x00 T`。
 ///
-/// 早先这里是 `recovered_digest == format!("{:x}", md5)`：左边是原始字节（16 或
-/// 34 字节），右边是 32 字符 hex **字符串**的字节，长度必然不等，恒为 false。
-/// `require_signature` 默认关着才没暴露；一旦打开，全部合法响应都会被拒。
-fn digest_matches(recovered_digest: &[u8], expected: &[u8]) -> bool {
-    recovered_digest.len() >= expected.len()
-        && recovered_digest[recovered_digest.len() - expected.len()..] == expected[..]
+/// `T` 只接受两种精确长度：裸 MD5（16 字节）或 `MD5_DIGEST_INFO_PREFIX` + MD5
+/// （34 字节）。原来只比「末尾 16 字节」，`T` 后面随便跟垃圾、或前缀任意长都
+/// 能过；这里收紧成逐字节完整匹配，填充串也要求至少 8 个 `0xFF` 且全为 `0xFF`。
+fn pkcs1_v15_md5_matches(em: &[u8], expected: &[u8]) -> bool {
+    if !em.starts_with(&[0x00, 0x01]) {
+        return false;
+    }
+    let sep = match em[2..].iter().position(|&b| b == 0x00) {
+        Some(i) => i + 2,
+        None => return false,
+    };
+    // PKCS#1 v1.5: PS 至少 8 字节 0xFF（索引 2..sep），即 sep >= 10。
+    if sep < 10 || !em[2..sep].iter().all(|&b| b == 0xFF) {
+        return false;
+    }
+    let t = &em[sep + 1..];
+    if t.len() == expected.len() {
+        t == expected
+    } else if t.len() == MD5_DIGEST_INFO_PREFIX.len() + expected.len() {
+        t.starts_with(MD5_DIGEST_INFO_PREFIX) && &t[MD5_DIGEST_INFO_PREFIX.len()..] == expected
+    } else {
+        false
+    }
 }
 
 fn right_pad_to(v: &[u8], size: usize) -> Vec<u8> {
@@ -212,32 +211,62 @@ mod tests {
         assert!(open(wire, &s, true).is_err(), "强制验签时缺 s 必须失败");
     }
 
-    /// 回归：验签必须按**字节**比摘要末尾，两种 PKCS#1 `T` 形态都要认。
+    fn sig_block(t: &[u8]) -> Vec<u8> {
+        let mut block = vec![0x00, 0x01];
+        let pad = 128 - 3 - t.len();
+        block.extend(std::iter::repeat_n(0xFF, pad));
+        block.push(0x00);
+        block.extend_from_slice(t);
+        block
+    }
+
+    /// 验签必须按**字节**完整匹配两种 PKCS#1 `T` 形态：裸 MD5 或 DigestInfo+MD5。
     ///
-    /// 原实现拿原始摘要字节比 32 字符 hex 字符串的字节，恒为 false——这条测试
-    /// 就是防止有人把它改回去。`hex 形态`那段显式断言旧的错误口径不通过。
+    /// 原实现比的是 32 字符 hex 字符串的字节，恒为 false；后来改成「只比末尾
+    /// 16 字节」，又会放过 `T` 后带垃圾、前缀不对的块。这里把收紧跟死。
     #[test]
-    fn digest_matches_raw_and_digestinfo_forms() {
+    fn pkcs1_v15_accepts_only_exact_raw_or_digestinfo_blocks() {
         let md5: [u8; 16] = [
             0x9e, 0x10, 0x7d, 0xd2, 0x9a, 0x2b, 0x4c, 0x5e, 0x11, 0x63, 0x8f, 0xa1, 0x7c, 0x3d,
             0x0b, 0x94,
         ];
-        assert!(digest_matches(&md5, &md5), "裸 MD5 必须通过");
+        assert!(
+            pkcs1_v15_md5_matches(&sig_block(&md5), &md5),
+            "裸 MD5 必须通过"
+        );
 
-        let mut digestinfo = vec![
-            0x30, 0x20, 0x30, 0x0C, 0x06, 0x08, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x05,
-            0x05, 0x00, 0x04, 0x10,
-        ];
+        let mut digestinfo = MD5_DIGEST_INFO_PREFIX.to_vec();
         digestinfo.extend_from_slice(&md5);
         assert_eq!(digestinfo.len(), 34, "DigestInfo 形态应为 18+16 字节");
-        assert!(digest_matches(&digestinfo, &md5), "DigestInfo 形态必须通过");
-
-        // 旧口径：hex 字符串的字节（32 字节），末尾 16 字节与摘要不同 —— 必须不通过
-        let hex_bytes = b"9e107dd29a2b4c5e11638fa17c3d0b94";
-        assert_eq!(hex_bytes.len(), 32);
         assert!(
-            !digest_matches(hex_bytes, &md5),
-            "hex 字符串口径不能再被当成通过"
+            pkcs1_v15_md5_matches(&sig_block(&digestinfo), &md5),
+            "DigestInfo 形态必须通过"
         );
+
+        // 旧口径的 hex 字符串字节：不能通过
+        let hex_bytes = b"9e107dd29a2b4c5e11638fa17c3d0b94";
+        assert!(!pkcs1_v15_md5_matches(&sig_block(hex_bytes), &md5));
+
+        // T 末尾多带一个字节（旧实现只比末尾 16 字节会误放行）
+        let mut trailing = md5.to_vec();
+        trailing.push(0x00);
+        assert!(!pkcs1_v15_md5_matches(&sig_block(&trailing), &md5));
+
+        // DigestInfo 长度的前缀但内容不对
+        let mut bad_prefix = vec![0xAA; MD5_DIGEST_INFO_PREFIX.len()];
+        bad_prefix.extend_from_slice(&md5);
+        assert!(!pkcs1_v15_md5_matches(&sig_block(&bad_prefix), &md5));
+
+        // 填充串少于 8 个 0xFF
+        let mut short_pad = vec![0x00, 0x01];
+        short_pad.extend(std::iter::repeat_n(0xFF, 7));
+        short_pad.push(0x00);
+        short_pad.extend_from_slice(&md5);
+        assert!(!pkcs1_v15_md5_matches(&short_pad, &md5));
+
+        // 填充串里混进非 0xFF
+        let mut bad_pad = sig_block(&md5);
+        bad_pad[5] = 0xFE;
+        assert!(!pkcs1_v15_md5_matches(&bad_pad, &md5));
     }
 }
