@@ -281,7 +281,7 @@ mod tests {
     /// 0 尺寸 / 溢出尺寸 / 长度不足的输入不能下溢或 panic。
     #[test]
     fn canny_and_match_x_reject_bad_dimensions() {
-        assert!(canny(&[], 0, 0, 100.0, 200.0).is_empty());
+        assert_eq!(canny(&[], 0, 0, 100.0, 200.0).len(), 0, "w=0 h=0");
         assert!(canny(&[], 10, 0, 100.0, 200.0).is_empty(), "h=0 曾下溢");
         assert!(canny(&[], 0, 10, 100.0, 200.0).is_empty(), "w=0 曾下溢");
         assert!(
