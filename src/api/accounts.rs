@@ -511,8 +511,9 @@ pub(crate) fn save_in_dir(dir: &Path, book: &Book) -> Result<(), Error> {
     let text = serde_json::to_string_pretty(&to_write)?;
     let p = dir.join("accounts.json");
 
-    // 先写临时文件再改名，避免写一半断电把库毁了
-    let tmp = p.with_extension("json.tmp");
+    // 先写临时文件再改名，避免写一半断电把库毁了。
+    // 临时名用 pid + 原子序号，并发保存时各写各的 tmp，不会互相截断。
+    let tmp = crate::api::session::temp_sibling(&p);
     write_file_private(&tmp, text.as_bytes())
         .map_err(|e| ErrorKind::client(format!("写账号库失败: {e}")))?;
     std::fs::rename(&tmp, &p).map_err(|e| ErrorKind::client(format!("替换账号库失败: {e}")))?;

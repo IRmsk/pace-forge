@@ -212,11 +212,16 @@ pub(crate) fn write_file_private(path: &Path, data: &[u8]) -> Result<(), Error> 
     Ok(())
 }
 
-/// 目标文件同目录下的临时文件名（带 pid，避免并发写互相覆盖）。
-fn temp_sibling(path: &Path) -> std::path::PathBuf {
+/// 目标文件同目录下的临时文件名（pid + 进程内原子序号，每次调用都唯一）。
+///
+/// 只带 pid 不够：同进程多个线程同时写同一个文件会共用同一个 tmp 名，
+/// 互相截断/抢先 rename。
+pub(crate) fn temp_sibling(path: &Path) -> std::path::PathBuf {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("pf");
     let mut p = path.to_path_buf();
-    p.set_file_name(format!("{name}.tmp{}", std::process::id()));
+    p.set_file_name(format!("{name}.tmp.{}.{seq}", std::process::id()));
     p
 }
 
@@ -394,6 +399,18 @@ mod tests {
     /// 早先 `write_file_private` 直接 `File::create(目标)` 截断再写，而
     /// `session.json` 走的正是这条路径：写一半断电就把本地会话写坏，
     /// `load` 对损坏文件 `unwrap_or_default()` 静默成空会话。
+    /// 同一进程里连续取两次临时文件名必须不同（多线程并发写不能撞名）。
+    #[test]
+    fn temp_sibling_names_are_unique() {
+        let p = std::path::Path::new("/tmp/pf-test/session.json");
+        let a = temp_sibling(p);
+        let b = temp_sibling(p);
+        assert_ne!(a, b);
+        let name = a.file_name().unwrap().to_str().unwrap().to_string();
+        assert!(name.starts_with("session.json.tmp."));
+        assert!(name.contains(&std::process::id().to_string()));
+    }
+
     #[test]
     fn private_write_is_atomic_and_leaves_no_temp() {
         let t = TestDir::new("atomic");
