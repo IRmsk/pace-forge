@@ -68,7 +68,11 @@ const RACE_WINDOW: std::time::Duration = HOST_TIMEOUT;
 /// 下一次生成又从零开始——网络不通的用户每次都要等一遍。
 const DOWN_COOLDOWN_MS: u64 = 600_000;
 
-static DOWN_AT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// 上次全线失败的时刻，连同当时用的出口配置。
+///
+/// 换了代理就是换了出口：旧出口打不通不等于新出口也打不通，冷却只对
+/// 同一个出口生效，换出口立刻可以重试。
+static DOWN: std::sync::Mutex<Option<(Option<String>, u64)>> = std::sync::Mutex::new(None);
 
 fn now_ms_u64() -> u64 {
     std::time::SystemTime::now()
@@ -79,6 +83,38 @@ fn now_ms_u64() -> u64 {
 /// 冷却判断抽成纯函数，方便用固定时刻测窗口边界。
 fn cooling_at(now_ms: u64, down_at_ms: u64) -> bool {
     down_at_ms != 0 && now_ms.saturating_sub(down_at_ms) < DOWN_COOLDOWN_MS
+}
+
+/// 该不该对当前出口跳过 Overpass。`entry` 是上次失败记下的出口与时刻。
+fn cooling_for(now_ms: u64, entry: Option<(Option<&str>, u64)>, egress: Option<&str>) -> bool {
+    match entry {
+        Some((key, down_at)) => key == egress && cooling_at(now_ms, down_at),
+        None => false,
+    }
+}
+
+fn egress_key() -> Option<String> {
+    crate::api::egress::proxy_description()
+}
+
+fn down_entry() -> Option<(Option<String>, u64)> {
+    DOWN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+fn cooling_now(now_ms: u64) -> bool {
+    let egress = egress_key();
+    let entry = down_entry();
+    let borrowed = entry.as_ref().map(|(key, at)| (key.as_deref(), *at));
+    cooling_for(now_ms, borrowed, egress.as_deref())
+}
+
+fn mark_down(now_ms: u64) {
+    let mut g = DOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *g = Some((egress_key(), now_ms));
 }
 
 /// 打单个端点。
@@ -125,10 +161,7 @@ fn select_first_ok(
 
 /// 打 Overpass：并发竞速、窗口超时、全线失败后进入冷却。
 fn overpass_post(body: &str, what: &str) -> Result<String, Error> {
-    if cooling_at(
-        now_ms_u64(),
-        DOWN_AT_MS.load(std::sync::atomic::Ordering::Relaxed),
-    ) {
+    if cooling_now(now_ms_u64()) {
         return Err(ErrorKind::fence(format!(
             "Overpass 刚失败过，{} 分钟内不再重试（{what}）",
             DOWN_COOLDOWN_MS / 60_000
@@ -150,7 +183,7 @@ fn overpass_post(body: &str, what: &str) -> Result<String, Error> {
     if let Some(text) = ok {
         return Ok(text);
     }
-    DOWN_AT_MS.store(now_ms_u64(), std::sync::atomic::Ordering::Relaxed);
+    mark_down(now_ms_u64());
     let last = errs
         .last()
         .cloned()
@@ -1156,6 +1189,31 @@ pub fn bbox_of_bd09(points: &[(f64, f64)], pad_m: f64) -> (f64, f64, f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 换出口（代理变了）后旧出口的失败不能继续压住新出口。
+    #[test]
+    fn cooldown_is_scoped_to_the_egress_that_failed() {
+        let t = 1_000_000;
+        let proxy_a = Some("http://127.0.0.1:7890（提交走此出口）");
+        let proxy_b = Some("http://127.0.0.1:7891（提交走此出口）");
+        assert!(
+            cooling_for(t + 1, Some((proxy_a, t)), proxy_a),
+            "同出口仍在窗口内"
+        );
+        assert!(
+            !cooling_for(t + 1, Some((proxy_a, t)), proxy_b),
+            "换代理后不应沿用旧冷却"
+        );
+        assert!(
+            !cooling_for(t + 1, Some((proxy_a, t)), None),
+            "从代理切回直连同样要放行"
+        );
+        assert!(
+            !cooling_for(t + DOWN_COOLDOWN_MS, Some((proxy_a, t)), proxy_a),
+            "窗口到期照旧放行"
+        );
+        assert!(!cooling_for(t, None, proxy_a), "没有失败记录就不冷却");
+    }
 
     /// 冷却窗口：失败后 10 分钟内不再打 Overpass，过了窗口重新允许。
     #[test]

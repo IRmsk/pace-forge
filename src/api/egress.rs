@@ -104,7 +104,10 @@ struct Probe {
     source: &'static str,
 }
 
-static CACHE: OnceLock<Mutex<Option<(Probe, Instant)>>> = OnceLock::new();
+/// 缓存条目带着「这次探测走的哪个出口」。切换代理后旧出口的 IP 不能继续
+/// 顶着新代理的名字显示——那是两台机器的出口。
+type CacheEntry = (Probe, Instant, Option<String>);
+static CACHE: OnceLock<Mutex<Option<CacheEntry>>> = OnceLock::new();
 const TTL: Duration = Duration::from_secs(300);
 
 /// 代理地址校验，返回可直接建的描述。
@@ -376,20 +379,22 @@ fn probe_once() -> Option<Probe> {
 /// `proxy` 字段非空时说明提交链路走了代理——顶栏能直接看出「这个 IP 是
 /// 代理的出口，不是这台机器的」。
 pub fn cached_json() -> Value {
+    let proxy = proxy_description();
     let lock = CACHE.get_or_init(|| Mutex::new(None));
     let mut g = lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // 代理配置变了（换了出口、或者刚从直连切到代理）就重新探测，别拿旧出口
+    // 的 IP 配新代理的说明。
     let fresh = g
         .as_ref()
-        .is_some_and(|(p, t)| t.elapsed() < TTL && !p.ip.is_empty());
+        .is_some_and(|(p, t, key)| t.elapsed() < TTL && !p.ip.is_empty() && *key == proxy);
     if !fresh {
         let probed = probe_once();
-        *g = probed.map(|p| (p, Instant::now()));
+        *g = probed.map(|p| (p, Instant::now(), proxy.clone()));
     }
-    let proxy = proxy_description();
     match &*g {
-        Some((p, _)) => json!({ "ok": true, "ip": p.ip, "source": p.source, "proxy": proxy }),
+        Some((p, _, _)) => json!({ "ok": true, "ip": p.ip, "source": p.source, "proxy": proxy }),
         None => json!({ "ok": false, "proxy": proxy }),
     }
 }
