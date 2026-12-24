@@ -30,7 +30,6 @@ import type {
   AccountsResponse,
   CheckpointItem,
   FenceItem,
-  PlanIssue,
   PlanResponse,
   RecommendResponse,
   RoutePreset,
@@ -53,6 +52,7 @@ import {
   startupSecFor,
   toGcj02,
 } from '@/lib/geo';
+import { drawPlan, normalizePlanIssues } from '@/lib/planRetry';
 import { pickActivePolicy, ruleQueryStatus } from '@/lib/ruleStatus';
 
 function fmtPaceSec(secPerKm: number): string {
@@ -84,37 +84,6 @@ function estimateGait(vMps: number): { cadence: number; stride: number } {
   );
   const cadence = Math.max(60, (vMps * 60) / stride0);
   return { cadence, stride: (vMps * 60) / cadence };
-}
-
-function normalizePlanIssues(
-  plan: PlanResponse,
-): { severity: 'fatal' | 'warn' | 'info'; text: string }[] {
-  if (Array.isArray(plan.issueItems) && plan.issueItems.length > 0) {
-    return plan.issueItems.map((item) => {
-      const sev = item.severity === 'fatal' ? 'fatal' : item.severity === 'info' ? 'info' : 'warn';
-      const prefix = item.code ? `[${item.code}] ` : '';
-      return { severity: sev, text: `${prefix}${item.message || ''}` };
-    });
-  }
-  return (plan.issues ?? []).map((item) => {
-    if (typeof item === 'object' && item !== null) {
-      const obj = item as PlanIssue;
-      const sev = obj.severity === 'fatal' ? 'fatal' : obj.severity === 'info' ? 'info' : 'warn';
-      return {
-        severity: sev,
-        text: `${obj.code ? `[${obj.code}] ` : ''}${obj.message || ''}`,
-      };
-    }
-    const raw = String(item);
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('✗') || trimmed.startsWith('×') || trimmed.includes('致命')) {
-      return { severity: 'fatal', text: raw };
-    }
-    if (trimmed.startsWith('·') || trimmed.startsWith('•') || trimmed.includes('提示')) {
-      return { severity: 'info', text: raw };
-    }
-    return { severity: 'warn', text: raw };
-  });
 }
 
 // 起点坐标默认留空：空着就走后端 `center_source` 的顺序（配置锚点 → 围栏中心）。
@@ -298,6 +267,9 @@ export function RunStudioPage() {
   const [activeBlocker, setActiveBlocker] = useState<CoordLatLng[]>([]);
 
   // 规划 & 提交结果（提交成功结果 runResult 仅展示当次，不持久化跨页面/跨账号）
+  const [drawEnabled, setDrawEnabled] = useState(false);
+  const drawController = useRef<AbortController | null>(null);
+  useEffect(() => () => drawController.current?.abort(), []);
   const savingBlockers = useRef(false);
   const [planLoading, setPlanLoading] = useState(false);
   const [pointsLoading, setPointsLoading] = useState(false);
@@ -327,6 +299,7 @@ export function RunStudioPage() {
 
   // 切换账号时：立刻清空上个账号的轨迹/围栏/点位/提交结果，并加载新账号的独立草稿（或干净默认值）
   useEffect(() => {
+    if (currentAccountId !== hydratedAccountId) drawController.current?.abort();
     if (!currentAccountId || currentAccountId === hydratedAccountId) return;
     const d = loadSessionDraft(currentAccountId);
     setSportType(d.sportType === '4' ? '4' : '1');
@@ -1080,6 +1053,9 @@ export function RunStudioPage() {
       toast.push('手绘模式请先在地图上点击绘制至少 2 个轨迹点', 'warn');
       return;
     }
+    const controller = new AbortController();
+    drawController.current?.abort();
+    drawController.current = controller;
     setPlanLoading(true);
     setRunResult(null);
     try {
@@ -1091,7 +1067,10 @@ export function RunStudioPage() {
           delete payload.endLng;
         }
       }
-      const res = await api.plan(payload);
+      const res = drawEnabled
+        ? await drawPlan(() => api.plan(payload), controller.signal)
+        : await api.plan(payload);
+      if (controller.signal.aborted) return;
       // The failure box only keeps the reason; the log belongs to the LogView below it.
       const failure = splitErrorPayload(res.error ?? '');
       const normalized =
@@ -1118,12 +1097,13 @@ export function RunStudioPage() {
         toast.push('轨迹生成完成，零警告自检通过', 'success');
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       const raw = err instanceof Error ? err.message : '生成轨迹失败';
       const { head, logs } = splitErrorPayload(raw);
       toast.push(summarizeError(head || '生成轨迹失败'), 'error');
       if (logs.length > 0) setPlanResult({ ok: false, error: head, logs });
     } finally {
-      setPlanLoading(false);
+      if (drawController.current === controller) setPlanLoading(false);
     }
   };
 
@@ -1282,6 +1262,15 @@ export function RunStudioPage() {
               <Compass className="size-3.5" />
               查围栏 / 点位
             </Button>
+            <label className="col-span-2 flex items-center gap-2 text-xs text-[var(--muted)]">
+              <input
+                type="checkbox"
+                checked={drawEnabled}
+                disabled={planLoading}
+                onChange={(e) => setDrawEnabled(e.target.checked)}
+              />
+              抽卡生成（零警告，最多 100 轮）
+            </label>
             <div className="col-span-2 hidden gap-2 sm:col-span-1 sm:flex">
               <Button
                 variant="primary"

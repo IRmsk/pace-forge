@@ -153,3 +153,31 @@ it('deletes only the selected polygon and leaves delete mode after saving', asyn
     },
   ]);
 });
+
+it('retries only /api/plan until the preview passes', async ({ onTestFinished }) => {
+  // jsdom 没有实现自检报告定位所用的滚动接口。
+  if (!Element.prototype.scrollIntoView) {
+    Element.prototype.scrollIntoView = vi.fn();
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+  }
+  window.sessionStorage.clear();
+  const bodies = setupFetch();
+  const original = globalThis.fetch;
+  let calls = 0;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/plan')
+      return jsonBody({ blocked: false, warnCount: ++calls < 3 ? 1 : 0, issues: [] });
+    return original(url, init);
+  });
+  renderPage();
+  await vi.waitFor(() =>
+    expect(window.sessionStorage.getItem('pace_forge_run_studio_draft_v2:acc-1')).toBeTruthy(),
+  );
+  fireEvent.click(screen.getByLabelText(/抽卡生成/));
+  fireEvent.click(screen.getAllByRole('button', { name: '生成并自检' })[0]);
+  await screen.findByText('轨迹生成完成，零警告自检通过');
+  expect(calls).toBe(3);
+  expect(bodies['/api/run']).toBeUndefined();
+});
