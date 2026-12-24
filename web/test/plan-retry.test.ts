@@ -11,7 +11,7 @@ it('silently retries failed, blocked, warning and fallback previews, allowing in
     .mockResolvedValueOnce({ blocked: false, issues: ['! 警告'] })
     .mockResolvedValueOnce({ blocked: false, stadiumFallback: true })
     .mockResolvedValue(good);
-  expect(await drawPlan(generate, new AbortController().signal)).toEqual(good);
+  expect(await drawPlan(generate, new AbortController().signal, { delayMs: 0 })).toEqual(good);
   expect(generate).toHaveBeenCalledTimes(6);
 });
 
@@ -22,6 +22,7 @@ it.each([true, false])(
     const result = await drawPlan(
       async () => ({ blocked: false, warnCount: ++calls === 100 && success ? 0 : 1 }),
       new AbortController().signal,
+      { delayMs: 0 },
     );
     expect(calls).toBe(100);
     if (success) expect(result.warnCount).toBe(0);
@@ -35,6 +36,18 @@ it('stops when leaving the page', async () => {
     controller.abort();
     return { blocked: true };
   });
-  await expect(drawPlan(generate, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(drawPlan(generate, controller.signal, { delayMs: 0 })).rejects.toMatchObject({
+    name: 'AbortError',
+  });
   expect(generate).toHaveBeenCalledTimes(1);
+});
+
+it('stops while waiting between rounds', async () => {
+  const controller = new AbortController();
+  const generate = vi.fn(async () => ({ blocked: true }));
+  const pending = drawPlan(generate, controller.signal, { delayMs: 1000 });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(generate).toHaveBeenCalledTimes(1);
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 });

@@ -43,10 +43,33 @@ export function passesSelfCheck(plan: PlanResponse) {
   );
 }
 
+// Pacing between rounds: a tight loop would burst into the online endpoint.
+// The wait is abortable so leaving the page or switching accounts stops it.
+function waitForNextRound(ms: number, signal: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function drawPlan(
   generate: () => Promise<PlanResponse>,
   signal: AbortSignal,
+  options: { delayMs?: number } = {},
 ): Promise<PlanResponse> {
+  const delayMs = options.delayMs ?? 300;
   let last: PlanResponse = {};
   for (let round = 1; round <= 100; round++) {
     signal.throwIfAborted();
@@ -57,6 +80,7 @@ export async function drawPlan(
     }
     signal.throwIfAborted();
     if (passesSelfCheck(last)) return last;
+    if (round < 100) await waitForNextRound(delayMs, signal);
   }
   const reason = last.error || (last.stadiumFallback ? '未按所选操场模式生成' : last.issueSummary);
   return {
