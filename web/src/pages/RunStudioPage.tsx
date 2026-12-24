@@ -2640,7 +2640,10 @@ export function RunStudioPage() {
 
       {/* 手机操作条：跟随内容滚、贴底栏上方，实色不留缝。围栏那行并进来当小字，
         不再单独悬在操作条与标签栏之间。 */}
-      <div className="sticky bottom-0 z-20 -mx-4 mt-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[10px] lg:hidden">
+      <div
+        ref={toast.actionsRef}
+        className="sticky bottom-0 z-20 -mx-4 mt-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[10px] lg:hidden"
+      >
         <div className="mb-2 flex items-center gap-1.5 text-[11px] text-[var(--muted)]">
           <MapPin className="size-3.5 shrink-0" />
           <span className="truncate">

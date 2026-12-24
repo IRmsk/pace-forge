@@ -4,6 +4,7 @@ import {
   type ButtonHTMLAttributes,
   createContext,
   type ReactNode,
+  type RefCallback,
   useCallback,
   useContext,
   useEffect,
@@ -233,7 +234,28 @@ interface ToastItem {
   message: string;
 }
 
+// 底栏高度包含安全区和边框。桌面布局隐藏底栏时，其高度为零。
+function useBottomBar() {
+  const [height, setHeight] = useState(0);
+  const ref = useCallback<RefCallback<HTMLElement>>((node) => {
+    if (!node) return;
+    const measure = () => setHeight(node.getBoundingClientRect().height);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(node, { box: 'border-box' });
+    if (!observer) window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      setHeight(0);
+    };
+  }, []);
+  return [height, ref] as const;
+}
+
 interface ToastCtx {
+  navigationRef: RefCallback<HTMLElement>;
+  actionsRef: RefCallback<HTMLElement>;
   push: (message: string, tone?: ToastTone) => void;
 }
 
@@ -241,6 +263,8 @@ const ToastContext = createContext<ToastCtx | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const [navigationHeight, navigationRef] = useBottomBar();
+  const [actionsHeight, actionsRef] = useBottomBar();
 
   const dismiss = useCallback((id: number) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
@@ -257,14 +281,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <ToastContext.Provider value={{ push }}>
+    <ToastContext.Provider value={{ push, navigationRef, actionsRef }}>
       {children}
       {/* aria-live：提示要能被读屏播报，error/warn 用 assertive。 */}
       <div
         role="status"
         aria-live="polite"
         aria-atomic="false"
-        className="pointer-events-none fixed right-4 bottom-4 z-[60] flex w-[calc(100vw-2rem)] min-w-0 max-w-[min(28rem,calc(100vw-2rem))] flex-col gap-2"
+        style={{ bottom: `calc(1rem + ${navigationHeight + actionsHeight}px)` }}
+        className="pointer-events-none fixed right-4 z-[60] flex w-[calc(100vw-2rem)] min-w-0 max-w-[min(28rem,calc(100vw-2rem))] flex-col gap-2"
       >
         {items.map((item) => {
           const Icon =

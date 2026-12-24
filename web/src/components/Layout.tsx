@@ -743,6 +743,7 @@ export function Layout() {
 
           {/* Mobile Tab Bar：手机上没有侧栏，主入口常驻底部 */}
           <nav
+            ref={toast.navigationRef}
             aria-label="主导航"
             className="pb-safe shrink-0 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md lg:hidden"
           >
