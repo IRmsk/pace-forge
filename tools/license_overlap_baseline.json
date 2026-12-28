@@ -1,0 +1,79 @@
+{
+  "upstream": "GAN1112233131/NekoSportsWorldTool",
+  "upstream_rev": "555c059",
+  "threshold_lines": 5,
+  "measured_at": "2026-12-29",
+  "note": "口径：行级 strip 后滤掉长度 <3 的结构行，连续 ≥5 行完全相同算一处；纯样板块（块内无 ≥15 字符的行，例如测试模块头那五行）不计入。这个口径与 2026-12-05 那次人工统计不同（那次按总行数计、不滤结构行），两轮数字不能直接比较。本表以脚本输出为准：超出 max_lines、或出现未登记的配对，都视为需要人工复核的新增重合。",
+  "expected": [
+    {
+      "local": "src/api/gt4image.rs",
+      "upstream": "src/api/gt4image.rs",
+      "max_lines": 20,
+      "kind": "cc-by-nc",
+      "note": "Sobel 边缘、非极大值抑制、模板匹配。第一类：复制并改写，按 CC BY-NC 4.0 分发。"
+    },
+    {
+      "local": "src/api/policy.rs",
+      "upstream": "src/api/policy.rs",
+      "max_lines": 12,
+      "kind": "protocol-fact",
+      "note": "围栏响应候选键名数组（pointList/runPointList/…），服务端实测字段。"
+    },
+    {
+      "local": "src/api/cheat.rs",
+      "upstream": "src/api/cheat.rs",
+      "max_lines": 9,
+      "kind": "cc-by-nc",
+      "note": "自查结果的结构体字段与三态判定。第二类：复用片段，按 CC BY-NC 4.0 分发。"
+    },
+    {
+      "local": "src/api/flow/mod.rs",
+      "upstream": "src/track/mod.rs",
+      "max_lines": 9,
+      "kind": "protocol-fact",
+      "note": "本地库表列名（rrid/uuid/run_data/fixed_point_json/…），随服务端字段走。"
+    },
+    {
+      "local": "src/api/gt4.rs",
+      "upstream": "src/api/gt4.rs",
+      "max_lines": 8,
+      "kind": "cc-by-nc",
+      "note": "get_w 明文拼接与验证响应解析。第一类：复制并改写，按 CC BY-NC 4.0 分发。"
+    },
+    {
+      "local": "src/api/ai.rs",
+      "upstream": "src/api/ai.rs",
+      "max_lines": 7,
+      "kind": "protocol-fact",
+      "note": "AI 成绩提交报文的键名与顺序，厂商接口事实。"
+    },
+    {
+      "local": "src/api/guard.rs",
+      "upstream": "src/api/submission_guard.rs",
+      "max_lines": 6,
+      "kind": "cc-by-nc",
+      "note": "台账事件的枚举字段与分支。第二类：复用片段，按 CC BY-NC 4.0 分发。"
+    },
+    {
+      "local": "crates/pace-forge-protocol/src/crypto/sign.rs",
+      "upstream": "src/crypto/sign.rs",
+      "max_lines": 5,
+      "kind": "idiom",
+      "note": "items 逐项 format!(\"{k}={v}\") 再 join(\"&\")，Rust 拼 query string 的惯用写法。"
+    },
+    {
+      "local": "src/track/biomech.rs",
+      "upstream": "crates/route-planner/src/biomech.rs",
+      "max_lines": 5,
+      "kind": "formula",
+      "note": "fatigue_from_km 的疲劳曲线，0.5/1.5/0.6 是模型参数。"
+    },
+    {
+      "local": "src/track/kinematics.rs",
+      "upstream": "crates/route-planner/src/kinematics.rs",
+      "max_lines": 5,
+      "kind": "formula",
+      "note": "制动距离 sqrt(vc*vc + 2*brake_max*d) 与限速取小。"
+    }
+  ]
+}

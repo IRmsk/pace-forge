@@ -29,7 +29,7 @@
 )]
 
 //! GT4 缺口识别图像管线。
-//! 本文件包含衍生自 `NekoSportsWorldTool`（CC BY-NC 4.0）的代码，见 `THIRD-PARTY.md`。
+//! 本文件衍生自 `YanamiNeko` 的 `NekoSportsWorldTool`（CC BY-NC 4.0，版权归原作者，非商业使用），已作改写；改动范围与许可全文见 `THIRD-PARTY.md`。欲商用须先重写到不再包含上游表达。
 //!
 //! 灰度 → 高斯模糊(5x5, σ=1.1) → Canny(100,200) → 零均值归一化互相关模板匹配。
 //!

@@ -4,7 +4,7 @@
 )]
 
 //! 提交台账：预写日志 + 时间段去重。
-//! 本文件包含衍生自 `NekoSportsWorldTool`（CC BY-NC 4.0）的代码，见 `THIRD-PARTY.md`。
+//! 本文件衍生自 `YanamiNeko` 的 `NekoSportsWorldTool`（CC BY-NC 4.0，版权归原作者，非商业使用），已作改写；改动范围与许可全文见 `THIRD-PARTY.md`。欲商用须先重写到不再包含上游表达。
 //!
 //! 解决的问题只有一类，但后果很重：**提交请求发出去之后，结果未知**。
 //!

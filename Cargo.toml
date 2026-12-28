@@ -41,7 +41,10 @@ edition = "2024"
 # 依赖链把 icu_* 钉在 1.88（idna → url → ureq），低于这个版本直接编译不过。
 rust-version = "1.89"
 description = "运动世界校园 自动刷跑客户端 · 纯 Rust，极验本地求解，数据自洽"
-license = "MIT"
+# 混合许可，不是纯 MIT：src/api/{gt4,gt4image,cheat,guard}.rs 是 CC BY-NC 4.0
+# 衍生文件，见 LICENSE 与 THIRD-PARTY.md。写成表达式是为了让 SPDX / cargo-deny
+# 这类扫描工具能读到非商业条款，而不是只靠 README 里的一句话。
+license = "MIT AND CC-BY-NC-4.0"
 repository = "https://github.com/IRmsk/pace-forge"
 
 [lib]

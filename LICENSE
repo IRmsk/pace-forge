@@ -1,3 +1,42 @@
+pace-forge — mixed license
+==========================
+
+This repository is NOT uniformly MIT-licensed. Read this section before
+reusing the code commercially.
+
+MIT (the bulk of the repository)
+--------------------------------
+Everything except the four files listed below is released under the MIT
+License, reproduced in full at the bottom of this file.
+
+CC BY-NC 4.0 (four files, non-commercial)
+-----------------------------------------
+The following files are derived from NekoSportsWorldTool by YanamiNeko
+(https://github.com/YanamiNeko/NekoSportsWorldTool) and are distributed under
+the Creative Commons Attribution-NonCommercial 4.0 International license
+(CC BY-NC 4.0). They are NOT covered by the MIT grant above, and they may not
+be used for commercial purposes:
+
+    src/api/gt4.rs
+    src/api/gt4image.rs
+    src/api/cheat.rs
+    src/api/guard.rs
+
+Full license text: THIRD-PARTY-LICENSES/NekoSportsWorldTool-CC-BY-NC-4.0.txt
+Per-file provenance and the exact extent of overlap with the upstream project:
+THIRD-PARTY.md
+
+Combined works
+--------------
+Every binary, installer or APK built from this repository embeds those four
+files (the GT4 solver, the cheat-list self-check and the submission ledger are
+not optional features). Such a combined work therefore carries the
+NonCommercial term as a whole, even though the rest of the source is MIT. If you
+need a purely MIT distribution, the four files must first be rewritten so that
+they no longer contain any expression taken from the upstream project.
+
+---
+
 MIT License
 
 Copyright (c) 2026 IRmsk

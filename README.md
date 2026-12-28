@@ -110,14 +110,16 @@ Windows 发布包提供安装器与免安装 ZIP 两种形式，双击 `pace-for
 
 ## 开源许可
 
-本仓库主体采用 MIT 协议发布，以下四个文件除外——它们衍生自 [@YanamiNeko](https://github.com/YanamiNeko) 的 NekoSportsWorldTool（CC BY-NC 4.0），按该协议分发，禁止商业使用：
+本仓库是**混合许可**，不是纯 MIT：[LICENSE](LICENSE) 开头就写了这件事，`Cargo.toml` 的 `license` 是 `MIT AND CC-BY-NC-4.0`，SPDX / cargo-deny 这类扫描工具读到的也是"含非商业条款"。
+
+主体采用 MIT，以下四个文件除外——它们衍生自 [@YanamiNeko](https://github.com/YanamiNeko) 的 NekoSportsWorldTool（版权归原作者，CC BY-NC 4.0），按该协议分发，禁止商业使用：
 
 - `src/api/gt4.rs`
 - `src/api/gt4image.rs`
 - `src/api/cheat.rs`
 - `src/api/guard.rs`
 
-包含上述文件的二进制发布包同样受非商业许可约束。参考范围与许可全文见 [THIRD-PARTY.md](THIRD-PARTY.md) 及 `THIRD-PARTY-LICENSES/`。如需纯 MIT 分发，须先重写这四个文件。
+二进制、安装器和 APK 都会把上述文件编进去，因此**整个发布包**同样受非商业许可约束。参考范围与许可全文见 [THIRD-PARTY.md](THIRD-PARTY.md) 及 `THIRD-PARTY-LICENSES/`。如需纯 MIT 分发，须先重写这四个文件。
 
 ## 免责声明
 

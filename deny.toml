@@ -12,8 +12,8 @@ all-features = false
 # 本项目只用 rsa 做公钥加密 + 公钥验签（crypto/envelope.rs、crypto/decrypt.rs），私钥在服务端，不受影响。
 ignore = ["RUSTSEC-2023-0071"]
 
-# 本仓库 MIT；只列常见的宽松许可。ring（rustls 依赖）的许可表达式带 OpenSSL，
-# cargo-deny 0.22 起许可策略只有 `allow` 一个口子：不在表里的就报错。
+# 本仓库是混合许可，不是纯 MIT；依赖侧只列常见的宽松许可。ring（rustls 依赖）的
+# 许可表达式带 OpenSSL，cargo-deny 0.22 起许可策略只有 `allow` 一个口子：不在表里的就报错。
 [licenses]
 allow = [
     "MIT",
@@ -26,6 +26,14 @@ allow = [
     "Zlib",
     "CDLA-Permissive-2.0",   # webpki-roots 根证书数据
 ]
+
+# 只给本仓库自己开口子：Cargo.toml 的 license 是 "MIT AND CC-BY-NC-4.0"，因为
+# src/api/{gt4,gt4image,cheat,guard}.rs 是 CC BY-NC 4.0 衍生文件。这个例外必须精确
+# 到包名，不能往上面的 allow 表里加 CC-BY-NC-4.0——那会顺带放行任何带非商业条款的
+# 第三方依赖，正是这道门禁要挡的东西。
+[[licenses.exceptions]]
+name = "pace-forge"
+allow = ["MIT", "CC-BY-NC-4.0"]
 
 # 同一 crate 多版本只警告：ureq/rustls 链上偶有分叉，不值得为此卡 CI。
 [bans]

@@ -48,9 +48,24 @@ pace-forge 不是我一个人写出来的。协议结论、轨迹模型和控制
 
 运行时依赖和许可证清单在 [THIRD-PARTY.md](../THIRD-PARTY.md)，全文在 `THIRD-PARTY-LICENSES/`。
 
-`src/api/gt4.rs`、`src/api/gt4image.rs`、`src/api/cheat.rs`、`src/api/guard.rs` 四个文件衍生自 [@YanamiNeko](https://github.com/YanamiNeko) 的 NekoSportsWorldTool（CC BY-NC 4.0），按该协议分发，禁止商业使用，引用范围见 THIRD-PARTY.md。
+这个仓库是**混合许可**，不是纯 MIT，根 [LICENSE](../LICENSE) 开头就写着这件事，`Cargo.toml` 的
+`license` 也写成了 `MIT AND CC-BY-NC-4.0`：
+
+`src/api/gt4.rs`、`src/api/gt4image.rs`、`src/api/cheat.rs`、`src/api/guard.rs` 四个文件衍生自
+[@YanamiNeko](https://github.com/YanamiNeko) 的 NekoSportsWorldTool，版权归原作者，按 CC BY-NC 4.0
+分发，**禁止商业使用**。这四个文件都做过改写（首提交时 `gt4image.rs` 与上游 99% 相同，现在最长
+连续重合 20 行），改写范围与逐处重合见 THIRD-PARTY.md。因为二进制、安装器和 APK 都会把它们编进去，
+所以整个发布包同受非商业条款约束。
+
+同样是这个仓库，`src/track/biomech.rs` 的疲劳曲线和 `src/track/kinematics.rs` 的制动距离模型，
+最早也是照着它的 `crates/route-planner` 起步的，后来按自己的数值口径重写过——公式形态仍相近，
+所以一并记在这里。
 
 控制台运行时依赖（React 生态、Leaflet 等，逐项清单见 [THIRD-PARTY.md](../THIRD-PARTY.md)「控制台前端运行时依赖」一节）的许可文本随 `app.js` 一起打包，`THIRD-PARTY-LICENSES/WebConsole-Runtime.txt` 是逐项核对后的版本。
+
+与上游的代码重合不是写在文档里就完了：`tools/license_overlap.py` 能把它量出来，基线在
+[tools/license_overlap_baseline.json](../tools/license_overlap_baseline.json)，口径与当前结果见
+[LICENSE-OVERLAP-BASELINE.md](notes/LICENSE-OVERLAP-BASELINE.md)。
 
 ---
 

@@ -54,6 +54,7 @@
 | [FRIDADUMP-7420-CHECK.md](notes/FRIDADUMP-7420-CHECK.md) | 第三方 7.4.20 脱壳包（Inverx）对照：签名链路逐字节核实、`goalId="null"` 机理、`more`/`isFixed` 证据冲突与包内盲区 |
 | [YDSJ-7430-CHECK.md](notes/YDSJ-7430-CHECK.md) | 7.4.30 脱壳包对照：47 字段与 7.4.21 一致、`speed` 两位小数口径（唯一差异）、`useMobilityTools` 浮点判定与 `is131017()` 笔误 |
 | [CROSSCHECK.md](notes/CROSSCHECK.md) | 跨记录自检：连续天数、起跑时刻集中度、里程离散度与轨迹重合 |
+| [LICENSE-OVERLAP-BASELINE.md](notes/LICENSE-OVERLAP-BASELINE.md) | 与 NekoSportsWorldTool 的行级重合基线与测量口径（`tools/license_overlap.py`） |
 | [trajectory-status.html](trajectory-status.html) | 轨迹显示状态静态自测页 |
 
 ## 文档归档说明（与 Releases 的分工）
