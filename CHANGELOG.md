@@ -102,7 +102,7 @@
 ### 文档
 
 - **[仅文档]** 步频公式与代码对齐为 `65.4 + 37.4 × v(m/s)`（原文还写着老常数 34.4/44.5）；`appVersion` 默认值改回 `7.4.20`（真机实测口径）；`CONTRIBUTING` 的测试命令改成 `cargo test --workspace`（`--lib` 跑不到集成测试）。
-- **[仅文档]** 补 7.4.30 脱壳核对结论（新增 `docs/notes/YDSJ-7430-CHECK.md`）：47 字段与 7.4.21 逐项一致、盐与两种排序未变、`segmentJson` 仍恒清空；记录 `useMobilityTools` 判定因整数除法 `i3 / size()` 近乎失效、`is131017()` 实为比较 `131072`。
+- **[仅文档]** 补 7.4.30 脱壳核对结论（新增 `docs/notes/YDSJ-7430-CHECK.md`）：47 字段与 7.4.21 逐项一致、盐与两种排序未变、`segmentJson` 仍恒清空；记录 `useMobilityTools` 的判定条件、`is131017()` 实为比较 `131072`。
 - **[仅文档]** `android.yml` 改用仓库根 `rust-toolchain.toml` 钉的工具链，并解释台账权限、控制台来源判据两条安全口径。
 - **[仅文档]** 第三方许可按 `app.js` 实际打包内容补齐：`THIRD-PARTY-LICENSES/WebConsole-Runtime.txt` 覆盖 Naive UI 传递依赖、ECharts `NOTICE` 与内含 d3 的 BSD-3 文本；`THIRD-PARTY.md` 表格同步。
 - **[仅文档]** 致谢独立成页 `docs/ACKNOWLEDGEMENTS.md`：按代码、移植、样本、许可四块写清每个人的具体贡献，README 只留一段指引；README 顶部的协议核对口径更新到 7.4.30。

@@ -974,7 +974,7 @@ pub fn detail_payload_rrid(
         "laps_json": gz_json(&Value::Array(laps)),
         // 真机对象顶层只有 10 个键，**没有** extension_json：固定点位、
         // 圈、rrid、runFaceCheck、run_data、分段、速度、步频、uid、uuid。
-        // 早先按 Inverx / ydsj-auto 两处实现的说明多发了 extension_json
+        // 早先按外部实现的说明多发了 extension_json
         // （空串的 gzip）。现在有真机对象直接对拍，多一个键就是差异，
         // 删掉最干净。
         "runFaceCheck": gz_str(""),

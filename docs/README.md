@@ -51,8 +51,8 @@
 | [OBS-FORMAT.md](notes/OBS-FORMAT.md) | OBS 明细对象的 10 个键、gzip→base64 层级与未覆盖项（issue #13） |
 | [TEST-ISOLATION.md](notes/TEST-ISOLATION.md) | 测试隔离方案说明 |
 | [TRAJECTORY-DISPLAY.md](notes/TRAJECTORY-DISPLAY.md) | App 轨迹展示的取数路径 |
-| [FRIDADUMP-7420-CHECK.md](notes/FRIDADUMP-7420-CHECK.md) | 第三方 7.4.20 脱壳包（Inverx）对照：签名链路逐字节核实、`goalId="null"` 机理、`more`/`isFixed` 证据冲突与包内盲区 |
-| [YDSJ-7430-CHECK.md](notes/YDSJ-7430-CHECK.md) | 7.4.30 脱壳包对照：47 字段与 7.4.21 一致、`speed` 两位小数口径（唯一差异）、`useMobilityTools` 判定因整数除法失效、`is131017()` 笔误 |
+| [FRIDADUMP-7420-CHECK.md](notes/FRIDADUMP-7420-CHECK.md) | 7.4.20 脱壳包对照：签名链路逐字节核实、`goalId="null"` 机理、`more`/`isFixed` 证据冲突与包内盲区 |
+| [YDSJ-7430-CHECK.md](notes/YDSJ-7430-CHECK.md) | 7.4.30 脱壳包对照：47 字段与 7.4.21 一致、`speed` 两位小数口径（唯一差异）、`useMobilityTools` 浮点判定与 `is131017()` 笔误 |
 | [CROSSCHECK.md](notes/CROSSCHECK.md) | 跨记录自检：连续天数、起跑时刻集中度、里程离散度与轨迹重合 |
 | [trajectory-status.html](trajectory-status.html) | 轨迹显示状态静态自测页 |
 

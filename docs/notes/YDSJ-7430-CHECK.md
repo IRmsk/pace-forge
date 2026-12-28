@@ -70,21 +70,17 @@ public boolean is131017() { return this.state == 131072; }
 
 排查时按方法名去找 `131017` 会找不到东西。
 
-**2. `useMobilityTools` 在客户端基本不会触发。**
+**2. `useMobilityTools` 的判定百分比是浮点计算。**
 
 ```java
-int i3 = 未达标段数;
-if (((int) ((i3 / listOooO0OO.size()) * 100.0f)) >= i && z) { i2 = 1; }
+int unqualified = 未达标段数;
+int pct = (int) (((float) unqualified / (float) listOooO0OO.size()) * 100.0f);
+if (pct >= unqualifiedRate && openTimeInterval) { useMobilityTools = 1; setStatus(1); }
 ```
 
-`i3` 与 `size()` 都是 int，`i3 / size()` 是**整数除法**：只要不是全部段都未达标
-就恒为 0，乘 100 仍是 0，永远小于任何非 0 的 `unqualifiedRate`。只有「每一段都
-未达标」才会 `setStatus(1)` 并置 `useMobilityTools=1`。
+字节码先 `int-to-float` 再做 `div-float`，乘 `100.0f` 后才 `float-to-int`（截断）：1/25 段未达标算 4%。条件成立时客户端发 `useMobilityTools=1` 并把 `status` 置 `1`，否则发 `0`。`unqualifiedRate` / `openTimeInterval` 来自学校跑步规则，本仓库未解析这两个键，`useMobilityTools` 维持固定 `0`。
 
-这条推翻了一个隐含假设：**服务端不是靠这个字段判代步工具的**。桶数据（`speedPerTenSec`
-/ `stepsPerTenSec`）才是服务端的判据，客户端这个标记近乎恒 0。本地自检因此不需要
-复刻客户端那套分段判定，桶级合理性检查（`track/preflight.rs` 的 `check_buckets`）
-才是对的方向。
+服务端并不单独依赖这个字段判代步工具，桶数据（`speedPerTenSec` / `stepsPerTenSec`）才是服务端判据；本地自检继续以 `track/preflight.rs` 的 `check_buckets` 为准。
 
 顺带记两处实现细节，将来若要实现 `segmentJson` 时必须知道：
 

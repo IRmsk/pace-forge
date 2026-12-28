@@ -656,7 +656,7 @@ pub fn build_from_points(
         selected_unid: unid_num,
         // 两份脱壳证据冲突，**不要**按单份改：
         // - JustLikeCheese fork 3616b217（7.4.20 /proc/mem carve）：true
-        // - Inverx FridaDump（7.4.20，8 dex 明文，见 FRIDADUMP-7420-CHECK.md）：
+        // - 7.4.20 FridaDump 脱壳（8 dex 明文，见 FRIDADUMP-7420-CHECK.md）：
         //   全量只有一个 setMore 调用点，在补传路径，取值来自服务端 bean.isMore()；
         //   正常运行路径里没有写入，字段保持默认 false。该包盲区是 classes7 有
         //   2,354 个 com/zjwh 方法被抽成 native，写入点可能就在里面。
@@ -681,6 +681,8 @@ pub fn build_from_points(
         uid: uid_num,
         un_complete_reason,
         unauthorized: 0,
+        // 官方判定为 (int)((float)未达标段 / 总段 * 100) >= unqualifiedRate && openTimeInterval
+        // 时置 1；这两个键来自学校规则，本侧未解析，保持 0。
         use_mobility_tools: 0,
         uuid: params.uuid.clone(),
         valid_dis: params.total_distance_m,
@@ -2332,7 +2334,7 @@ mod tests {
     /// `b974617e`（7.4.20 真 dex 脱壳，被动 /proc/mem carve）：空串不是 `"[]"`，
     /// `prizeName` 走 Gson serializeNulls 所以有键无值。
     ///
-    /// `more` 是 `true`，但**两份证据冲突**：Inverx FridaDump（8 dex 明文主体，
+    /// `more` 是 `true`，但**两份证据冲突**：7.4.20 FridaDump（8 dex 明文主体，
     /// 见 `docs/notes/FRIDADUMP-7420-CHECK.md`）在正常运行路径上找不到写入点，
     /// 字段保持 boolean 默认 `false`；该包的盲区是 2,354 个 `com/zjwh` 方法被抽成
     /// native。这里保留 `true`，等一次真机报文定案——改之前先看那份笔记。
