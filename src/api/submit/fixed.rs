@@ -206,7 +206,7 @@ pub fn fixed_point_items(fixed: &[FixedPoint], track: &[TrackPoint], flag_ms: i6
             // 键序、字段集由 `FixedPointItem` 的声明钉死（#38 serde 试点）。
             // `isPass` 恒 true：给 App 详情页画绿点用，服务端不认它（自己从
             // 轨迹判）。早先按严格 10m 命中发，起点/灰点占掉采样点那个必然
-            // false → App 画橙。
+            // false → App 画橙；同类实现 Inverx 也是恒 true。
             let item = FixedPointItem {
                 lon: f.lon,
                 lat: f.lat,

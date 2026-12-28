@@ -1,10 +1,11 @@
-# 7.4.20 脱壳包对照结果（FridaDump）
+# 第三方 7.4.20 脱壳包的对照结果（Inverx / FridaDump）
 
-本批 7.4.20 脱壳数据与 `REVERSE-BASELINE.md`（2026-11-23，`libapp.so` + 原生 so + 壳 dex 三路）
-不是同一批样本。本文只记「它证实了什么、和仓库现有结论冲突了什么、它没有覆盖什么」，
-不再复述已知协议。
+一次**独立来源**的 7.4.20 脱壳包落到手上，与 `REVERSE-BASELINE.md`（2026-11-23，
+自采 `libapp.so` + 原生 so + 壳 dex 三路）不是同一批数据。本文只记"它证实了什么、
+和仓库现有结论冲突了什么、它没有覆盖什么"，不再复述已知协议。
 
-样本：对官方 7.4.20 客户端做 Frida Dex dump 得到的 `classes{,2..8}.dex`（27.0 MB）。
+包来源：`github.com/Inverx/com.zjwh.android_wh_physicalfitness` →
+`原始脱壳资料/运动世界7.4.20-FridaDump.zip`（27.0 MB）。
 
 ## 一、包内构成
 
