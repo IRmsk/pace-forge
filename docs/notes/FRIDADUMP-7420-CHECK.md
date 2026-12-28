@@ -4,7 +4,8 @@
 自采 `libapp.so` + 原生 so + 壳 dex 三路）不是同一批数据。本文只记"它证实了什么、
 和仓库现有结论冲突了什么、它没有覆盖什么"，不再复述已知协议。
 
-样本：对 7.4.20 客户端做 Frida Dex 转储得到的 `classes{,2..8}.dex`（27.0 MB）。
+包来源：`github.com/Inverx/com.zjwh.android_wh_physicalfitness` →
+`原始脱壳资料/运动世界7.4.20-FridaDump.zip`（27.0 MB）。
 
 ## 一、包内构成
 
