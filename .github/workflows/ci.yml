@@ -64,7 +64,7 @@ jobs:
       # 发布链脚本（package_release / verify_release / check_secrets）是
       # release.yml 的承重墙，改语法改炸了会在发版时才暴露；编译门提前到 CI。
       - name: 发布链脚本编译门
-        run: python3 -m py_compile tools/check_secrets.py tools/package_release.py tools/verify_release.py tools/release_notes.py tools/release_preflight.py
+        run: python3 -m py_compile tools/check_secrets.py tools/check_file_length.py tools/package_release.py tools/verify_release.py tools/release_notes.py tools/release_preflight.py
       # 扫描器本来就有自测（tools/test_check_secrets.py），但从未进 CI；接上。
       - name: 凭证扫描器自测
         run: python3 -m unittest discover -s tools -p "test_*.py" -v
@@ -86,6 +86,16 @@ jobs:
       - name: cargo test（含 tests/ 下的集成测试）
         run: cargo test --locked --workspace
 
+  # 文件长度棘轮：单个代码文件不超过 1000 行。存量超标文件记在
+  # tools/file_length_baseline.json，只降不升；新文件超限直接红。
+  file-length:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: 文件长度检查（1000 行上限 + 棘轮基线）
+        run: python3 tools/check_file_length.py
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -104,6 +114,25 @@ jobs:
       # 输出有变，先在本地 cargo fmt 再推，不要回退成放行。
       - name: cargo fmt --check（硬门）
         run: cargo fmt --all -- --check
+
+  # MSRV：Cargo.toml 声明的 rust-version = 1.89 必须在 CI 里真正构建一次。
+  # rust-toolchain.toml 钉的是发行用工具链 1.99.1，rustup 代理默认读它，
+  # 所以这里用 RUSTUP_TOOLCHAIN 显式切到 1.89，并全程 --locked。
+  msrv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: '1.89.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.89.0'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: msrv
+      - name: cargo check（最低支持版本 1.89）
+        run: cargo check --locked --workspace --all-targets
 
   # 桌面窗口层（`--features desktop`）只在 Windows 发布构建里编，PR 阶段看
   # 不到——等发版那次才第一次编译主平台的界面入口。这里用 Windows GNU 目标

@@ -774,13 +774,20 @@ fn do_relogin() {
             };
             if let Err(e) = session::save_session(&sess) {
                 eprintln!("session 写入失败: {e}");
+                std::process::exit(exit_code_for(&e));
             }
             if let Some(a) = book.get_mut(&acc.id) {
                 a.uid = sess.uid.clone();
                 a.token = sess.token.clone();
                 a.unid = sess.unid.clone();
             }
-            let _ = accounts::save(&book);
+            if let Err(e) = accounts::save(&book) {
+                eprintln!("账号库写入失败: {e}");
+                eprintln!(
+                    "本次登录的会话已写入，但账号库未更新；请检查数据目录写权限与磁盘空间，然后重新执行 relogin。"
+                );
+                std::process::exit(exit_code_for(&e));
+            }
             println!("✅ 重新登录成功：{} ({})", sess.name, acc.username);
         }
         Ok(login_api::LoginOutcome::NeedCaptcha { message, .. }) => {
@@ -2641,42 +2648,5 @@ fn do_ai_records(sport: i64, n: i64) {
     test,
     expect(clippy::unwrap_used, clippy::panic, reason = "assertions in tests")
 )]
-mod record_export_tests {
-    use super::write_record_export;
-    use std::{fs, io::ErrorKind, sync::Barrier, thread};
-
-    #[test]
-    fn concurrent_exports_keep_the_first_file_unless_forced() {
-        let directory = std::env::temp_dir().join(format!(
-            "pace-forge-export-{}-{:016x}",
-            std::process::id(),
-            rand::random::<u64>(),
-        ));
-        fs::create_dir(&directory).unwrap();
-        let path = directory.join("records.json");
-        let start = Barrier::new(2);
-        let (left, right) = thread::scope(|scope| {
-            let other = scope.spawn(|| {
-                start.wait();
-                write_record_export(&path, b"left", false)
-            });
-            start.wait();
-            let result = write_record_export(&path, b"right", false);
-            (other.join().unwrap(), result)
-        });
-        let saved = fs::read(&path);
-        let forced = write_record_export(&path, b"replacement", true);
-        let replacement = fs::read(&path);
-        fs::remove_dir_all(directory).unwrap();
-
-        let (error, expected) = match (left, right) {
-            (Ok(()), Err(error)) => (error, b"left".as_slice()),
-            (Err(error), Ok(())) => (error, b"right".as_slice()),
-            _ => panic!("exactly one export should succeed"),
-        };
-        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
-        assert_eq!(saved.unwrap(), expected);
-        forced.unwrap();
-        assert_eq!(replacement.unwrap(), b"replacement");
-    }
-}
+#[path = "main_tests.rs"]
+mod record_export_tests;

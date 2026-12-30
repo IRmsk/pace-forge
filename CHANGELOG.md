@@ -361,7 +361,7 @@
   取值变成 DTO 的字段 + 方法。字段全用宽松反序列化，类型不对仍然是「当没填」，
   默认值与拆前逐字相同（7 条等价测试钉住）。线上请求与响应不
   变，改变的是「这个接口收哪些字段」有了单一出处。
-- **[仅修复]** 外部数据入口的数字强转集中到 `src/number.rs`：用户提交的
+- **[仅修复]** 外部数据入口的数字强转集中到 `crates/pace-forge-protocol/src/number.rs`：用户提交的
   JSON、厂商响应、时间戳这些地方不再用裸 `as`，改成 `*_to_*` 检查函数（越界、
   NaN 由调用方决定兜底）。像素、几何计算里的 `as` 保留——那里向零截断本来就
   是想要的语义。`envelope::now_ms()` 返回类型从 `u128` 改为 `i64`（毫秒时间戳
@@ -379,7 +379,7 @@
   前端只在「401 且 kind 是 console_auth」时弹解锁框；账号登录态失效
   （`kind:"auth"`）改为显示错误文案，不再误弹解锁框。自己写了脚本只看 401
   的，请改看 `kind`。
-- **[行为变化]** 类型化错误第一步（#62）：新增 `src/error.rs` 的 `ErrorKind`
+- **[行为变化]** 类型化错误第一步（#62）：新增 `crates/pace-forge-protocol/src/error.rs` 的 `ErrorKind`
   （Auth / Protocol{厂商码,说明} / Network / RateLimit / Fence / Client /
   Storage / Json），`client.rs` 作为唯一分类点：厂商业务码在此归类
   （`10121`→Auth、`10603`→RateLimit、其余→Protocol），传输失败归 Network。
