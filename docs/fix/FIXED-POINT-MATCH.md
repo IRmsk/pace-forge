@@ -26,7 +26,7 @@
 ## 严格半径
 
 `PACE_FIXED_STRICT=1` 时只跑第一轮，够不着就报 `Missing(StrictRadius)`，不自动放宽
-距离。默认关闭，输出与改前逐字段一致。开关登记在配置注册表的 `run.fixed_strict`，也可以用环境变量 `PACE_FIXED_STRICT=1` 开启。
+距离。默认关闭，输出与改前逐字段一致。开关已登记进 `pace-forge config`。（该子命令已于 0.1.12 移除；开关现为配置注册表的 `run.fixed_strict`，也可用环境变量 `PACE_FIXED_STRICT=1` 开启，见 `CHANGELOG.md`。）
 
 这条路径的用途是「宁可少标也不偏标」的核对场景：偏到几十米通常说明点位压根不在轨迹上
 （画错围栏 / 人在围栏外），严格模式下会直接报缺失，而不是给一个看起来正常的远处标记。

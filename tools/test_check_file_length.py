@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,32 @@ class FileLengthCheckTest(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 1)
         self.assertIn("src/new.rs: 1200 行，超过 1000 行上限，且不在基线内", result.stdout)
+
+    def test_update_refuses_new_or_grown_offenders(self) -> None:
+        self.write("src/a.rs", 1500)
+        self.write("src/b.rs", 1500)
+        self.assertEqual(self.run_check("--update").returncode, 0)
+        # 收紧 A 的同时，B 增长、C 是新增超限文件：整个更新必须被拒绝。
+        self.write("src/a.rs", 1400)
+        self.write("src/b.rs", 1501)
+        self.write("src/c.rs", 1200)
+        result = self.run_check("--update")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("src/b.rs: 1501 行，超过基线 1500 行", result.stdout)
+        self.assertIn("src/c.rs: 1200 行，是新增超限文件", result.stdout)
+        baseline = json.loads((self.root / BASELINE).read_text(encoding="utf-8"))
+        self.assertEqual(
+            baseline["files"], {"src/a.rs": 1500, "src/b.rs": 1500}
+        )
+        # 去掉增长和新增后，只收紧 A 可以通过。
+        self.write("src/b.rs", 1500)
+        (self.root / "src/c.rs").unlink()
+        result = self.run_check("--update")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        baseline = json.loads((self.root / BASELINE).read_text(encoding="utf-8"))
+        self.assertEqual(
+            baseline["files"], {"src/a.rs": 1400, "src/b.rs": 1500}
+        )
 
 
 if __name__ == "__main__":

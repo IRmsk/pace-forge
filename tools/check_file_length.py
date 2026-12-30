@@ -4,10 +4,12 @@
 工程规范要求单个代码文件保持在 1000 行以内。存量超标文件记录在
 `tools/file_length_baseline.json`；基线之外的文件超限即失败，基线内的
 文件只能下降——降了要用 `--update` 把收益锁进基线，否则同样失败。
+`--update` 只收紧已有基线：新增超限文件或比基线增长的文件会被拒绝，
+只有首次创建基线（文件不存在）时才接受全部当前超限文件。
 
 用法：
     python tools/check_file_length.py            # 检查
-    python tools/check_file_length.py --update   # 用当前扫描结果重写基线
+    python tools/check_file_length.py --update   # 用当前扫描结果收紧基线
     python tools/check_file_length.py --root DIR # 指定被扫描的仓库根
 
 超限、增长或基线可收紧时返回 1，干净返回 0。
@@ -114,19 +116,49 @@ def check(root: Path, baseline_path: Path, limit: int = LIMIT) -> list[str]:
     return problems
 
 
+def apply_update(
+    root: Path, baseline_path: Path, limit: int = LIMIT
+) -> tuple[list[str], dict[str, int]]:
+    """收紧基线；返回 (被拒绝的条目, 当前扫描结果)。
+
+    基线已存在时，只接受下降与移除；新增超限文件或比基线增长的文件
+    一律拒绝，避免在收紧某个文件时顺带放宽其它文件。基线不存在时
+    直接按当前扫描结果创建。
+    """
+    current = scan(root, limit)
+    if baseline_path.exists():
+        baseline = load_baseline(baseline_path)
+        blocked: list[str] = []
+        for rel, lines in current.items():
+            if rel not in baseline:
+                blocked.append(f"{rel}: {lines} 行，是新增超限文件，不能写进基线")
+            elif lines > baseline[rel]:
+                blocked.append(
+                    f"{rel}: {lines} 行，超过基线 {baseline[rel]} 行（只降不升）"
+                )
+        if blocked:
+            return blocked, current
+    dump_baseline(baseline_path, current)
+    return [], current
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="代码文件行数上限检查（棘轮）")
     parser.add_argument("--root", type=Path, default=repo_root(), help="仓库根目录")
     parser.add_argument(
-        "--update", action="store_true", help="用当前扫描结果重写基线文件"
+        "--update", action="store_true", help="用当前扫描结果收紧基线文件"
     )
     args = parser.parse_args(argv)
     root = args.root.resolve()
     baseline_path = root / BASELINE_REL
 
     if args.update:
-        over = scan(root)
-        dump_baseline(baseline_path, over)
+        blocked, over = apply_update(root, baseline_path)
+        if blocked:
+            print("不能更新基线（只降不升）：")
+            for item in blocked:
+                print(f"  - {item}")
+            return 1
         print(f"已写入基线 {baseline_path}（{len(over)} 个超限文件）")
         for rel, lines in over.items():
             print(f"  {lines:5d}  {rel}")

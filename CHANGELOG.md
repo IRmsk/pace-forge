@@ -40,11 +40,17 @@
 - **[仅修复]** 学校有效时段解析：`getHistoryConfig` 的 `data` 是数组、每日时段在 `campusConfigModel.randomValidTimes` 下，端点也见过时间戳数字；原实现按 `data.randomValidTimes[0].startTime` 且只认字符串，恒返回「拿不到学校时段」，内置调度的窗口约束与提交前的时段预检因而从未生效，日志每次刷新都打 `[schedule] … 拿不到学校时段，按窗口未知处理`。现在按数组/对象两种布局、字符串/时间戳两种端点解析（时间戳按本地时区换算为 `HH:MM:SS`），补单元测试。
 
 - **[行为变化]** 每公里配速单位按客户端版本走（`run.lap_pace_unit` / `PACE_LAP_PACE_UNIT`，默认 `auto`）：7.4.30 的 App 把 `laps_json.avgPace` 当**十进制分钟**渲染，之前固定发秒/公里，于是「每公里数据」的配速列显示成 `570'00"`、`309'00"` 这类不可能的值（分段用时、总里程、平均配速、曲线都正常，记录也正常入账）。`auto` 现在按 `device.app_version` 分界——`>= 7.4.30` 发十进制分钟（570s/km → `9.5`，显示 9'30"），更早的版本仍发秒；要对照实验可显式钉住 `seconds` / `decimal_minutes`。顺带更正 `points.rs` 里把证据记成「#76」的错误引用（#76 是南华大学围栏问题，与该字段无关）。
+- **[行为变化]** `relogin` 不再吞掉写盘失败：`session::save_session` 与 `accounts::save` 任一步失败都会打出原因并以 `exit_code_for` 对应的错误码退出，成功提示只在账号库落盘成功后输出（此前账号库写入失败仍打印「重新登录成功」）。
 
 ### 文档
 
 - **[仅文档]** 许可声明改成机器可读的混合许可：`LICENSE` 开头写明主体 MIT、`src/api/gt4.rs` / `gt4image.rs` / `cheat.rs` / `guard.rs` 四个文件是 CC BY-NC 4.0 衍生作品，`Cargo.toml` 的 `license` 从 `MIT` 改为 `MIT AND CC-BY-NC-4.0`，`deny.toml` 只给本包开 `CC-BY-NC-4.0` 例外（第三方依赖带非商业条款仍然报错），四个文件的文件头补上原作者与「已改写」声明。此前只有 README 一段话说明例外，SPDX / cargo-deny 这类扫描工具读到的仍是「整包 MIT、可商用」。
 - **[仅文档]** 与上游 NekoSportsWorldTool 的重合从「文档断言」改成「可以量出来」：原 `THIRD-PARTY.md` 称「除四个 CC 文件外不存在连续 ≥5 行重合」，在同一基线上复测发现 MIT 侧仍有六处 43 行（`policy` 12、`flow/mod` 9、`ai` 7、`sign` 5、`biomech` 5、`kinematics` 5），均为字段名、公式参数或语言惯用法。新增 `tools/license_overlap.py` 与 `tools/license_overlap_baseline.json`，口径与当前结果记在 `docs/notes/LICENSE-OVERLAP-BASELINE.md`。
+
+### 开发
+
+- **[仅开发]** 新增代码文件行数守卫：`tools/check_file_length.py` 限制单个 `.rs` / `.ts` / `.tsx` 文件不超过 1000 行，13 个存量超限文件记在 `tools/file_length_baseline.json`（`--update` 只接受下降，新增超限文件或比基线增长的文件会被拒绝），CI 增加 `file-length` job；14 个 Rust 文件尾部的内联测试拆到同目录 `*_tests.rs`（8 个文件降到 1000 行以内，测试数不变），`src/web/schedule.rs` 的测试专用函数 `local_minute_of_day` 移入测试模块。
+- **[仅开发]** CI 增加 `msrv` job：用 `Cargo.toml` 声明的 `rust-version = 1.89`（Rust 1.89.0）执行 `cargo check --locked --workspace --all-targets`，此前这个下限只是声明、从未在 CI 里构建过。
 
 ## [0.2.1] - 2026-12-15
 
