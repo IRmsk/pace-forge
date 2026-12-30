@@ -1,0 +1,18 @@
+{
+  "files": {
+    "src/api/flow/mod.rs": 2348,
+    "src/api/flow/upload.rs": 1040,
+    "src/api/submit/mod.rs": 4080,
+    "src/main.rs": 2652,
+    "src/track/fence_route.rs": 1479,
+    "src/track/mod.rs": 4755,
+    "src/track/roadnet.rs": 1158,
+    "src/track/spline.rs": 1423,
+    "src/track/tileroad.rs": 1653,
+    "src/web/schedule.rs": 2227,
+    "web/src/pages/AuditPage.tsx": 1397,
+    "web/src/pages/RunStudioPage.tsx": 2699,
+    "web/src/pages/SettingsPage.tsx": 1180
+  },
+  "limit": 1000
+}
