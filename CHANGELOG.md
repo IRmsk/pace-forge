@@ -12,6 +12,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### 新增
 
 - **[行为变化]** 手机端界面收敛：顶栏合成一条 52px 实色栏（汉堡 + 页面标题 + 关于 ⓘ / 刷新 / 更多，命令面板、添加账号、外观与退出收进「更多」），底部 tab 保持原样不动（仍是 7 个，关于排第一），「关于」另外给了顶栏 ⓘ 快捷入口，侧栏仍排第一。刷跑中心的底部操作条改为实色并跟随内容滚、贴底栏上方，「当前围栏」并进操作条当小字，不再留透明空条。
@@ -632,7 +634,8 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/IRmsk/pace-forge/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/IRmsk/pace-forge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...v0.2.0
 [0.1.17]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...v0.1.17
