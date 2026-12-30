@@ -42,6 +42,7 @@ import { PaceCurveChart } from '@/components/PaceCurveChart';
 import { RunFailureCard } from '@/components/RunFailureCard';
 import { Badge, Button, Card, cn, Modal, useToast } from '@/components/ui';
 import { splitErrorPayload, summarizeError } from '@/lib/apiError';
+import { checkpointOrderInfo } from '@/lib/checkpointOrder';
 import {
   type CoordLatLng,
   checkpointsCentroidGcj,
@@ -279,6 +280,12 @@ export function RunStudioPage() {
   );
   const [planResult, setPlanResult] = useState<PlanResponse | null>(
     initialDraft.planResult ?? null,
+  );
+  // 预览里每个打卡点的实际经过次序（后端 `pointOrder`，与 `[point-order]` 日志同源）：
+  // 地图上的错序红环与图例下方的摘要行都靠它（#193）。
+  const checkpointOrder = useMemo(
+    () => checkpointOrderInfo(checkpoints, planResult?.pointOrder),
+    [checkpoints, planResult?.pointOrder],
   );
   const [runResult, setRunResult] = useState<RunResponse | null>(null);
   // A failed submit folds the whole log into `error`; the toast keeps one line,
@@ -2214,6 +2221,7 @@ export function RunStudioPage() {
               heightClass="h-[320px] min-h-[260px] sm:h-[420px] lg:h-[500px] lg:flex-1"
               fence={fence}
               checkpoints={checkpoints}
+              outOfOrderCheckpoints={checkpointOrder?.outOfOrder}
               track={planResult?.coords ?? EMPTY_COORDS}
               showTrack={showPreviewTrack}
               startAnchor={startAnchor}
@@ -2231,8 +2239,28 @@ export function RunStudioPage() {
                 <MapPin className="size-3" />
                 {fence ? `当前围栏：${fence.name}` : '未加载围栏（点右上角「查围栏/点位」获取）'}
               </span>
-              <span>绿色=围栏/起点 · 橙色=必经打卡点 · 蓝色=合成轨迹</span>
+              <span>
+                点位数字=经过顺序 · 橙=必经点 · 蓝=普通点 · 绿=已覆盖 · 红=未覆盖 · 红环=错序
+              </span>
             </div>
+            {checkpointOrder && checkpointOrder.sequence.length > 0 && (
+              <div
+                className={cn(
+                  'mt-1 text-[11px]',
+                  checkpointOrder.outOfOrder.length > 0
+                    ? 'font-medium text-[var(--danger-text)]'
+                    : 'text-[var(--muted)]',
+                )}
+              >
+                预览经过顺序：{checkpointOrder.sequence.map((n) => `#${n}`).join(' → ')}
+                {checkpointOrder.outOfOrder.length > 0
+                  ? ` · 与点位序号不一致（#${checkpointOrder.outOfOrder.join('、#')} 错序）`
+                  : ' · 与点位序号一致'}
+                {checkpointOrder.missed.length > 0
+                  ? ` · 还没经过 #${checkpointOrder.missed.join('、#')}`
+                  : ''}
+              </div>
+            )}
           </Card>
         </div>
 

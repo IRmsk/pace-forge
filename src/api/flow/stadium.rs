@@ -577,7 +577,8 @@ pub(super) fn stadium_point_order_ok(
             seen.push((i, idx));
         } else {
             log(&format!(
-                "[track] 操场轨迹没有 {radius_m:.0}m 内经过打卡点 #{i}，改用路线规划"
+                "[track] 操场轨迹没有 {radius_m:.0}m 内经过打卡点 #{}，改用路线规划",
+                i + 1
             ));
             return false;
         }
@@ -594,7 +595,7 @@ pub(super) fn stadium_point_order_ok(
     let mut dup: Vec<String> = Vec::new();
     for w in seen.windows(2) {
         if w[0].1 == w[1].1 {
-            dup.push(format!("#{} 与 #{}", w[0].0, w[1].0));
+            dup.push(format!("#{} 与 #{}", w[0].0 + 1, w[1].0 + 1));
         }
     }
     if !dup.is_empty() {
@@ -607,7 +608,7 @@ pub(super) fn stadium_point_order_ok(
     if seen.windows(2).all(|w| w[1].0 > w[0].0) {
         return true;
     }
-    let seq: Vec<String> = seen.iter().map(|x| format!("#{}", x.0)).collect();
+    let seq: Vec<String> = seen.iter().map(|x| format!("#{}", x.0 + 1)).collect();
     log(&format!(
         "[track] 操场绕圈首次经过顺序（{}）与点位数组不同序",
         seq.join("→")

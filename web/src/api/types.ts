@@ -165,6 +165,12 @@ export interface PointsResponse {
   distance: number;
 }
 
+/** 一个被轨迹经过的点位：`index` 是 1-based 序号（与地图徽标 / 日志 `#N` 同套），`first` 是首次经过的采样点下标。 */
+export interface PointOrderEntry {
+  index: number;
+  first: number;
+}
+
 export interface PlanIssue {
   severity?: 'fatal' | 'warn' | 'info' | string;
   code?: string;
@@ -204,6 +210,8 @@ export interface PlanResponse {
   checkpoints?: CheckpointItem[];
   checkpointPassed?: number;
   checkpointTotal?: number;
+  /** 被轨迹经过的点位及其首次经过下标（与 `[point-order]` 日志同源）。 */
+  pointOrder?: PointOrderEntry[];
   coords?: [number, number][];
   logs?: string[];
   note?: string;

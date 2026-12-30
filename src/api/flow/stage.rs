@@ -245,7 +245,7 @@ pub(super) fn stage_points(
                         .and_then(serde_json::Value::as_i64)
                         .unwrap_or(-1);
                     let name = raw.get("pointName").and_then(|v| v.as_str()).unwrap_or("");
-                    log(&format!("[points]  #{i} isFixed={fixed} {name}"));
+                    log(&format!("[points]  #{} isFixed={fixed} {name}", i + 1));
                 }
             }
             c

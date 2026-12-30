@@ -15,6 +15,8 @@ export interface LeafletMapProps {
   heightClass?: string;
   fence?: FenceItem | null;
   checkpoints?: CheckpointItem[];
+  /** 预览里「先于」了别人的打卡点序号（1-based），地图上套红环高亮（issue #193）。 */
+  outOfOrderCheckpoints?: number[];
   track?: CoordLatLng[];
   showTrack?: boolean;
   startAnchor?: CoordLatLng | null;
@@ -35,12 +37,14 @@ const DEFAULT_MAP_ZOOM = 4;
 const EMPTY_CHECKPOINTS: CheckpointItem[] = [];
 const EMPTY_COORDS: CoordLatLng[] = [];
 const EMPTY_POLYS: CoordLatLng[][] = [];
+const EMPTY_NUMBERS: number[] = [];
 
 export function LeafletMap({
   className,
   heightClass = 'h-[420px]',
   fence,
   checkpoints = EMPTY_CHECKPOINTS,
+  outOfOrderCheckpoints = EMPTY_NUMBERS,
   track = EMPTY_COORDS,
   showTrack = true,
   startAnchor,
@@ -197,12 +201,15 @@ export function LeafletMap({
       }).addTo(group);
     }
 
-    // 打卡点
+    // 打卡点：圆圈里直接写序号（1-based，与日志 `#N` / 后端 `index` 同一套）。
+    // 只画纯色圆点时，日志报「#4 先于 #1 被经过」在地图上根本找不出谁是谁（#193）。
+    const outOfOrder = new Set(outOfOrderCheckpoints);
     checkpoints.forEach((cp, idx) => {
       const lat = cp.gcjLat ?? cp.lat;
       const lng = cp.gcjLng ?? cp.lng;
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       const isMust = cp.isFixed === 1 || cp.isFixed === 2;
+      const seq = cp.index ?? idx + 1;
       const color =
         cp.passed === true
           ? '#10b981'
@@ -211,14 +218,23 @@ export function LeafletMap({
             : isMust
               ? '#f59e0b'
               : '#3b82f6';
-      L.circleMarker([lat, lng], {
-        radius: isMust ? 7 : 5,
-        color,
-        fillColor: color,
-        fillOpacity: 0.85,
-        weight: 2,
+      const size = isMust ? 24 : 20;
+      const badgeClass = `cp-badge${outOfOrder.has(seq) ? ' cp-badge-warn' : ''}`;
+      L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: 'cp-badge-marker',
+          html: `<span class="${badgeClass}" style="background:${color}">${seq}</span>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+        }),
+        keyboard: false,
+        // 原来 circleMarker 的点击会冒泡到地图（手绘时点在地点上也照常添点），
+        // Marker 默认不冒泡；显式打开，免得点准了徽标反而画不上。
+        bubblingMouseEvents: true,
       })
-        .bindTooltip(`${cp.name || `点位 #${cp.index ?? idx + 1}`}${isMust ? '（必经）' : ''}`)
+        .bindTooltip(
+          `${cp.name ? `#${seq} ${cp.name}` : `点位 #${seq}`}${isMust ? '（必经）' : ''}`,
+        )
         .addTo(group);
       cpCoords.push([lat, lng]);
     });
@@ -299,6 +315,7 @@ export function LeafletMap({
   }, [
     fence,
     checkpoints,
+    outOfOrderCheckpoints,
     track,
     showTrack,
     startAnchor,

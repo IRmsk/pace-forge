@@ -591,8 +591,11 @@ pub(super) fn log_point_distances(
             .iter()
             .position(|p| crate::track::geo::distance((p.lat, p.lon), bd) < 10.0)
             .map_or(-1, |x| x as i64);
+        // 编号一律 1-based：地图上的点位徽标、控制台日志里的 `#N` 都是这一套
+        // （前端 `index` 字段就是 `i + 1`）。混用 0-based 会让人对着日志找错点。
         log(&format!(
-            "[point-dist] #{i} {name}: BD-09 {d_bd:.1}m / GCJ-02 {d_gcj:.1}m / 首次经过 idx={first_bd}"
+            "[point-dist] #{} {name}: BD-09 {d_bd:.1}m / GCJ-02 {d_gcj:.1}m / 首次经过 idx={first_bd}",
+            i + 1
         ));
         // 记录每个点位"首次经过"的索引，下面统一检查顺序
         if first_bd >= 0 {
@@ -641,7 +644,15 @@ pub(super) fn warn_point_order(
             .windows(2)
             .filter(|w| w[1].0 < w[0].0)
             // w[0] 是索引更小的那个，所以是它抢在了 w[1] 前面
-            .map(|w| format!("#{} {} 先于 #{} {} 被经过", w[0].0, w[0].2, w[1].0, w[1].2))
+            .map(|w| {
+                format!(
+                    "#{} {} 先于 #{} {} 被经过",
+                    w[0].0 + 1,
+                    w[0].2,
+                    w[1].0 + 1,
+                    w[1].2
+                )
+            })
             .collect();
         // **同一下标**：两个点位被**同一个采样点**命中（相距 < 命中半径，
         // 与报文层 `FIXED_POINT_HIT_M` 同一口径）⇒ 两个点位的「首次经过位置」
@@ -653,21 +664,28 @@ pub(super) fn warn_point_order(
             if w[0].1 == w[1].1 {
                 dup.push(format!(
                     "#{} {} 与 #{} {}（都在下标 {}）",
-                    w[0].0, w[0].2, w[1].0, w[1].2, w[0].1
+                    w[0].0 + 1,
+                    w[0].2,
+                    w[1].0 + 1,
+                    w[1].2,
+                    w[0].1
                 ));
             }
         }
         if spatial_order {
             let sequence = sorted
                 .iter()
-                .map(|x| format!("#{}@{}", x.0, x.1))
+                .map(|x| format!("#{}@{}", x.0 + 1, x.1))
                 .collect::<Vec<_>>()
                 .join(" → ");
             log(&format!(
                 "[point-order] 已按操场空间顺序经过：{sequence}；与点位编号顺序不同是本次显式选择"
             ));
         } else if bad.is_empty() {
-            let seq: Vec<String> = sorted.iter().map(|x| format!("#{}@{}", x.0, x.1)).collect();
+            let seq: Vec<String> = sorted
+                .iter()
+                .map(|x| format!("#{}@{}", x.0 + 1, x.1))
+                .collect();
             log(&format!("[point-order] 顺序正确：{}", seq.join(" → ")));
         } else {
             // `isFixed` 全发 0 之后服务端认为「本场没有必经点」，也就不再

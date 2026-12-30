@@ -371,6 +371,11 @@ pub struct RunOutcome {
     pub track_mode: &'static str,
     /// 请求了操场绕圈但判定「打卡点不像操场」而回退到路线规划。
     pub stadium_fallback: bool,
+    /// 每个被轨迹经过的点位：`(点位下标 0-based, 首次经过的采样点下标)`。
+    ///
+    /// 与 `[point-dist]` / `[point-order]` 日志同源——在线预演原样发给前端，
+    /// 地图据此标出「错序」的打卡点，编号与日志 `#N` 保持同一套（issue #193）。
+    pub point_order: Vec<(usize, i64)>,
 }
 
 /// 只做到自检为止（不发任何写请求）。
@@ -667,6 +672,9 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
 
     warn_point_order(&order_seen, p.stadium_order == StadiumOrder::Spatial, log);
 
+    let point_order: Vec<(usize, i64)> =
+        order_seen.iter().map(|&(i, first, _)| (i, first)).collect();
+
     log(&format!(
         "[耗时] 采样+自检 {:.1}s · 全程 {:.1}s",
         stage_t.elapsed().as_secs_f64(),
@@ -693,6 +701,7 @@ pub fn dry_run(client: &Client, p: &RunParams, log: &mut Log) -> Result<RunOutco
         fixed,
         track_mode,
         stadium_fallback,
+        point_order,
     })
 }
 
@@ -2161,6 +2170,26 @@ mod tests {
             got.iter()
                 .any(|l| l.contains("顺序") && l.contains("本地推断")),
             "逆序提示必须标出证据等级：{got:?}"
+        );
+    }
+
+    /// 日志里的点位编号是 1-based：地图徽标、前端 `index` 字段、`#N` 同一套，
+    /// 对着日志在地图上找点才对得上（#193）。
+    #[test]
+    fn point_order_numbers_points_from_one() {
+        let seen = vec![
+            (0usize, 30i64, "A".to_string()),
+            (1usize, 12i64, "B".to_string()),
+        ];
+        let logs: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let l2 = std::rc::Rc::clone(&logs);
+        let mut log = move |s: &str| l2.borrow_mut().push(s.to_string());
+        warn_point_order(&seen, false, &mut log);
+        drop(log);
+        let got = logs.borrow();
+        assert!(
+            got.iter().any(|l| l.contains("#2 B 先于 #1 A 被经过")),
+            "逆序提示应使用 1-based 编号：{got:?}"
         );
     }
 

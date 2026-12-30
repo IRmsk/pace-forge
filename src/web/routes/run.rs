@@ -249,12 +249,23 @@ fn respond_online(
             // 高德地图按 GCJ-02 网格切瓦片，前端摆点位必须用这一套，
             // 否则点位会整体偏出去几百米
             let (ga, go) = o.points.gcj_coords.get(i).copied().unwrap_or((a, b));
+            // 点位名与 isFixed 同时带上：不看这两个字段的话，规划完之后地图上
+            // 只剩「点位 #N」和清一色的普通点，跟日志里的名字/必经标记对不上。
+            let raw = o.points.points.get(i);
             json!({
                 "index": i + 1,
                 "lat": a,
                 "lng": b,
                 "gcjLat": ga,
                 "gcjLng": go,
+                "name": raw
+                    .and_then(|r| r.get("pointName"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(""),
+                "isFixed": raw
+                    .and_then(|r| r.get("isFixed"))
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(-1),
                 "passed": nearest < 15.0,
                 "nearest": (nearest * 10.0).round() / 10.0,
             })
@@ -305,6 +316,13 @@ fn respond_online(
             "checkpoints": cps,
             "checkpointTotal": o.points.coords.len(),
             "checkpointPassed": passed,
+            // 与 `[point-dist]` / `[point-order]` 日志同源：哪些点位被经过、
+            // 谁先谁后。前端拿它在点位上标出「错序」（issue #193）。
+            "pointOrder": o
+                .point_order
+                .iter()
+                .map(|&(i, first)| json!({"index": i + 1, "first": first}))
+                .collect::<Vec<_>>(),
             "coords": coords,
             "mode": "online",
             "trackMode": o.track_mode,

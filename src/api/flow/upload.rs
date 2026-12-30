@@ -393,7 +393,8 @@ pub fn run_full(
                 })
                 .fold(f64::MAX, f64::min);
             log(&format!(
-                "[point-dist] #{i} {name}: BD-09 {d_bd:.1}m / GCJ-02 {d_gcj:.1}m"
+                "[point-dist] #{} {name}: BD-09 {d_bd:.1}m / GCJ-02 {d_gcj:.1}m",
+                i + 1
             ));
         }
         for line in rep.lines().iter().take(5) {
