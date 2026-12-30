@@ -12,7 +12,7 @@
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-31
+## [0.2.2] - 2026-12-31
 
 ### 新增
 
@@ -632,8 +632,8 @@
 - **[仅修复]** 路网规划漏打卡点却报成功
 - **[仅修复]** 口令模式下控制台打不通
 
-[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/IRmsk/pace-forge/compare/v0.2.1...v0.3.0
+[Unreleased]: https://github.com/IRmsk/pace-forge/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/IRmsk/pace-forge/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/IRmsk/pace-forge/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/IRmsk/pace-forge/compare/v0.1.17...v0.2.0
 [0.1.17]: https://github.com/IRmsk/pace-forge/compare/v0.1.16...v0.1.17
