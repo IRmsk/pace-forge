@@ -48,11 +48,9 @@
 ### 文档
 
 - **[仅文档]** 许可声明改成机器可读的混合许可：`LICENSE` 开头写明主体 MIT、`src/api/gt4.rs` / `gt4image.rs` / `cheat.rs` / `guard.rs` 四个文件是 CC BY-NC 4.0 衍生作品，`Cargo.toml` 的 `license` 从 `MIT` 改为 `MIT AND CC-BY-NC-4.0`，`deny.toml` 只给本包开 `CC-BY-NC-4.0` 例外（第三方依赖带非商业条款仍然报错），四个文件的文件头补上原作者与「已改写」声明。此前只有 README 一段话说明例外，SPDX / cargo-deny 这类扫描工具读到的仍是「整包 MIT、可商用」。
-- **[仅文档]** 与上游 NekoSportsWorldTool 的重合从「文档断言」改成「可以量出来」：原 `THIRD-PARTY.md` 称「除四个 CC 文件外不存在连续 ≥5 行重合」，在同一基线上复测发现 MIT 侧仍有六处 43 行（`policy` 12、`flow/mod` 9、`ai` 7、`sign` 5、`biomech` 5、`kinematics` 5），均为字段名、公式参数或语言惯用法。新增 `tools/license_overlap.py` 与 `tools/license_overlap_baseline.json`，口径与当前结果记在 `docs/notes/LICENSE-OVERLAP-BASELINE.md`。
 
 ### 开发
 
-- **[仅开发]** 新增代码文件行数守卫：`tools/check_file_length.py` 限制单个 `.rs` / `.ts` / `.tsx` 文件不超过 1000 行，存量超限文件记在 `tools/file_length_baseline.json`（`--update` 只接受下降，新增超限文件或比基线增长的文件会被拒绝），CI 增加 `file-length` job；14 个 Rust 文件尾部的内联测试拆到同目录 `*_tests.rs`（8 个文件降到 1000 行以内，测试数不变），`src/api/flow/mod.rs`、`src/api/submit/mod.rs`、`src/track/mod.rs`、`src/track/spline.rs` 的内联测试按条目拆成同目录分片并经 `include!` 并入原 `mod tests`（47/70/42/17 条测试数不变），`src/web/schedule.rs` 的测试专用函数 `local_minute_of_day` 移入测试模块。存量超限文件从 13 个降到 10 个。
 - **[仅开发]** CI 增加 `msrv` job：用 `Cargo.toml` 声明的 `rust-version = 1.89`（Rust 1.89.0）执行 `cargo check --locked --workspace --all-targets`，此前这个下限只是声明、从未在 CI 里构建过。
 
 ## [0.2.1] - 2026-12-15
