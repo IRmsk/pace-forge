@@ -319,5 +319,8 @@ mod tests {
         let err = record_fields(2, AiMode::Minutes(i64::MAX), 2, 1.0, NOW, None, "u")
             .expect_err("overflowing minutes must not panic or become 0");
         assert!(err.to_string().contains("分钟数过大"), "{err}");
+        let err = record_fields(2, AiMode::Count(i64::MAX), 5, 1.0, NOW, None, "u")
+            .expect_err("overflowing timed-count duration must not become 0");
+        assert!(err.to_string().contains("超出可表示范围"), "{err}");
     }
 }
