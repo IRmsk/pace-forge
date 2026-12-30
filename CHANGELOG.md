@@ -41,6 +41,7 @@
 
 - **[行为变化]** 每公里配速单位按客户端版本走（`run.lap_pace_unit` / `PACE_LAP_PACE_UNIT`，默认 `auto`）：7.4.30 的 App 把 `laps_json.avgPace` 当**十进制分钟**渲染，之前固定发秒/公里，于是「每公里数据」的配速列显示成 `570'00"`、`309'00"` 这类不可能的值（分段用时、总里程、平均配速、曲线都正常，记录也正常入账）。`auto` 现在按 `device.app_version` 分界——`>= 7.4.30` 发十进制分钟（570s/km → `9.5`，显示 9'30"），更早的版本仍发秒；要对照实验可显式钉住 `seconds` / `decimal_minutes`。顺带更正 `points.rs` 里把证据记成「#76」的错误引用（#76 是南华大学围栏问题，与该字段无关）。
 - **[行为变化]** `relogin` 不再吞掉写盘失败：`session::save_session` 与 `accounts::save` 任一步失败都会打出原因并以 `exit_code_for` 对应的错误码退出，成功提示只在账号库落盘成功后输出（此前账号库写入失败仍打印「重新登录成功」）。
+- **[行为变化]** `pace_forge::api::ai::record_fields` 返回 `Result<Value, Error>`：成绩换算遇到溢出或非有限值时返回 `ErrorKind::Client`（`upload` 透传），不再把算不出来的数静默写成 0；分钟数换算改 `checked_mul`，不让乘法直接 panic。
 
 ### 文档
 
@@ -49,7 +50,7 @@
 
 ### 开发
 
-- **[仅开发]** 新增代码文件行数守卫：`tools/check_file_length.py` 限制单个 `.rs` / `.ts` / `.tsx` 文件不超过 1000 行，13 个存量超限文件记在 `tools/file_length_baseline.json`（`--update` 只接受下降，新增超限文件或比基线增长的文件会被拒绝），CI 增加 `file-length` job；14 个 Rust 文件尾部的内联测试拆到同目录 `*_tests.rs`（8 个文件降到 1000 行以内，测试数不变），`src/web/schedule.rs` 的测试专用函数 `local_minute_of_day` 移入测试模块。
+- **[仅开发]** 新增代码文件行数守卫：`tools/check_file_length.py` 限制单个 `.rs` / `.ts` / `.tsx` 文件不超过 1000 行，存量超限文件记在 `tools/file_length_baseline.json`（`--update` 只接受下降，新增超限文件或比基线增长的文件会被拒绝），CI 增加 `file-length` job；14 个 Rust 文件尾部的内联测试拆到同目录 `*_tests.rs`（8 个文件降到 1000 行以内，测试数不变），`src/api/flow/mod.rs`、`src/api/submit/mod.rs`、`src/track/mod.rs`、`src/track/spline.rs` 的内联测试按条目拆成同目录分片并经 `include!` 并入原 `mod tests`（47/70/42/17 条测试数不变），`src/web/schedule.rs` 的测试专用函数 `local_minute_of_day` 移入测试模块。存量超限文件从 13 个降到 10 个。
 - **[仅开发]** CI 增加 `msrv` job：用 `Cargo.toml` 声明的 `rust-version = 1.89`（Rust 1.89.0）执行 `cargo check --locked --workspace --all-targets`，此前这个下限只是声明、从未在 CI 里构建过。
 
 ## [0.2.1] - 2026-12-15

@@ -115,7 +115,11 @@ pub fn fetch_info(client: &Client, sport_id: i64) -> SportInfo {
 ///
 /// `jitter` 取 [0.9, 1.1] 的随机系数（±10%）；`at` 为指定补签时刻，
 /// `None` 时 scoreDate = now - timeConsume（刚练完）。
-#[must_use]
+///
+/// # Errors
+///
+/// 成绩换算结果超出 `i64`（或非有限值）时返回 [`ErrorKind::Client`](crate::error::ErrorKind::Client)，
+/// 不把算不出来的值静默写成 0。
 pub fn record_fields(
     info_type: i64,
     mode: AiMode,
@@ -124,36 +128,28 @@ pub fn record_fields(
     now_ms: i64,
     at: Option<i64>,
     uuid: &str,
-) -> Value {
+) -> Result<Value, Error> {
     let (body_type, score, time_consume, speed, consume) = match (info_type, mode) {
         // 计时类：score=用时毫秒；个数只用来推 speed/时长
         (2, AiMode::Minutes(mins)) => {
-            let ms = mins * 60_000;
-            let reps =
-                crate::number::round_to_i64(REPS_PER_MIN * mins as f64 * jitter).unwrap_or(0);
-            let speed =
-                crate::number::round_to_i64(reps as f64 / (ms as f64 / 1000.0) * 60.0).unwrap_or(0);
+            let ms = checked_minutes_ms(mins)?;
+            let reps = checked_round(REPS_PER_MIN * mins as f64 * jitter)?;
+            let speed = checked_round(reps as f64 / (ms as f64 / 1000.0) * 60.0)?;
             (2, ms.to_string(), ms, speed, (ms / 1000) as f64 * 0.2)
         }
         (2, AiMode::Count(reps)) => {
-            let ms = crate::number::round_to_i64(reps as f64 * MS_PER_REP * jitter)
-                .unwrap_or(0)
-                .max(MIN_DURATION_MS);
-            let speed =
-                crate::number::round_to_i64(reps as f64 / (ms as f64 / 1000.0) * 60.0).unwrap_or(0);
+            let ms = checked_round(reps as f64 * MS_PER_REP * jitter)?.max(MIN_DURATION_MS);
+            let speed = checked_round(reps as f64 / (ms as f64 / 1000.0) * 60.0)?;
             (2, ms.to_string(), ms, speed, (ms / 1000) as f64 * 0.2)
         }
         // 计次类：score=个数；speed 固定 0
         (_, AiMode::Minutes(mins)) => {
-            let reps =
-                crate::number::round_to_i64(REPS_PER_MIN * mins as f64 * jitter).unwrap_or(0);
-            let ms = mins * 60_000;
+            let reps = checked_round(REPS_PER_MIN * mins as f64 * jitter)?;
+            let ms = checked_minutes_ms(mins)?;
             (1, reps.to_string(), ms, 0, reps as f64 * 0.07)
         }
         (_, AiMode::Count(reps)) => {
-            let ms = crate::number::trunc_to_i64(reps as f64 / REPS_PER_MIN * 60_000.0)
-                .unwrap_or(0)
-                .max(MIN_DURATION_MS);
+            let ms = checked_trunc(reps as f64 / REPS_PER_MIN * 60_000.0)?.max(MIN_DURATION_MS);
             (1, reps.to_string(), ms, 0, reps as f64 * 0.07)
         }
     };
@@ -165,7 +161,7 @@ pub fn record_fields(
     };
     let score_date = at.unwrap_or(now_ms - time_consume);
     // 键名与厂商报文逐字一致（协议事实，见 THIRD-PARTY.md「其它」）。
-    json!({
+    Ok(json!({
         "sportId": sport_id,
         "type": body_type,
         "score": score,
@@ -175,7 +171,25 @@ pub fn record_fields(
         "scoreDate": score_date,
         "uuid": uuid,
         "taskId": 0,
-    })
+    }))
+}
+
+/// 分钟数换算成毫秒；乘积溢出 `i64` 时返回参数错误，不让乘法直接 panic。
+fn checked_minutes_ms(mins: i64) -> Result<i64, Error> {
+    mins.checked_mul(60_000)
+        .ok_or_else(|| Error::client(format!("AI 运动分钟数过大：{mins}")))
+}
+
+/// 有限浮点四舍五入成 `i64`；非有限值或越界时报参数错误，不回落成 0。
+fn checked_round(x: f64) -> Result<i64, Error> {
+    crate::number::round_to_i64(x)
+        .ok_or_else(|| Error::client(format!("AI 运动成绩换算超出可表示范围：{x}")))
+}
+
+/// 有限浮点截断成 `i64`；非有限值或越界时报参数错误，不回落成 0。
+fn checked_trunc(x: f64) -> Result<i64, Error> {
+    crate::number::trunc_to_i64(x)
+        .ok_or_else(|| Error::client(format!("AI 运动成绩换算超出可表示范围：{x}")))
 }
 
 /// 提交一条 AI 运动记录。
@@ -194,7 +208,7 @@ pub fn upload(
     let info = fetch_info(client, sport_id);
     let now = crate::crypto::envelope::now_ms();
     let jitter = 0.9 + rand::rng().random::<f64>() * 0.2;
-    let body = record_fields(info.sport_type, mode, sport_id, jitter, now, at, &uuid_v4());
+    let body = record_fields(info.sport_type, mode, sport_id, jitter, now, at, &uuid_v4())?;
     let raw = client.request(
         "POST",
         &format!("{}{}", hosts::RUN, AI_UPLOAD_PATH),
@@ -237,7 +251,7 @@ mod tests {
 
     #[test]
     fn count_type_score_is_reps_speed_zero() {
-        let v = record_fields(1, AiMode::Count(100), 2, 1.0, NOW, None, "u");
+        let v = record_fields(1, AiMode::Count(100), 2, 1.0, NOW, None, "u").unwrap();
         assert_eq!(v["type"], json!(1));
         assert_eq!(v["score"], json!("100"));
         assert_eq!(v["speed"], json!("0"));
@@ -251,7 +265,7 @@ mod tests {
 
     #[test]
     fn timed_type_score_is_millis() {
-        let v = record_fields(2, AiMode::Minutes(2), 5, 1.0, NOW, None, "u");
+        let v = record_fields(2, AiMode::Minutes(2), 5, 1.0, NOW, None, "u").unwrap();
         assert_eq!(v["type"], json!(2));
         assert_eq!(v["score"], json!("120000"));
         assert_eq!(v["timeConsume"], json!(120_000));
@@ -263,7 +277,7 @@ mod tests {
 
     #[test]
     fn seated_reach_has_zero_consume() {
-        let v = record_fields(1, AiMode::Count(30), 16, 1.0, NOW, None, "u");
+        let v = record_fields(1, AiMode::Count(30), 16, 1.0, NOW, None, "u").unwrap();
         assert_eq!(v["consume"], json!("0"));
     }
 
@@ -271,14 +285,14 @@ mod tests {
     #[test]
     fn timed_count_keeps_fractional_jitter_duration() {
         // 200 × 240ms × 1.05 = 50400ms（小数乘积）；旧实现返回 None→0 后掉到 30s 下限
-        let v = record_fields(2, AiMode::Count(200), 5, 1.05, NOW, None, "u");
+        let v = record_fields(2, AiMode::Count(200), 5, 1.05, NOW, None, "u").unwrap();
         assert_eq!(v["timeConsume"], json!(50_400));
         assert_eq!(v["score"], json!("50400"));
     }
 
     #[test]
     fn short_count_clamps_to_min_duration() {
-        let v = record_fields(1, AiMode::Count(1), 2, 1.0, NOW, None, "u");
+        let v = record_fields(1, AiMode::Count(1), 2, 1.0, NOW, None, "u").unwrap();
         assert_eq!(v["timeConsume"], json!(MIN_DURATION_MS));
     }
 
@@ -292,7 +306,18 @@ mod tests {
             NOW,
             Some(NOW - 86_400_000),
             "u",
-        );
+        )
+        .unwrap();
         assert_eq!(v["scoreDate"], json!(NOW - 86_400_000));
+    }
+
+    #[test]
+    fn out_of_range_score_is_an_error_not_zero() {
+        let err = record_fields(1, AiMode::Count(i64::MAX), 2, 1.0, NOW, None, "u")
+            .expect_err("overflowing duration must not silently become 0");
+        assert!(err.to_string().contains("超出可表示范围"), "{err}");
+        let err = record_fields(2, AiMode::Minutes(i64::MAX), 2, 1.0, NOW, None, "u")
+            .expect_err("overflowing minutes must not panic or become 0");
+        assert!(err.to_string().contains("分钟数过大"), "{err}");
     }
 }
